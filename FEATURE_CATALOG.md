@@ -11,14 +11,14 @@
 
 | ID | Feature | Phase | Status | Beschreibung & Hinweise |
 | :--- | :--- | :---: | :---: | :--- |
-| `AUD-01` | **Permanenter Live-Pitch-Stream (Dock)** | 1 | `planned` | Dauerhaft mitlaufendes Mikrofon-Listening ohne Dauer-Speicherung. Rollende Pitch-Kurve mit Notenname, Oktave, Cent-Anzeige und Ziel-Korridor am unteren Rand. |
-| `AUD-02` | **AudioWorklet MPM Pitch-Engine** | 1 | `planned` | Allocation-freie McLeod Pitch Method (MPM) im `AudioWorklet`, 10–20 ms Hop, Oktavfehler-Schutz, klare Behandlung von Stille/schwachem Summen. |
-| `AUD-03` | **10s Mikrofon-Check & Custom Gain/Gate** | 1 | `planned` | `echoCancellation/noiseSuppression/autoGainControl: false` als Standard + Anzeige realer `getSettings()`. Misst Raumrauschen + leises Summen; bietet Gain (-12..+24 dB), Soft-Gate (Pitch vor Gate!) und optionalen behutsamen Auto-Leveler. |
-| `AUD-04` | **Eingebautes Klavier & Oberton-Drone** | 1 | `planned` | Web-Audio-Synth mit 3 Klangfarben: *Reiner Sinus*, *Warmer Oberton-Drone* (ideal für Schwebungs-Resonanz), *E-Piano*. Spielbar per Touch, Maus & Tastatur. |
-| `AUD-05` | **Resonanz- & Schwebungs-Finder** | 1 | `planned` | Spezieller Übungsmodus für den „Lock-In-Aha-Moment“: Dauerton + visuelle Annäherung + Oktav-äquivalentes Matching (z. B. A3 auf A4-Referenz). |
-| `AUD-06` | **Listen → Sing Modus (Bluetooth/Lautsprecher)** | 1 | `planned` | Referenzton spielt zuerst, erst nach Raum-Abklingen misst die App die Stimme — verhindert Selbst-Bewertung durch Lautsprecher-Bleed. |
-| `AUD-07` | **Aufnahme, Playback & „Letzte 5s retten“** | 1 | `planned` | Expliziter Record-Button (Opus/WebM mit MP4/AAC-Fallback in IndexedDB) + 5-Sekunden-RAM-Ringbuffer (~0,96 MB) zum nachträglichen Sichern gelungener Momente. |
-| `AUD-08` | **Referenzton-Filterung (Speaker-AEC & NLMS)** | 2–3 | `experiment` | (a) Experimenteller Toggle für OS-/Browser-AEC im Lautsprecher-Modus; (b) Dual-Input-`AudioWorklet` mit adaptivem NLMS-Filter (Referenz-Subtraktion) + Double-Talk-Guard, um abgespielte Klaviertöne/Begleitung live aus dem Mikrofon zu filtern. |
+| `AUD-01` | **Permanenter Live-Pitch-Stream (Dock)** | 1 | `done` | Dauerhaft mitlaufendes Mikrofon-Listening ohne Dauer-Speicherung. Rollende Pitch-Kurve mit Notenname, Oktave, Cent-Anzeige und Ziel-Korridor am unteren Rand. |
+| `AUD-02` | **AudioWorklet MPM Pitch-Engine** | 1 | `done` | Allocation-freie McLeod Pitch Method (MPM) im `AudioWorklet`, 10–20 ms Hop, Oktavfehler-Schutz, klare Behandlung von Stille/schwachem Summen. |
+| `AUD-03` | **10s Mikrofon-Check & Custom Gain/Gate** | 1 | `done` | `echoCancellation/noiseSuppression/autoGainControl: false` als Standard + Anzeige realer `getSettings()`. Misst Raumrauschen + leises Summen; bietet Gain (-12..+24 dB), Soft-Gate (Pitch vor Gate!) und optionalen behutsamen Auto-Leveler. |
+| `AUD-04` | **Eingebautes Klavier & Oberton-Drone** | 1 | `done` | Web-Audio-Synth mit 3 Klangfarben: *Reiner Sinus*, *Warmer Oberton-Drone* (ideal für Schwebungs-Resonanz), *E-Piano*. Spielbar per Touch, Maus & Tastatur. |
+| `AUD-05` | **Resonanz- & Schwebungs-Finder** | 1 | `done` | Spezieller Übungsmodus für den „Lock-In-Aha-Moment“: Dauerton + visuelle Annäherung + Oktav-äquivalentes Matching (z. B. A3 auf A4-Referenz). |
+| `AUD-06` | **Listen → Sing Modus (Bluetooth/Lautsprecher)** | 1 | `done` | Referenzton spielt zuerst, erst nach Raum-Abklingen misst die App die Stimme – mit 1,6 s Referenz, 0,5 s Abklingpause und einem anschließenden Auswertungsfenster. |
+| `AUD-07` | **Aufnahme, Playback & „Letzte 5s retten“** | 1 | `done` | Expliziter Record-Button (WebM/Opus → Ogg/Opus → MP4 → Mono-WAV in IndexedDB) + 5-Sekunden-RAM-Ringbuffer vor dem Gate (~0,96 MB bei 48 kHz) zum nachträglichen Sichern gelungener Momente. Solange der Puffer noch nicht gefüllt ist, wird der verfügbare Abschnitt gespeichert. |
+| `AUD-08` | **Referenzton-Filterung (Speaker-AEC & NLMS)** | 2–3 | `experiment` | (a) Experimenteller OS-/Browser-AEC-Toggle in Phase 1 umgesetzt; (b) Dual-Input-`AudioWorklet` mit adaptivem NLMS-Filter (Referenz-Subtraktion) + Double-Talk-Guard, um abgespielte Klaviertöne/Begleitung live aus dem Mikrofon zu filtern. |
 
 ---
 
@@ -38,6 +38,7 @@
 
 | ID | Feature | Phase | Status | Beschreibung & Hinweise |
 | :--- | :--- | :---: | :---: | :--- |
+| `DID-00` | **Aufwärmen-Starter (Stufen 0–2)** | 1 | `done` | Lautstärke-Kurzcheck und geführte Timer für Box-Atmung, Kiefer/Gesicht, NG-Summen und Strohhalm-Sirenen. |
 | `DID-01` | **Pre-Session Check-in & Wohnungs-Modus** | 2 | `planned` | Kurzer psychologischer & körperlicher Check; Lautstärke-Filter (*Flüster/SOVT*, *Wohnung*, *Frei*). |
 | `DID-02` | **Körper- & Muskel-Relaxations-Routinen** | 2 | `planned` | Geführte Kurz-Checks mit Timer nach Partie: Ganzkörper, Brustkorb/Atmung, Kiefer, Gesicht, Zunge/Mund. |
 | `DID-03` | **SOVT-Einstiegs-Workouts (Stufe 2)** | 2 | `planned` | NG-Summen, Strohhalm-Phonation, Lippenflattern, stimmhafte Frikative — ideal bei Schüchternheit & dünnen Wänden. |
@@ -55,9 +56,9 @@
 
 | ID | Feature | Phase | Status | Beschreibung & Hinweise |
 | :--- | :--- | :---: | :---: | :--- |
-| `PLT-01` | **Mobile-First PWA + Offline-Cache** | 0–1 | `planned` | Installierbar auf Handy & Desktop mit schönem Icon/Emoji, `100dvh`, Safe-Area-Insets, ≥44px Touch-Buttons, Service Worker. |
-| `PLT-02` | **DE/EN-Sprachmodus & B/H-Notations-Toggle** | 1 | `planned` | Umschaltbare Sprache (Deutsch / Englisch) und unabhängiger Toggle für Notation (`International: B` vs. `Deutsch: H`). |
-| `PLT-03` | **Firebase Hosting + Local-First Export/Import** | 0–1 | `planned` | Stabiles HTTPS-Deployment auf Firebase Hosting; lokale IndexedDB-Daten jederzeit exportierbar. |
+| `PLT-01` | **Mobile-First PWA + Offline-Cache** | 0–1 | `done` | Installierbar auf Handy & Desktop mit schönem Icon/Emoji, `100dvh`, Safe-Area-Insets, ≥44px Touch-Buttons, Service Worker. |
+| `PLT-02` | **DE/EN-Sprachmodus & B/H-Notations-Toggle** | 1 | `done` | Umschaltbare Sprache (Deutsch / Englisch) und unabhängiger Toggle für Notation (`International: B` vs. `Deutsch: H`). |
+| `PLT-03` | **Firebase-Hosting-Konfiguration + lokaler Metadatenexport** | 0–1 | `done` | Statische Hosting-Konfiguration mit SPA-Rewrite und Cache-Headern. Vormerkung für später: Import und vollständiges Backup mit Audio. Im MVP gibt es JSON-Metadatenexport und einzelne Audio-Downloads. |
 | `PLT-04` | **Firebase Auth + Firestore + Cloud Storage Sync** | 4 | `backlog` | Optionaler Login & Geräte-Sync (Handy ↔ Desktop ↔ Quest) für Fortschritt, Bookmarks und ausgewählte Opus-Aufnahmen. |
 | `VR-01` | **Quest Browser 2D-Kompatibilität** | 1 | `planned` | Früh testen, ob Mikrofon-Freigabe, Open-Ear-Lautsprecher und Pitch-Dock im Meta Quest Browser sauber funktionieren. |
 | `VR-02` | **Immersive WebXR / Passthrough Ansicht** | 4 | `backlog` | Leichtes Three.js/WebGL2-Spatial-Panel (übernommen aus `SharperSplats/mr-lab`), visuelle Audio-Welten/Resonanz-Partikel im Raum, stehend üben. |
@@ -73,3 +74,5 @@
 3. **Safari / iOS Audio & Codecs:** `AudioContext` muss zwingend innerhalb einer echten Nutzer-Geste (`click`/`touchstart`) gestartet/resumed werden; `MediaRecorder` braucht `isTypeSupported()`-Fallback (`audio/webm;codecs=opus` → `audio/mp4`).
 4. **Quest WebXR & Mikrofon:** `getUserMedia`-Berechtigung *vor* `requestSession('immersive-vr' / 'immersive-ar')` anfordern; kein `auto`-VR ohne Nutzer-Aktivierung im regulären Browser-Tab.
 5. **AudioWorklet-Budget:** Bei 48 kHz dauert ein 128-Sample-Render-Quantum nur ~2,67 ms → `process()` muss frei von dynamischen Allokationen sein; schwere FFTs/Encoding gehören in normale Worker oder den Main-Thread-Frame-Loop.
+
+6. **Offline-AudioWorklet:** Vite erzeugt ein eigenes, gehashtes Worklet-Bundle. Der Service Worker muss es mit dem App-Shell precachen. Neue Worker warten bis zum Schließen alter App-Tabs, damit laufende Übungen und Aufnahmen nicht durch den Wechsel unterbrochen werden.

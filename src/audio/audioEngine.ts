@@ -1,0 +1,254 @@
+import pitchWorkletUrl from './worklets/pitchWorklet.ts?worker&url'
+import type { PcmSnapshot, PitchCommand, PitchFrame, PitchMessage } from './pitchProtocol'
+
+import { dbFromGain, defaultMicOptions, gainFromDb } from './micOptions'
+import type { MicOptions } from './micOptions'
+
+export interface RecordingInput {
+  stream: MediaStream
+  port: MessagePort
+  sampleRate: number
+}
+
+interface MicSession extends RecordingInput {
+  track: MediaStreamTrack
+  source: MediaStreamAudioSourceNode
+  input: GainNode
+  leveler: GainNode
+  gate: GainNode
+  limiter: DynamicsCompressorNode
+  worklet: AudioWorkletNode
+  sink: GainNode
+}
+
+type MicState = 'off' | 'starting' | 'on' | 'interrupted'
+
+export class AudioEngine {
+  private context?: AudioContext
+  private moduleLoad?: Promise<void>
+  private session?: MicSession
+  private generation = 0
+  private boostDb = 0
+  private previousFrame = 0
+  private requestId = 0
+  private readonly snapshots = new Map<number, (snapshot?: PcmSnapshot) => void>()
+  private readonly frameListeners = new Set<(frame: PitchFrame) => void>()
+  private readonly stateListeners = new Set<(state: MicState) => void>()
+  private options = { ...defaultMicOptions }
+  private state: MicState = 'off'
+
+  get currentTime() {
+    return this.context?.currentTime ?? 0
+  }
+
+  get trackSettings(): MediaTrackSettings | undefined {
+    return this.session?.track.getSettings()
+  }
+
+  get recordingInput(): RecordingInput | undefined {
+    return this.session
+  }
+
+  onFrame(listener: (frame: PitchFrame) => void) {
+    this.frameListeners.add(listener)
+    return () => { this.frameListeners.delete(listener) }
+  }
+
+  onMicState(listener: (state: MicState) => void) {
+    this.stateListeners.add(listener)
+    return () => { this.stateListeners.delete(listener) }
+  }
+
+  /** Call synchronously in a click, pointer or keyboard handler. */
+  async resumeFromGesture(): Promise<AudioContext> {
+    if (!this.context) {
+      this.context = new AudioContext({ latencyHint: 'interactive' })
+      this.context.addEventListener('statechange', () => {
+        if (this.context?.state !== 'running' && this.state === 'on') this.stopMic('interrupted')
+      })
+    }
+    const context = this.context
+    if (context.state !== 'running') await context.resume()
+    return context
+  }
+
+  /** Call from the user gesture, before awaiting media permission or any other work. */
+  async startMicFromGesture(): Promise<boolean> {
+    if (this.state === 'on') return true
+    if (this.state === 'starting') return false
+    const generation = ++this.generation
+    const { speakerAecMode } = this.options
+    this.emitState('starting')
+    let stream: MediaStream | undefined
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('getUserMedia unavailable', 'NotSupportedError')
+      const contextPromise = this.resumeFromGesture().then(async context => {
+        this.moduleLoad ??= context.audioWorklet.addModule(pitchWorkletUrl).catch(error => {
+          this.moduleLoad = undefined
+          throw error
+        })
+        await this.moduleLoad
+        return context
+      })
+      const streamPromise = navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: { ideal: 1 },
+          echoCancellation: speakerAecMode,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      }).then(media => {
+        if (generation !== this.generation) media.getTracks().forEach(track => track.stop())
+        else stream = media
+        return media
+      })
+      const [context, media] = await Promise.all([contextPromise, streamPromise])
+      if (generation !== this.generation) return false
+      const track = media.getAudioTracks()[0]
+      if (!track || track.readyState !== 'live' || context.state !== 'running') {
+        throw new DOMException('Microphone interrupted', 'AbortError')
+      }
+      this.connectMic(context, media, track)
+      this.emitState('on')
+      return true
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop())
+      if (generation !== this.generation) return false
+      ++this.generation
+      this.emitState('off')
+      throw error
+    }
+  }
+
+  updateOptions(options: MicOptions) {
+    this.options = {
+      ...options,
+      gainDb: Math.max(-12, Math.min(24, options.gainDb)),
+      gateDb: Math.max(-80, Math.min(0, options.gateDb)),
+    }
+    const session = this.session
+    if (!session) return
+    session.input.gain.setTargetAtTime(gainFromDb(this.options.gainDb), this.currentTime, 0.025)
+    if (!this.options.autoLevel) {
+      this.boostDb = 0
+      session.leveler.gain.setTargetAtTime(1, this.currentTime, 0.12)
+    }
+  }
+
+  handleVisibility(hidden: boolean) {
+    if (hidden && this.state !== 'off' && this.state !== 'interrupted') this.stopMic('interrupted')
+  }
+
+  stopMic(state: MicState = 'off') {
+    ++this.generation
+    this.emitState(state)
+    const session = this.session
+    this.session = undefined
+    if (session) {
+      session.track.stop()
+      session.source.disconnect()
+      session.input.disconnect()
+      session.leveler.disconnect()
+      session.gate.disconnect()
+      session.limiter.disconnect()
+      session.worklet.disconnect()
+      session.sink.disconnect()
+    }
+    for (const resolve of this.snapshots.values()) resolve()
+  }
+
+  snapshot(): Promise<PcmSnapshot> {
+    const port = this.session?.port
+    if (!port) return Promise.reject(new Error('Microphone unavailable'))
+    const id = ++this.requestId
+    return new Promise((resolve, reject) => {
+      const finish = (snapshot?: PcmSnapshot) => {
+        clearTimeout(timeout)
+        this.snapshots.delete(id)
+        if (snapshot?.samples.length) resolve(snapshot)
+        else reject(new Error('No PCM snapshot available'))
+      }
+      const timeout = setTimeout(finish, 2000)
+      this.snapshots.set(id, finish)
+      port.postMessage({ type: 'snapshot', id } satisfies PitchCommand)
+    })
+  }
+
+  private connectMic(context: AudioContext, stream: MediaStream, track: MediaStreamTrack) {
+    const source = context.createMediaStreamSource(stream)
+    const input = context.createGain()
+    input.channelCount = 1
+    input.channelCountMode = 'explicit'
+    input.gain.value = gainFromDb(this.options.gainDb)
+    const leveler = context.createGain()
+    const gate = context.createGain()
+    gate.gain.value = 0
+    const limiter = context.createDynamicsCompressor()
+    limiter.threshold.value = -6
+    limiter.knee.value = 10
+    limiter.ratio.value = 8
+    limiter.attack.value = 0.005
+    limiter.release.value = 0.16
+    const destination = context.createMediaStreamDestination()
+    destination.channelCount = 1
+    const worklet = new AudioWorkletNode(context, 'learn-to-sing-pitch', {
+      numberOfInputs: 2,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: 'explicit',
+    })
+    const sink = context.createGain()
+    sink.gain.value = 0
+    source.connect(input)
+    input.connect(worklet, 0, 0)
+    input.connect(leveler).connect(gate).connect(limiter)
+    limiter.connect(destination)
+    limiter.connect(worklet, 0, 1)
+    worklet.connect(sink).connect(context.destination)
+
+    this.boostDb = 0
+    this.previousFrame = 0
+    const session = { stream: destination.stream, track, source, input, leveler, gate, limiter, worklet, sink,
+      sampleRate: context.sampleRate, port: worklet.port }
+    this.session = session
+    track.addEventListener('ended', () => {
+      if (this.session === session) this.stopMic('interrupted')
+    }, { once: true })
+    worklet.addEventListener('processorerror', () => {
+      if (this.session === session) this.stopMic('interrupted')
+    }, { once: true })
+    worklet.port.onmessage = ({ data }: MessageEvent<PitchMessage>) => {
+      if (this.session !== session) return
+      if (data.type === 'snapshot') this.snapshots.get(data.id)?.(data)
+      if (data.type === 'frame') {
+        this.updateDynamics(session, data.frame)
+        for (const listener of this.frameListeners) listener(data.frame)
+      }
+    }
+  }
+
+  private updateDynamics(session: MicSession, frame: PitchFrame) {
+    const { rms, frequency, clarity, timestamp } = frame
+    const now = this.currentTime
+    const elapsed = this.previousFrame ? Math.min(0.1, timestamp - this.previousFrame) : 0.016
+    this.previousFrame = timestamp
+    const levelDb = dbFromGain(rms)
+    if (this.options.autoLevel) {
+      let desired = this.boostDb
+      if (frequency > 0 && clarity >= 0.85) desired = Math.max(0, Math.min(12, -22 - levelDb))
+      else if (levelDb < -58) desired = 0
+      const speed = desired > this.boostDb ? 3 : 6
+      this.boostDb += Math.max(-elapsed * speed, Math.min(elapsed * speed, desired - this.boostDb))
+      session.leveler.gain.setTargetAtTime(gainFromDb(this.boostDb), now, 0.15)
+    }
+    const position = this.options.gateDb <= -80 ? 1 : Math.max(0, Math.min(1, (levelDb + this.boostDb - this.options.gateDb + 6) / 12))
+    const smooth = position * position * (3 - 2 * position)
+    session.gate.gain.setTargetAtTime(smooth, now, smooth > session.gate.gain.value ? 0.012 : 0.11)
+  }
+
+  private emitState(state: MicState) {
+    this.state = state
+    for (const listener of this.stateListeners) listener(state)
+  }
+}

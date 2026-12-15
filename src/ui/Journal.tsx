@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react'
+import type { Clip } from '../storage/db'
+import type { Studio } from './useStudio'
+
+function extension(mimeType: string) {
+  if (mimeType.startsWith('audio/mp4')) return 'm4a'
+  if (mimeType.startsWith('audio/ogg')) return 'ogg'
+  if (mimeType.startsWith('audio/webm')) return 'webm'
+  return 'wav'
+}
+
+function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
+  const { copy } = studio
+  const { t } = copy
+  const [url, setUrl] = useState('')
+  const [label, setLabel] = useState(clip.label)
+  const [busy, setBusy] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  useEffect(() => {
+    const next = URL.createObjectURL(clip.blob)
+    setUrl(next)
+    return () => URL.revokeObjectURL(next)
+  }, [clip.blob])
+
+  return <article className="clip-row">
+    <div className="clip-details">
+      <form className="clip-label" onSubmit={async event => {
+        event.preventDefault()
+        if (!label.trim() || busy) return
+        setBusy(true)
+        const value = label.trim()
+        if (await studio.renameClip(clip, value)) setLabel(value)
+        setBusy(false)
+      }}>
+        <input aria-label={t.clipLabel} maxLength={100} value={label} onChange={event => setLabel(event.currentTarget.value)} />
+        {label !== clip.label && <button type="submit" disabled={!label.trim() || busy}>{t.saveLabel}</button>}
+      </form>
+      <p className="secondary small">{copy.date(clip.createdAt)} · {t.savedTarget} {copy.note(clip.targetMidi)} · {copy.clock(Math.round(clip.durationMs / 1000))}</p>
+    </div>
+    {url && <audio src={url} controls preload="metadata" aria-label={t.clipPlayer(clip.label)} />}
+    <div className="clip-actions">
+      {url && <a className="button" href={url} download={'learn-to-sing-' + clip.createdAt + '.' + extension(clip.mimeType)}>{t.download}</a>}
+      {!confirm && <button type="button" className="danger" onClick={() => setConfirm(true)}>{t.delete}</button>}
+      {confirm && <div className="clip-confirm">
+        <p>{t.deleteConfirm}</p>
+        <button type="button" disabled={busy} onClick={() => setConfirm(false)}>{t.cancel}</button>
+        <button type="button" className="danger" disabled={busy} onClick={async () => {
+          setBusy(true)
+          if (!(await studio.deleteClip(clip.id))) setBusy(false)
+        }}>{t.delete}</button>
+      </div>}
+    </div>
+  </article>
+}
+
+export function Journal({ studio }: { studio: Studio }) {
+  const { copy, clips } = studio
+  const { t } = copy
+  const [storage, setStorage] = useState<StorageEstimate>()
+  useEffect(() => {
+    let current = true
+    navigator.storage?.estimate?.().then(estimate => { if (current) setStorage(estimate) }).catch(() => undefined)
+    return () => { current = false }
+  }, [clips])
+  const size = clips.reduce((total, clip) => total + clip.blob.size, 0)
+  return <section className="view" aria-labelledby="journal-title">
+    <h1 id="journal-title">{t.journal}</h1>
+    <p className="view-intro">{t.journalHelp}</p>
+    <section className="panel journal-panel" aria-label={t.journal}>
+      <div className="journal-tools">
+        <div>
+          <strong>{t.clipStorage(copy.size(size))}</strong>
+          <p className="secondary small">{storage?.usage !== undefined && storage.quota !== undefined
+            ? t.usedStorage(copy.size(storage.usage), copy.size(storage.quota)) : t.storageUnavailable}</p>
+        </div>
+        <button type="button" onClick={() => void studio.exportMetadata()}>{t.exportMetadata}</button>
+      </div>
+      {clips.length ? clips.map(clip => <ClipRow key={clip.id} clip={clip} studio={studio} />)
+        : <p className="empty-journal">{t.noClips}</p>}
+    </section>
+  </section>
+}

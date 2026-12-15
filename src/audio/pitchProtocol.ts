@@ -1,0 +1,18 @@
+import type { PitchEstimate } from './mpm'
+
+export interface PitchFrame extends PitchEstimate {
+  /** End of this analysis window, in AudioContext seconds. */
+  timestamp: number
+}
+
+export interface PcmSnapshot {
+  samples: Float32Array<ArrayBuffer>
+  sampleRate: number
+}
+
+export type PitchCommand = { type: 'snapshot'; id: number } | { type: 'record-start' | 'record-stop' }
+export type PitchMessage =
+  | { type: 'frame'; frame: PitchFrame }
+  | ({ type: 'snapshot'; id: number } & PcmSnapshot)
+  | { type: 'record-chunk'; samples: Float32Array<ArrayBuffer>; length: number }
+  | { type: 'record-end' }
