@@ -10,13 +10,13 @@ import { locale } from '../i18n'
 import { ClipRepository, defaultSettings } from '../storage/db'
 import type { Clip, UserSettings } from '../storage/db'
 import { ProgressTracker } from '../storage/progress'
-import type { DailyProgress, LandmarkKind } from '../storage/progress'
+import type { DailyProgress } from '../storage/progress'
 import { applyTheme } from './themes'
 
 export type Tab = 'studio' | 'progress' | 'journal'
 export type MicState = Parameters<Parameters<AudioEngine['onMicState']>[0]>[0]
 type Notice = 'micInterrupted' | 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed'
-  | 'recordingFailed' | 'storageFailed' | 'clipSaved' | 'landmarksSaved'
+  | 'recordingFailed' | 'storageFailed' | 'clipSaved'
 
 type TimedPitch = PitchFrame & { time: number; midi: number }
 
@@ -70,7 +70,8 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [recording, setRecording] = useState<'idle' | 'active' | 'saving'>('idle')
   const [recordedAt, setRecordedAt] = useState(0)
   const [referenceMidi, setReferenceMidi] = useState<number>()
-  const referenceNote = useRef<number | undefined>(undefined)
+  const recordingTarget = useRef<number | undefined>(undefined)
+  const referenceCueUntil = useRef(0)
   const settingsRef = useRef(settings)
   const preLoadSettings = useRef<Partial<UserSettings>>({})
   const synth = useRef<ReferenceSynth | undefined>(undefined)
@@ -98,19 +99,39 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   useEffect(() => {
     let current = true
-    repository.loadSettings().then(saved => {
-      if (!current) return
-      const value = { ...saved, ...preLoadSettings.current }
-      settingsRef.current = value
-      engine.updateOptions(value.mic)
-      setSettings(value)
-      setReady(true)
-    }).catch(() => { if (current) setNotice('storageFailed') })
-    repository.listClips().then(saved => {
-      if (current) setClips(clips => [...clips, ...saved.filter(clip => !clips.some(clipInMemory => clipInMemory.id === clip.id))])
-    }).catch(() => { if (current) setNotice('storageFailed') })
-    return () => { current = false }
-  }, [repository, engine])
+    let settingsLoaded = false
+    let clipsLoaded = false
+    let loading = false
+    const reportStorageError = () => { if (current) setNotice('storageFailed') }
+    const load = async () => {
+      if (loading || (settingsLoaded && clipsLoaded)) return
+      loading = true
+      const readSettings = settingsLoaded ? undefined : repository.loadSettings().then(saved => {
+        if (!current) return
+        const value = { ...saved, ...preLoadSettings.current }
+        settingsRef.current = value
+        engine.updateOptions(value.mic)
+        setSettings(value)
+        settingsLoaded = true
+        setReady(true)
+      }).catch(reportStorageError)
+      const readClips = clipsLoaded ? undefined : repository.listClips().then(saved => {
+        if (!current) return
+        clipsLoaded = true
+        setClips(clips => [...clips, ...saved.filter(clip => !clips.some(inMemory => inMemory.id === clip.id))]
+          .sort((a, b) => b.createdAt - a.createdAt))
+      }).catch(reportStorageError)
+      await Promise.all([readSettings, readClips])
+      loading = false
+    }
+    void load()
+    void flushProgress(true)
+    window.addEventListener('focus', load)
+    return () => {
+      current = false
+      window.removeEventListener('focus', load)
+    }
+  }, [repository, engine, flushProgress])
 
   useEffect(() => {
     document.documentElement.lang = settings.language
@@ -123,7 +144,7 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   const observeFrame = useEffectEvent((frame: PitchFrame) => {
     history.push(frame, engine.currentTime)
-    if (tab !== 'journal' && !checking) tracker.add(frame)
+    if (tab !== 'journal' && !checking && frame.timestamp >= referenceCueUntil.current) tracker.add(frame)
   })
 
   useEffect(() => {
@@ -210,21 +231,32 @@ export function useStudio(tab: Tab, checking: boolean) {
   }
 
   function setReference(midi: number) {
-    referenceNote.current = midi
+    recordingTarget.current = midi
     setReferenceMidi(midi)
+  }
+
+  function trackReferenceCue(midi: number, until: number) {
+    recordingTarget.current = midi
+    referenceCueUntil.current = until
+    tracker.breakStreak()
+  }
+
+  function stopRecording() {
+    if (!activeRecording.current) return
+    setRecording('saving')
+    activeRecording.current.stop()
   }
 
   function toggleRecording() {
     if (activeRecording.current) {
-      setRecording('saving')
-      activeRecording.current.stop()
+      stopRecording()
       return
     }
     const input = engine.recordingInput
     if (!input) return
     try {
       const createdAt = Date.now()
-      const targetMidi = referenceNote.current ?? settingsRef.current.targetMidi
+      const targetMidi = recordingTarget.current ?? settingsRef.current.targetMidi
       const capture = startRecording(input)
       activeRecording.current = capture
       setNotice(undefined)
@@ -288,7 +320,7 @@ export function useStudio(tab: Tab, checking: boolean) {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'learn-to-sing-metadata.json'
+      link.download = 'learn2sing-metadata.json'
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
@@ -296,21 +328,13 @@ export function useStudio(tab: Tab, checking: boolean) {
     }
   }
 
-  function markProgress(landmarks: Partial<Record<LandmarkKind, number>>) {
-    for (const kind of Object.keys(landmarks) as LandmarkKind[]) {
-      const midi = landmarks[kind]
-      if (midi !== undefined) tracker.mark(kind, midi)
-    }
-    setNotice('landmarksSaved')
-    void flushProgress(true)
-  }
-
   return {
     settings, copy, updateSettings, engine, updateMic, getSynth, history,
-    referenceMidi, setReference, silence: () => synth.current?.stopAll(),
+    referenceMidi, setReference, trackReferenceCue, setRecordingTarget: (midi?: number) => { recordingTarget.current = midi },
+    silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
-    recording, recordedAt, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
-    progress, markProgress,
+    recording, recordedAt, toggleRecording, stopRecording, clips, renameClip, deleteClip, exportMetadata,
+    progress,
   }
 }
 

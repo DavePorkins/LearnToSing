@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { isNoteInScale, midiToHz } from '../src/audio/pitchMath'
+import { defaultTrainerConfig, holdTimes, WaitForMeTrainer } from '../src/curriculum/trainer'
+
+function frame(midi: number, ms: number) {
+  return { frequency: midiToHz(midi), timestamp: ms / 1000 }
+}
+
+describe('Wait-for-Me trainer', () => {
+  it.each(holdTimes)('advances only after a continuous %i ms hold', holdMs => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs })
+    const target = trainer.target!
+    for (let ms = 0; ms < 60_000; ms += 20) expect(trainer.observe(frame(target + 3, ms))).toBe(false)
+    expect(trainer.target).toBe(target)
+    for (let ms = 0; ms < holdMs; ms += 20) expect(trainer.observe(frame(target, 60_000 + ms))).toBe(false)
+    expect(trainer.observe(frame(target, 60_000 + holdMs))).toBe(true)
+    expect(trainer.target).toBe(target + 1)
+    expect(trainer.heldMs).toBe(0)
+  })
+
+  it('handles octave equivalents, resets on octave switches and rejects them in exact mode', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs: 200 })
+    const midi = trainer.target!
+    trainer.observe(frame(midi - 24, 0))
+    trainer.observe(frame(midi - 24, 100))
+    expect(trainer.heldMs).toBeCloseTo(100)
+    trainer.observe(frame(midi - 12, 150))
+    expect(trainer.heldMs).toBe(0)
+    trainer.observe(frame(midi - 12, 270))
+    expect(trainer.observe(frame(midi - 12, 350))).toBe(true)
+
+    const exact = new WaitForMeTrainer({ ...defaultTrainerConfig, octaveAware: false, holdMs: 200 })
+    for (let ms = 0; ms <= 500; ms += 20) expect(exact.observe(frame(midi - 12, ms))).toBe(false)
+    expect(exact.heldMs).toBe(0)
+    exact.observe(frame(midi, 600))
+    exact.observe(frame(midi, 700))
+    expect(exact.observe(frame(midi, 800))).toBe(true)
+  })
+
+  it('breaks a hold on silence or dropped frames', () => {
+    const trainer = new WaitForMeTrainer(defaultTrainerConfig)
+    const midi = trainer.target!
+    trainer.observe(frame(midi, 0))
+    trainer.observe(frame(midi, 160))
+    expect(trainer.heldMs).toBeCloseTo(160)
+    trainer.observe(frame(midi, 321))
+    expect(trainer.heldMs).toBe(0)
+    trainer.observe(frame(midi, 400))
+    trainer.observe({ frequency: 0, timestamp: 0.416 })
+    expect(trainer.heldMs).toBe(0)
+  })
+
+  it('walks by a semitone in either direction and reverses at the comfortable limits', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, minMidi: 40, maxMidi: 43 })
+    const notes = Array.from({ length: 8 }, () => {
+      const midi = trainer.target
+      trainer.skip()
+      return midi
+    })
+    expect(notes).toEqual([41, 42, 43, 42, 41, 40, 41, 42])
+  })
+
+  it('widens leap intervals with successful holds while staying in range', () => {
+    let draws = 0
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'spruenge', holdMs: 100 },
+      () => draws++ % 2 === 0 ? 0 : 0.999)
+    let ms = 0
+    const distances: number[] = []
+    for (let i = 0; i < 80; i++) {
+      const midi = trainer.target!
+      trainer.observe(frame(midi, ms))
+      expect(trainer.observe(frame(midi, ms + 100))).toBe(true)
+      const next = trainer.target!
+      expect(next).toBeGreaterThanOrEqual(40)
+      expect(next).toBeLessThanOrEqual(76)
+      distances.push(Math.abs(next - midi))
+      ms += 200
+    }
+    expect(distances[0]).toBe(3)
+    expect(Math.max(...distances)).toBe(12)
+  })
+
+  it.each(['major', 'minor', 'pentatonic'] as const)('starts on the root and stays in the %s scale', scale => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'tonleiter', scale, rootMidi: 73, minMidi: 48, maxMidi: 71 })
+    expect(trainer.target).toBe(61)
+    for (let i = 0; i < 30; i++) {
+      const target = trainer.target!
+      expect(target).toBeGreaterThanOrEqual(48)
+      expect(target).toBeLessThanOrEqual(71)
+      expect(isNoteInScale(target, 73, scale)).toBe(true)
+      trainer.skip()
+      expect(trainer.target).not.toBe(target)
+    }
+  })
+})

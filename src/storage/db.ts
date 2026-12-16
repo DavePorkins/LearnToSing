@@ -39,7 +39,7 @@ export const defaultSettings: UserSettings = {
   targetMidi: 57,
   palette: 'berry',
   colorMode: 'light',
-  referenceVolume: 0.55,
+  referenceVolume: 0.85,
   timbre: 'warmPiano',
   volumeMode: 'apartment',
   mic: { ...defaultMicOptions },
@@ -57,17 +57,30 @@ export class ClipRepository {
 
   private open() {
     this.database ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('learn-to-sing', 2)
-      request.onupgradeneeded = ({ oldVersion }) => {
-        if (oldVersion < 1) {
-          request.result.createObjectStore('clips', { keyPath: 'id' })
-          request.result.createObjectStore('settings')
+      const request = indexedDB.open('learn-to-sing', 3)
+      let failed = false
+      request.onblocked = () => {
+        failed = true
+        reject(new Error('Database upgrade is blocked by another tab'))
+      }
+      request.onupgradeneeded = () => {
+        const db = request.result
+        if (failed) {
+          request.transaction?.abort()
+          return
         }
-        request.result.createObjectStore('progress', { keyPath: 'day' })
+        if (!db.objectStoreNames.contains('clips')) db.createObjectStore('clips', { keyPath: 'id' })
+        if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings')
+        if (!db.objectStoreNames.contains('progress')) db.createObjectStore('progress', { keyPath: 'day' })
       }
       request.onerror = () => reject(request.error)
       request.onsuccess = () => {
         const db = request.result
+        if (failed) {
+          db.close()
+          return
+        }
+        db.onclose = () => { this.database = undefined }
         db.onversionchange = () => {
           db.close()
           this.database = undefined
@@ -87,7 +100,12 @@ export class ClipRepository {
       const tx = db.transaction(store, 'readwrite')
       tx.oncomplete = () => resolve()
       tx.onabort = () => reject(tx.error ?? new Error('Storage write aborted'))
-      action(tx.objectStore(store))
+      try {
+        action(tx.objectStore(store))
+      } catch (error) {
+        tx.abort()
+        reject(error)
+      }
     })
   }
 
@@ -110,21 +128,27 @@ export class ClipRepository {
     type SavedSettings = Omit<Partial<UserSettings>, 'timbre' | 'mic'> & {
       timbre?: Timbre | 'drone' | 'epiano'
       mic?: Partial<MicOptions> & { speakerAecMode?: boolean }
+      referenceVolumeVersion?: number
     }
     const saved: SavedSettings | undefined =
       await resultOf(db.transaction('settings').objectStore('settings').get('user'))
     const { speakerAecMode, ...mic } = saved?.mic ?? {}
     const timbre = saved?.timbre
+    const { referenceVolumeVersion, referenceVolume, ...preferences } = saved ?? {}
+    const volume = referenceVolume !== undefined && Number.isFinite(referenceVolume)
+      ? referenceVolume : defaultSettings.referenceVolume
     return {
       ...defaultSettings,
-      ...saved,
+      ...preferences,
+      referenceVolume: referenceVolumeVersion === undefined && volume === 0.55
+        ? defaultSettings.referenceVolume : Math.max(0, Math.min(1, volume)),
       timbre: !timbre || timbre === 'drone' || timbre === 'epiano' ? defaultSettings.timbre : timbre,
       mic: { ...defaultSettings.mic, ...mic, referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : 'nlms') },
     }
   }
 
   saveSettings(settings: UserSettings) {
-    return this.write('settings', store => { store.put(settings, 'user') })
+    return this.write('settings', store => { store.put({ ...settings, referenceVolumeVersion: 1 }, 'user') })
   }
 
   async listProgress(): Promise<DailyProgress[]> {
@@ -135,10 +159,17 @@ export class ClipRepository {
 
   saveProgress(days: DailyProgress[]) {
     return this.write('progress', store => {
-      for (const delta of days) {
+      let index = 0
+      function saveNext() {
+        const delta = days[index++]
+        if (!delta) return
         const request = store.get(delta.day)
-        request.onsuccess = () => store.put(mergeDailyProgress(request.result, delta))
+        request.onsuccess = () => {
+          const write = store.put(mergeDailyProgress(request.result, delta))
+          write.onsuccess = saveNext
+        }
       }
+      saveNext()
     })
   }
 

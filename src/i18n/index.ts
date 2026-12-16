@@ -1,10 +1,10 @@
-import { formatNoteName } from '../audio/pitchMath'
-import type { Notation } from '../audio/pitchMath'
+import { formatNoteName, formatPitchClass } from '../audio/pitchMath'
+import type { Notation, ScaleKind } from '../audio/pitchMath'
 
 export type Language = 'de' | 'en'
 
 const en = {
-  studio: 'Studio', progress: 'Progress', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
+  studio: 'Studio', progress: 'Routine', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Audio settings', tapMic: 'Tap to start mic', muteMic: 'Mute microphone', unmuteMic: 'Unmute microphone',
   zoom: 'Pitch range', zooms: { auto: 'Auto', full: 'Full', detail: 'Detail' },
@@ -12,17 +12,12 @@ const en = {
   filters: { nlms: 'Smart reference filter', aec: 'Device AEC', off: 'Off / Raw' },
   referenceFilter: 'Reference filter', recordTime: (time: string) => 'Stop recording · ' + time,
   referenceVolume: 'Reference volume', percent: (n: number) => n + '%',
-  today: 'Today', vocalRange: 'Vocal range', voicedTime: 'Time singing', daysPracticed: 'Days practiced',
-  heldNotes: 'Steadiest and longest-held notes', history: 'Practice history', noProgress: 'Sing or hum in Studio to start your history.',
+  today: 'Today’s progress', vocalRange: 'Vocal range', voicedTime: 'Time singing', daysPracticed: 'Days practiced',
+  heldNotes: 'Steadiest and longest-held notes', history: 'Practice history',
   averageError: (cents: string) => 'Average deviation ' + cents + ' ct',
-  rangeExplorer: 'Range Explorer', rangeGuide: 'Glide gently from a comfortable low note to a comfortable high note.',
   rangeLow: 'Lowest note', rangeHigh: 'Highest note', headVoice: 'Head voice',
-  markRange: 'Save range', markHeadVoice: 'Mark head voice', landmarksSaved: 'Landmark saved.',
-  melody: 'Melody Trail', melodyGuide: 'Sing each note as its bar reaches the playhead.',
-  patterns: { wave: 'Siren Wave', steps: 'Three-Note Steps', arch: 'Five-Note Arch', leap: 'Octave Leap' },
-  pattern: 'Melody pattern', playBase: 'Play starting note', melodyDone: 'Melody complete',
   noRecordings: 'Your recordings from Studio will appear here.',
-  app: 'LearnToSing', nav: 'Practice areas', language: 'Language', notation: 'Note notation',
+  app: 'Learn2Sing', nav: 'Practice areas', language: 'Language', notation: 'Note notation',
   de: 'DE', en: 'EN', refreshApp: 'Reload app & check for updates', updateReady: 'Update ready — tap to reload', piano: 'Piano',
   journal: 'Recordings', micStarting: 'Connecting…',
   record: 'Record', stop: 'Stop', saving: 'Saving…', pitchTrace: 'Rolling pitch trace', emptyValue: '—', level: 'Input level', cents: (n: number) => signed(n) + ' ct',
@@ -49,14 +44,31 @@ const en = {
   micInterrupted: 'Microphone paused. Turn it on to continue.',
   micDenied: 'Microphone permission was denied. Allow access in your browser and try again.',
   micMissing: 'No available microphone was found.', micFailed: 'The microphone could not start.',
-  audioFailed: 'Reference audio could not start.', recordingFailed: 'The recording could not be saved.',
+  audioFailed: 'Reference audio could not start.', recordingFailed: 'No usable audio was captured. Try recording again.',
   storageFailed: 'Browser storage is unavailable or full.', clipSaved: 'Clip saved.', clipLabel: 'Clip label', saveLabel: 'Save label',
+  trainer: 'Trainer', studioMode: 'Studio mode', exercise: 'Exercise', volume: 'Volume', scale: 'Scale',
+  scales: { off: 'Off', major: 'Major', minor: 'Minor', pentatonic: 'Pentatonic' } satisfies Record<ScaleKind, string>,
+  scaleOption: (root: string, scale: string) => 'Scale · ' + (root ? root + ' ' : '') + scale,
+  trainerModes: { wandern: 'Gentle Steps', spruenge: 'Free Leaps', tonleiter: 'Scales' },
+  replay: 'Replay target', skip: 'Skip note', targetNote: 'Target note', listen: 'Listen…',
+  holdProgress: 'Target hold progress', holdTime: 'Hold time', pitchMatch: 'Pitch matching',
+  octaveAware: 'Any octave', exactPitch: 'Exact octave', rootNote: 'Root note', trainerOptions: 'Trainer options',
+  transition: 'Transition', smoothTransition: 'Smooth glide', directTransition: 'Direct jump',
+  trackedRange: 'Use latest tracked range', noScaleNotes: 'Choose a range that includes a note from this scale.',
+  warmup: 'Warm-up checklist', resetWarmup: 'Reset checklist',
+  warmupItems: [
+    { title: 'Release your shoulders', guide: 'Stand with soft knees and let your arms hang. Roll your shoulders gently, then let them settle. Feel the weight in your feet and room around your neck so your upper body can move freely.' },
+    { title: 'Breathe into your side ribs', guide: 'Rest your hands on your lower ribs. Breathe in gently and feel the ribs widen under your hands while your shoulders stay easy. Let the air out on a soft “s” to practice a steady release.' },
+    { title: 'Soften your jaw and face', guide: 'Massage your cheeks near the jaw joints, then let your jaw hang slightly open. Feel space between your teeth and softness around your lips so they can move freely as you sing.' },
+    { title: 'Release your tongue and throat', guide: 'Start a small yawn and let it become a gentle sigh. Let the tip of your tongue rest behind your lower teeth. Feel space in your mouth and an easy release as the sigh falls.' },
+    { title: 'Hum a very quiet NG', guide: 'Make the “ng” sound at the end of “sing” on an easy pitch. Keep your jaw loose and notice any light buzzing near your nose. The soft onset helps you ease into a voiced sound.' },
+  ],
 }
 
 type Copy = typeof en
 
 const de: Copy = {
-  studio: 'Studio', progress: 'Verlauf', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
+  studio: 'Studio', progress: 'Routine', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Audio-Einstellungen', tapMic: 'Tippen zum Starten', muteMic: 'Mikrofon stummschalten', unmuteMic: 'Mikrofon einschalten',
   zoom: 'Tonhöhenbereich', zooms: { auto: 'Auto', full: 'Voll', detail: 'Detail' },
@@ -64,17 +76,12 @@ const de: Copy = {
   filters: { nlms: 'Smarter Referenzfilter', aec: 'Geräte-AEC', off: 'Aus / Rohsignal' },
   referenceFilter: 'Referenzfilter', recordTime: time => 'Aufnahme stoppen · ' + time,
   referenceVolume: 'Referenzlautstärke', percent: n => n + ' %',
-  today: 'Heute', vocalRange: 'Stimmumfang', voicedTime: 'Gesangszeit', daysPracticed: 'Übungstage',
-  heldNotes: 'Stabilste und längste Töne', history: 'Übungsverlauf', noProgress: 'Singe oder summe im Studio, um deinen Verlauf zu starten.',
+  today: 'Dein Tagesverlauf', vocalRange: 'Stimmumfang', voicedTime: 'Gesangszeit', daysPracticed: 'Übungstage',
+  heldNotes: 'Stabilste und längste Töne', history: 'Übungsverlauf',
   averageError: cents => 'Mittlere Abweichung ' + cents + ' ct',
-  rangeExplorer: 'Stimmumfang-Lauf', rangeGuide: 'Gleite sanft von einem bequemen tiefen zu einem bequemen hohen Ton.',
   rangeLow: 'Tiefster Ton', rangeHigh: 'Höchster Ton', headVoice: 'Kopfstimme',
-  markRange: 'Umfang speichern', markHeadVoice: 'Kopfstimme markieren', landmarksSaved: 'Markierung gespeichert.',
-  melody: 'Melodie-Spur', melodyGuide: 'Singe den Ton, sobald sein Balken die Spiellinie erreicht.',
-  patterns: { wave: 'Sirenen-Welle', steps: '3-Ton-Treppe', arch: '5-Ton-Bogen', leap: 'Oktav-Sprung' },
-  pattern: 'Melodiemuster', playBase: 'Startton abspielen', melodyDone: 'Melodie beendet',
   noRecordings: 'Deine Aufnahmen aus dem Studio erscheinen hier.',
-  app: 'LearnToSing', nav: 'Übungsbereiche', language: 'Sprache', notation: 'Notenschreibweise',
+  app: 'Learn2Sing', nav: 'Übungsbereiche', language: 'Sprache', notation: 'Notenschreibweise',
   de: 'DE', en: 'EN', refreshApp: 'App neu laden & auf Updates prüfen', updateReady: 'Neue Version verfügbar — tippen zum Aktualisieren', piano: 'Klavier',
   journal: 'Aufnahmen', micStarting: 'Verbinde …',
   record: 'Aufnehmen', stop: 'Stopp', saving: 'Speichere …', pitchTrace: 'Rollender Tonhöhenverlauf', emptyValue: '—', level: 'Eingangspegel', cents: (n) => signed(n) + ' ct',
@@ -101,8 +108,25 @@ const de: Copy = {
   micInterrupted: 'Mikrofon pausiert. Schalte es wieder ein, um fortzufahren.',
   micDenied: 'Der Browser hat den Mikrofonzugriff verweigert. Erlaube den Zugriff und versuche es erneut.',
   micMissing: 'Kein verfügbares Mikrofon gefunden.', micFailed: 'Das Mikrofon konnte nicht gestartet werden.',
-  audioFailed: 'Der Referenzton konnte nicht gestartet werden.', recordingFailed: 'Die Aufnahme konnte nicht gespeichert werden.',
+  audioFailed: 'Der Referenzton konnte nicht gestartet werden.', recordingFailed: 'Es wurde kein nutzbares Audio aufgenommen. Versuche es erneut.',
   storageFailed: 'Der Browserspeicher ist nicht verfügbar oder voll.', clipSaved: 'Clip gespeichert.', clipLabel: 'Clip-Name', saveLabel: 'Name speichern',
+  trainer: 'Trainer', studioMode: 'Studio-Modus', exercise: 'Übung', volume: 'Lautstärke', scale: 'Skala',
+  scales: { off: 'Aus', major: 'Dur', minor: 'Moll', pentatonic: 'Pentatonik' },
+  scaleOption: (root, scale) => 'Skala · ' + (root ? root + ' ' : '') + scale,
+  trainerModes: { wandern: 'Sanftes Wandern', spruenge: 'Freie Sprünge', tonleiter: 'Tonleiter' },
+  replay: 'Zielton wiederholen', skip: 'Ton überspringen', targetNote: 'Zielton', listen: 'Hör zu …',
+  holdProgress: 'Haltedauer des Zieltons', holdTime: 'Haltedauer', pitchMatch: 'Tonvergleich',
+  octaveAware: 'Jede Oktave', exactPitch: 'Exakte Oktave', rootNote: 'Grundton', trainerOptions: 'Trainer-Einstellungen',
+  transition: 'Übergang', smoothTransition: 'Weicher Übergang', directTransition: 'Direkter Sprung',
+  trackedRange: 'Zuletzt erfassten Stimmumfang nutzen', noScaleNotes: 'Wähle einen Bereich mit mindestens einem Ton dieser Skala.',
+  warmup: 'Aufwärm-Checkliste', resetWarmup: 'Checkliste zurücksetzen',
+  warmupItems: [
+    { title: 'Haltung & Schultern lösen', guide: 'Stell dich mit lockeren Knien hin und lass die Arme hängen. Kreise sanft mit den Schultern und lass sie sinken. Spür dein Gewicht auf den Füßen und die Weite am Nacken, damit der Oberkörper beweglich bleibt.' },
+    { title: 'Flanken-Atmung (ohne Schulterheben)', guide: 'Leg die Hände an die unteren Rippen und atme sanft ein. Spür, wie sich die Rippen seitlich weiten, während die Schultern locker bleiben. Atme auf einem leisen „s“ aus, um einen gleichmäßigen Luftstrom zu üben.' },
+    { title: 'Kiefer & Gesicht weich machen', guide: 'Massiere die Wangen am Kiefergelenk und lass den Kiefer etwas aufgehen. Spür den Raum zwischen den Zähnen und die lockeren Lippen, damit sich Kiefer und Lippen beim Singen frei bewegen können.' },
+    { title: 'Zunge & Rachen öffnen (Gähn-Seufzer)', guide: 'Deute ein kleines Gähnen an und lass daraus einen sanften Seufzer werden. Die Zungenspitze ruht hinter den unteren Schneidezähnen. Spür den Raum im Mund und wie der Ton leicht nach unten gleitet.' },
+    { title: 'Flüsterleises NG-Summen (Resonanz wecken)', guide: 'Summe das „ng“ aus „singen“ auf bequemer Tonhöhe. Lass den Kiefer locker und achte auf ein leichtes Kribbeln um die Nase. Der sanfte Stimmeinsatz hilft dir, locker in den Klang zu finden.' },
+  ],
 }
 
 function signed(value: number) {
@@ -114,6 +138,7 @@ export function locale(language: Language, notation: Notation) {
   return {
     t: language === 'de' ? de : en,
     note: (midi: number) => formatNoteName(midi, notation),
+    pitchClass: (midi: number) => formatPitchClass(midi, notation),
     number: (value: number, precision = 0) => new Intl.NumberFormat(intl, { maximumFractionDigits: precision }).format(value),
     date: (value: number) => new Intl.DateTimeFormat(intl, { dateStyle: 'medium', timeStyle: 'short' }).format(value),
     day: (value: string) => new Intl.DateTimeFormat(intl, { dateStyle: 'medium' }).format(new Date(value + 'T12:00:00')),

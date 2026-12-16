@@ -19,14 +19,12 @@ interface ThemeTokens {
 }
 
 interface PaletteTheme {
-  swatches: readonly [string, string, string]
   light: ThemeTokens
   dark: ThemeTokens
 }
 
 export const themes = {
   berry: {
-    swatches: ['#f7adce', '#d2c0fa', '#f9df84'],
     light: {
       bg: '#fff7f5', panel: '#fff0f5', surface: '#fffdfb', border: '#e8cad9', text: '#352039', muted: '#73536f',
       accent: '#a21b69', accentText: '#fff9fc', lilac: '#e7dcff', highlight: '#fbe49a', canvas: '#fffbfc',
@@ -39,7 +37,6 @@ export const themes = {
     },
   },
   sky: {
-    swatches: ['#a8dcfb', '#c4c6ff', '#e0cef8'],
     light: {
       bg: '#f5faff', panel: '#eaf5fe', surface: '#ffffff', border: '#c7daee', text: '#182b50', muted: '#4e6480',
       accent: '#294db1', accentText: '#fafbff', lilac: '#e6e3ff', highlight: '#cfebfc', canvas: '#fbfdff',
@@ -52,7 +49,6 @@ export const themes = {
     },
   },
   peach: {
-    swatches: ['#f7b7a1', '#ffd477', '#bfd8ae'],
     light: {
       bg: '#fff7ea', panel: '#ffebdf', surface: '#fffdf7', border: '#eccfc0', text: '#452a21', muted: '#795644',
       accent: '#a13f2a', accentText: '#fff9f4', lilac: '#e1ecd7', highlight: '#ffe096', canvas: '#fffbf5',
@@ -65,7 +61,6 @@ export const themes = {
     },
   },
   mint: {
-    swatches: ['#a3ddc5', '#ade5e8', '#f4e38f'],
     light: {
       bg: '#f5fbf7', panel: '#e6f7ee', surface: '#fefffb', border: '#bfded2', text: '#1b3532', muted: '#476860',
       accent: '#086856', accentText: '#f2fff9', lilac: '#d5f0f2', highlight: '#f9edaa', canvas: '#fafffc',
@@ -78,6 +73,11 @@ export const themes = {
     },
   },
 } satisfies Record<Palette, PaletteTheme>
+
+export function themeSpectrum(palette: Palette, colorMode: ColorMode) {
+  const { bg, panel, accent, trace, reference, highlight, glow } = themes[palette][colorMode]
+  return `conic-gradient(${bg}, ${panel}, ${accent}, ${trace}, ${reference}, ${highlight}, ${glow}, ${bg})`
+}
 
 export function applyTheme(palette: Palette, colorMode: ColorMode) {
   const tokens = (themes[palette] ?? themes.berry)[colorMode] ?? themes.berry.light

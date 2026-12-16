@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { octaveEquivalentCents, midiToHz } from '../audio/pitchMath'
+import { centsBetween, isNoteInScale, octaveEquivalentCents, midiToHz, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
+import type { ScaleKind } from '../audio/pitchMath'
 import { themes } from './themes'
 import type { Studio } from './useStudio'
 
@@ -8,23 +9,13 @@ const traceDuration = 4800
 const bridgeMs = 140
 const traceOpacity = [0.35, 0.62, 1]
 
-export interface MelodyBar {
-  midi: number
-  start: number
-  end: number
-  hit: boolean
-}
-
-export interface MelodyRun {
-  bars: MelodyBar[]
-  endsAt: number
-}
-
-export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
+export function PitchCanvas({ studio, reference, scale, octaveAware, visible, scoring }: {
   studio: Studio
   reference?: number
-  melody?: MelodyRun
-  showRecord?: boolean
+  scale: { rootMidi: number; kind: ScaleKind }
+  octaveAware: boolean
+  visible: boolean
+  scoring: boolean
 }) {
   const { t } = studio.copy
   const [zoom, setZoom] = useState<(typeof zoomModes)[number]>('auto')
@@ -37,7 +28,7 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
     if (width < 64 || height < 80) return
     const gridRight = width - 49
     const left = 11
-    const tip = melody ? left + (gridRight - left) * 0.72 : gridRight
+    const tip = gridRight
     const top = 54
     const bottom = height - 14
     const speed = (tip - left) / traceDuration
@@ -62,17 +53,11 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
       min = Math.min(min, reference - 1.5)
       max = Math.max(max, reference + 1.5)
     }
-    let activeBar: MelodyBar | undefined
-    for (const bar of melody?.bars ?? []) {
-      min = Math.min(min, bar.midi - 2)
-      max = Math.max(max, bar.midi + 2)
-      if (now >= bar.start && now < bar.end) activeBar = bar
-    }
     if (zoom === 'full') {
-      min = 39.5
+      min = 35.5
       max = 86.5
     } else if (zoom === 'detail') {
-      const center = livePitch ?? activeBar?.midi ?? reference ?? melody?.bars[0]?.midi ?? 55
+      const center = octaveAware ? livePitch ?? reference ?? 55 : reference ?? livePitch ?? 55
       min = center - 8
       max = center + 8
     }
@@ -106,13 +91,21 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
     // Work downward so an adjacent grid label never covers an octave badge.
     for (let midi = lastNote; midi >= firstNote; midi--) {
       const y = yFor(midi)
-      const isGuide = reference !== undefined && (midi - reference) % 12 === 0
-      const primary = isGuide && midi === reference
+      const primary = midi === reference
+      const isGuide = primary || (octaveAware && reference !== undefined && (midi - reference) % 12 === 0)
+      const inScale = scale.kind !== 'off' && isNoteInScale(midi, scale.rootMidi, scale.kind)
+      if (inScale) {
+        const tonic = (midi - scale.rootMidi) % 12 === 0
+        context.globalAlpha = tonic ? 0.52 : 0.27
+        context.fillStyle = tonic ? theme.highlight : theme.lilac
+        context.fillRect(left, y - 2, width - left - 6, 4)
+        context.globalAlpha = 1
+      }
       context.beginPath()
       context.moveTo(left, y)
       context.lineTo(gridRight, y)
-      context.strokeStyle = isGuide ? theme.reference : theme.grid
-      context.globalAlpha = isGuide && !primary ? 0.60 : 1
+      context.strokeStyle = isGuide || inScale ? theme.reference : theme.grid
+      context.globalAlpha = isGuide && !primary ? 0.60 : !isGuide && inScale ? 0.34 : 1
       if (isGuide && !primary) context.setLineDash([4, 4])
       context.stroke()
       if (isGuide && !primary) context.setLineDash([])
@@ -121,42 +114,25 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
         pill(context, width - 43, y - 8, 36, 16, primary ? theme.highlight : theme.lilac)
         context.fillStyle = theme.text
       } else {
-        if (y < nextLabel || nearGuide(y, midi, reference, firstNote, lastNote, yFor)) continue
-        if ((bottom - top) / (range.max - range.min) < 15 && ![0, 4, 7, 9].includes(midi % 12)) continue
-        context.fillStyle = theme.muted
+        if (y < nextLabel || nearGuide(y, midi, reference, octaveAware, firstNote, lastNote, yFor)) continue
+        const compressed = (bottom - top) / (range.max - range.min) < 15
+        if ((zoom === 'full' || compressed) && midi % 12 !== 0 && !inScale) continue
+        if (inScale) pill(context, width - 43, y - 7, 36, 14, theme.lilac)
+        context.fillStyle = inScale ? theme.text : theme.muted
       }
       context.fillText(copy.note(midi), width - 25, y)
       nextLabel = y + 15
     }
 
-    const match = live && reference !== undefined ? octaveEquivalentCents(live.frequency, midiToHz(reference)) : undefined
-    const locked = Boolean(match?.isOctaveMatch)
+    const targetHz = reference === undefined ? undefined : midiToHz(reference)
+    const match = scoring && live && targetHz !== undefined && octaveAware
+      ? octaveEquivalentCents(live.frequency, targetHz) : undefined
+    const locked = Boolean(match?.isOctaveMatch || (scoring && !octaveAware && live && targetHz !== undefined
+      && Math.abs(centsBetween(live.frequency, targetHz)) <= PITCH_TOLERANCE_CENTS))
     context.save()
     context.beginPath()
     context.rect(left - 4, top - 4, gridRight - left + 10, bottom - top + 8)
     context.clip()
-    if (activeBar && livePitch !== undefined && Math.abs(livePitch - activeBar.midi) <= 0.5) activeBar.hit = true
-    if (melody) {
-      context.beginPath()
-      context.moveTo(tip, top)
-      context.lineTo(tip, bottom)
-      context.strokeStyle = theme.reference
-      context.stroke()
-      for (const bar of melody.bars) {
-        const x = xFor(bar.start)
-        const end = xFor(bar.end)
-        if (end < left || x > gridRight) continue
-        const y = yFor(bar.midi)
-        context.globalAlpha = bar.hit ? 1 : 0.7
-        if (bar.hit) {
-          context.shadowColor = theme.glow
-          context.shadowBlur = 12
-        }
-        pill(context, x, y - 5, Math.max(4, end - x - 3), 10, bar.hit ? theme.glow : theme.reference)
-        context.shadowBlur = 0
-      }
-      context.globalAlpha = 1
-    }
 
     context.strokeStyle = theme.trace
     context.lineWidth = 2.5
@@ -197,8 +173,8 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
     }
     context.restore()
 
-    if (live && livePitch !== undefined && livePitch >= range.min && livePitch <= range.max) {
-      const y = yFor(livePitch)
+    if (live && livePitch !== undefined) {
+      const y = Math.max(top, Math.min(bottom, yFor(livePitch)))
       const label = copy.note(Math.round(livePitch))
       const octave = match?.isOctaveMatch ? match.octaveOffset : 0
       const message = octave ? label + ' · ' + t.octaveMatch(octave) : label
@@ -212,6 +188,7 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
   })
 
   useEffect(() => {
+    if (!visible) return
     const element = canvas.current
     const context = element?.getContext('2d')
     if (!element || !context) return
@@ -237,7 +214,7 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
     }
     id = requestAnimationFrame(draw)
     return () => { observer.disconnect(); cancelAnimationFrame(id) }
-  }, [])
+  }, [visible])
 
   const micOn = studio.mic === 'on'
   const starting = studio.mic === 'starting'
@@ -254,7 +231,12 @@ export function PitchCanvas({ studio, reference, melody, showRecord = false }: {
         {zoomModes.map(mode => <button key={mode} type="button" aria-pressed={mode === zoom}
           onClick={() => setZoom(mode)}>{t.zooms[mode]}</button>)}
       </div>
-      {(showRecord || studio.recording !== 'idle') && <RecordButton studio={studio} />}
+      {studio.recording !== 'active' && <button type="button" className="record-button"
+        disabled={studio.recording === 'saving' || !micOn}
+        aria-label={studio.recording === 'saving' ? t.saving : t.record}
+        title={studio.recording === 'saving' ? t.saving : t.record} onClick={studio.toggleRecording}>
+        <span className="record-dot" aria-hidden="true" />
+      </button>}
     </div>
     {!studio.micUsed && !micOn && <button type="button" className="start-mic" disabled={starting} onClick={() => void studio.beginMic()}>
       <span className="mic-symbol" aria-hidden="true" />
@@ -270,30 +252,9 @@ function pill(context: CanvasRenderingContext2D, x: number, y: number, width: nu
   context.fill()
 }
 
-function nearGuide(y: number, midi: number, reference: number | undefined, min: number, max: number, yFor: (midi: number) => number) {
+function nearGuide(y: number, midi: number, reference: number | undefined, octaveAware: boolean,
+  min: number, max: number, yFor: (midi: number) => number) {
   if (reference === undefined) return false
-  const guide = reference + Math.round((midi - reference) / 12) * 12
+  const guide = octaveAware ? reference + Math.round((midi - reference) / 12) * 12 : reference
   return guide >= min && guide <= max && Math.abs(y - yFor(guide)) < 14
-}
-
-function RecordButton({ studio }: { studio: Studio }) {
-  const { t, clock } = studio.copy
-  const [seconds, setSeconds] = useState(0)
-  const active = studio.recording === 'active'
-  useEffect(() => {
-    const update = () => setSeconds(Math.floor((performance.now() - studio.recordedAt) / 1000))
-    if (!active) {
-      setSeconds(0)
-      return
-    }
-    update()
-    const timer = window.setInterval(update, 250)
-    return () => window.clearInterval(timer)
-  }, [active, studio.recordedAt])
-  const label = active ? t.recordTime(clock(seconds)) : studio.recording === 'saving' ? t.saving : t.record
-  return <button type="button" className="record-button" disabled={studio.recording === 'saving' || studio.mic !== 'on'}
-    aria-label={label} title={label} onClick={studio.toggleRecording}>
-    <span className={active ? 'record-dot active' : 'record-dot'} aria-hidden="true" />
-    {active && <span>{clock(seconds)}</span>}
-  </button>
 }

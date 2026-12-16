@@ -1,64 +1,75 @@
-import { useEffect, useRef, useState } from 'react'
-import { nearestMidiAndCents } from '../audio/pitchMath'
+import { useEffect, useState } from 'react'
 import { localDay } from '../storage/progress'
 import type { DailyProgress } from '../storage/progress'
-import { PitchCanvas } from './PitchCanvas'
-import type { MelodyRun } from './PitchCanvas'
 import type { Studio } from './useStudio'
 
-const patterns = {
-  wave: [0, 2, 4, 7, 4, 2, 0],
-  steps: [0, 2, 4, 2, 0],
-  arch: [0, 2, 4, 5, 7, 5, 4, 2, 0],
-  leap: [0, 12, 0, 12, 0],
+const checklistKey = 'learn2sing-warmup'
+
+function loadChecklist(day: string) {
+  try {
+    const saved = localStorage.getItem(checklistKey)
+    if (saved?.startsWith(day + '/')) return Number(saved.slice(day.length + 1)) || 0
+  } catch {
+    // The checklist can still be used in memory when browser storage is disabled.
+  }
+  return 0
 }
-type Pattern = keyof typeof patterns
+
+export function Progress({ studio }: { studio: Studio }) {
+  const { t } = studio.copy
+  const [day, setDay] = useState(localDay)
+  const [checks, setChecks] = useState(() => loadChecklist(day))
+
+  useEffect(() => {
+    const updateDay = () => {
+      const current = localDay()
+      if (current === day) return
+      setDay(current)
+      setChecks(loadChecklist(current))
+    }
+    const timer = window.setInterval(updateDay, 15_000)
+    document.addEventListener('visibilitychange', updateDay)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', updateDay)
+    }
+  }, [day])
+
+  function saveChecklist(value: number) {
+    setChecks(value)
+    try { localStorage.setItem(checklistKey, day + '/' + value) } catch { /* use the in-memory state */ }
+  }
+
+  return <section className="view progress-view" aria-label={t.progress}>
+    <section className="panel" aria-labelledby="warmup-title">
+      <h2 id="warmup-title">{t.warmup}</h2>
+      <ul className="warmup-list">
+        {t.warmupItems.map((item, index) => <li key={index}>
+          <label className="warmup-check">
+            <input type="checkbox" aria-label={item.title} checked={Boolean(checks & (1 << index))}
+              onChange={() => saveChecklist(checks ^ (1 << index))} />
+          </label>
+          <details>
+            <summary>{item.title}</summary>
+            <p>{item.guide}</p>
+          </details>
+        </li>)}
+      </ul>
+      <button type="button" className="warmup-reset" disabled={!checks} onClick={() => saveChecklist(0)}>{t.resetWarmup}</button>
+    </section>
+    <DailySummary studio={studio} day={day} />
+  </section>
+}
 
 function rangeText(copy: Studio['copy'], low?: number, high?: number) {
   return low === undefined || high === undefined ? copy.t.emptyValue
     : copy.t.octaveRange(copy.note(low), copy.note(high))
 }
 
-function mostComfortable(days: DailyProgress[]) {
-  const votes = new Map<number, number>()
-  for (const day of days.slice(0, 7)) {
-    for (const [midi, note] of Object.entries(day.notes)) {
-      const pitch = Number(midi)
-      votes.set(pitch, (votes.get(pitch) ?? 0) + note.holdMs / (1 + note.avgAbsCents / 35))
-    }
-  }
-  let base: number | undefined
-  let strongest = 0
-  for (const [midi, score] of votes) {
-    if (score > strongest) {
-      base = midi
-      strongest = score
-    }
-  }
-  return base
-}
-
-export function Progress({ studio }: { studio: Studio }) {
-  const { t } = studio.copy
-  const [view, setView] = useState<'progress' | 'rangeExplorer' | 'melody'>('progress')
-  const views = ['progress', 'rangeExplorer', 'melody'] as const
-  return <section className="view progress-view" aria-label={t.progress}>
-    <div className="exercise-nav pills" role="group" aria-label={t.progress}>
-      {views.map(item => <button type="button" key={item} aria-pressed={view === item} onClick={() => {
-        if (item !== view) studio.silence()
-        setView(item)
-      }}>{t[item]}</button>)}
-    </div>
-    {view === 'progress' && <DailySummary studio={studio} />}
-    {view === 'rangeExplorer' && <RangeExplorer studio={studio} />}
-    {view === 'melody' && <MelodyTrail studio={studio} />}
-  </section>
-}
-
-function DailySummary({ studio }: { studio: Studio }) {
+function DailySummary({ studio, day }: { studio: Studio; day: string }) {
   const { copy, progress } = studio
   const { t } = copy
-  const today = progress.find(day => day.day === localDay())
+  const today = progress.find(entry => entry.day === day)
   const entries = Object.entries(today?.notes ?? {}).filter(([, note]) => note.holdMs > 0).sort(([, a], [, b]) =>
     b.bestStreakMs / (1 + b.avgAbsCents / 25) - a.bestStreakMs / (1 + a.avgAbsCents / 25)).slice(0, 6)
   const longest = Math.max(100, ...entries.map(([, note]) => note.bestStreakMs))
@@ -95,7 +106,7 @@ function DailySummary({ studio }: { studio: Studio }) {
         <span>{copy.clock(Math.floor(day.voicedMs / 1000))}</span>
         {today?.day !== day.day && <LandmarkList day={day} studio={studio} />}
       </li>)}</ul>
-    </section> : <p className="empty-state">{t.noProgress}</p>}
+    </section> : null}
   </>
 }
 
@@ -107,117 +118,4 @@ function LandmarkList({ day, studio }: { day?: DailyProgress; studio: Studio }) 
     return landmark ? [<span key={kind}>{copy.t[kind]} <strong>{copy.note(landmark.midi)}</strong></span>] : []
   })
   return saved.length ? <p className="landmark-list">{saved}</p> : null
-}
-
-type RangeRun = { low?: number; high?: number }
-
-function RangeExplorer({ studio }: { studio: Studio }) {
-  const { copy, engine, history } = studio
-  const { t } = copy
-  const [running, setRunning] = useState(false)
-  const [range, setRange] = useState<RangeRun>({})
-  const [voiced, setVoiced] = useState(false)
-  const run = useRef<RangeRun>({})
-  const published = useRef<RangeRun>({})
-  useEffect(() => {
-    if (!running) return
-    const unsubscribe = engine.onFrame(frame => {
-      if (frame.frequency <= 0) return
-      const { midi } = nearestMidiAndCents(frame.frequency)
-      const current = run.current
-      current.low = Math.min(current.low ?? midi, midi)
-      current.high = Math.max(current.high ?? midi, midi)
-    })
-    const timer = window.setInterval(() => {
-      const { low, high } = run.current
-      if (low !== published.current.low || high !== published.current.high) {
-        published.current = { low, high }
-        setRange(published.current)
-      }
-      const latest = history.latest
-      setVoiced(Boolean(latest && latest.frequency > 0 && performance.now() - latest.time < 140))
-    }, 100)
-    return () => { unsubscribe(); window.clearInterval(timer) }
-  }, [engine, history, running])
-
-  function start() {
-    if (studio.mic !== 'on') void studio.beginMic()
-    run.current = {}
-    published.current = {}
-    setRange({})
-    setVoiced(false)
-    setRunning(true)
-  }
-
-  return <div className="exercise">
-    <p>{t.rangeGuide}</p>
-    <PitchCanvas studio={studio} />
-    <dl className="daily-stats range-stats">
-      <div><dt>{t.rangeLow}</dt><dd>{range.low === undefined ? t.emptyValue : copy.note(range.low)}</dd></div>
-      <div><dt>{t.rangeHigh}</dt><dd>{range.high === undefined ? t.emptyValue : copy.note(range.high)}</dd></div>
-    </dl>
-    <div className="exercise-actions">
-      <button type="button" className="primary" onClick={start}>{running ? t.reset : t.start}</button>
-      <button type="button" disabled={range.low === undefined} onClick={() => {
-        studio.markProgress({ rangeLow: run.current.low, rangeHigh: run.current.high })
-      }}>{t.markRange}</button>
-      <button type="button" disabled={!voiced} onClick={() => {
-        const latest = history.latest
-        if (latest && latest.frequency > 0 && performance.now() - latest.time < 140) {
-          studio.markProgress({ headVoice: nearestMidiAndCents(latest.frequency).midi })
-        }
-      }}>{t.markHeadVoice}</button>
-    </div>
-  </div>
-}
-
-function MelodyTrail({ studio }: { studio: Studio }) {
-  const { copy, history } = studio
-  const { t } = copy
-  const [pattern, setPattern] = useState<Pattern>('steps')
-  const [run, setRun] = useState<MelodyRun>()
-  const [done, setDone] = useState(false)
-  const last = history.latest
-  const latestPitch = last && last.frequency > 0 && performance.now() - last.time < 140
-    ? nearestMidiAndCents(last.frequency).midi : undefined
-  const comfort = mostComfortable(studio.progress) ?? latestPitch ?? studio.settings.targetMidi
-  const base = Math.max(36, Math.min(89 - Math.max(...patterns[pattern]), comfort))
-
-  useEffect(() => {
-    if (!run) return
-    const timer = window.setTimeout(() => {
-      setRun(undefined)
-      setDone(true)
-    }, Math.max(0, run.endsAt + 650 - performance.now()))
-    return () => window.clearTimeout(timer)
-  }, [run])
-
-  async function start() {
-    if (studio.mic !== 'on' && !await studio.beginMic()) return
-    const startAt = performance.now() + 1500
-    const bars = patterns[pattern].map((interval, i) => ({
-      midi: base + interval, start: startAt + i * 780, end: startAt + i * 780 + 700, hit: false,
-    }))
-    setDone(false)
-    setRun({ bars, endsAt: bars[bars.length - 1].end })
-  }
-
-  return <div className="exercise">
-    <p>{t.melodyGuide}</p>
-    <PitchCanvas studio={studio} melody={run} />
-    <div className="exercise-actions">
-      <select aria-label={t.pattern} value={pattern} onChange={event => {
-        setRun(undefined)
-        setDone(false)
-        setPattern(event.currentTarget.value as Pattern)
-      }}>
-        {(Object.keys(patterns) as Pattern[]).map(item => <option value={item} key={item}>{t.patterns[item]}</option>)}
-      </select>
-      <button type="button" aria-label={t.playBase + ' ' + copy.note(base)} title={t.playBase}
-        disabled={Boolean(run)} onClick={async () => (await studio.getSynth())?.playNote(base, 0.6)}>{copy.note(base)} ♫</button>
-      {run ? <button type="button" onClick={() => setRun(undefined)}>{t.stop}</button>
-        : <button type="button" className="primary" disabled={studio.mic === 'starting'} onClick={() => void start()}>{t.start}</button>}
-      {done && <span role="status">{t.melodyDone}</span>}
-    </div>
-  </div>
 }

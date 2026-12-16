@@ -1,4 +1,4 @@
-import { ContinuousPitchDetector, OctaveStability } from '../mpm'
+import { ContinuousPitchDetector, SpikeProtector } from '../mpm'
 import { ReferenceCanceller } from '../nlms'
 import type { PitchCommand, PitchMessage } from '../pitchProtocol'
 
@@ -17,7 +17,7 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly ordered = new Float32Array(this.analysis.length)
   private readonly detector = new ContinuousPitchDetector(this.analysisRate)
   private readonly canceller = new ReferenceCanceller(this.analysisRate)
-  private readonly stability = new OctaveStability()
+  private readonly stability = new SpikeProtector()
   private readonly hop = Math.round(sampleRate * 0.016)
   private readonly pcm = new Float32Array(Math.round(sampleRate * 5))
   private readonly message = {
@@ -51,6 +51,7 @@ class PitchWorklet extends AudioWorkletProcessor {
         this.cancelReference = data.enabled
         this.canceller.reset()
         this.detector.reset()
+        this.stability.reset()
         this.analysisCount = 0
         this.message.frame.frequency = 0
         this.message.frame.clarity = 0

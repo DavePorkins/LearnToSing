@@ -31,25 +31,44 @@ function recordMedia(recorder: MediaRecorder): ActiveRecording {
   const started = performance.now()
   const chunks: Blob[] = []
   let ended = 0
-  recorder.start(1000)
+  let settled = false
+  let settle: (error?: Error) => void
+  let stopTimeout: ReturnType<typeof setTimeout> | undefined
   const finished = new Promise<RecordedAudio>((resolve, reject) => {
-    recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data) }
-    recorder.onerror = () => reject(new Error('MediaRecorder failed'))
-    recorder.onstop = () => {
-      if (!chunks.length) {
-        reject(new Error('Recording contains no audio'))
+    settle = error => {
+      if (settled) return
+      settled = true
+      clearTimeout(stopTimeout)
+      recorder.ondataavailable = recorder.onerror = recorder.onstop = null
+      if (error || !chunks.length) {
+        reject(error ?? new Error('Recording contains no audio'))
         return
       }
       const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0].type })
       resolve({ blob, durationMs: Math.round((ended || performance.now()) - started) })
     }
+    recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data) }
+    recorder.onerror = () => settle(new Error('MediaRecorder failed'))
+    recorder.onstop = () => settle()
   })
+  recorder.start(1000)
   return {
     finished,
     stop() {
-      if (recorder.state === 'inactive') return
+      if (settled || stopTimeout !== undefined) return
       ended = performance.now()
-      recorder.stop()
+      stopTimeout = setTimeout(() => settle(new Error('Recording did not finish')), 2500)
+      if (recorder.state === 'inactive') return
+      try {
+        recorder.requestData()
+      } catch {
+        // stop still requests the final data on browsers without requestData.
+      }
+      try {
+        recorder.stop()
+      } catch {
+        settle(new Error('Recording could not stop'))
+      }
     },
   }
 }

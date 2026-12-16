@@ -47,6 +47,22 @@ describe('daily singing progress', () => {
     expect(tracker.drain()).toEqual([])
   })
 
+  it('counts mobile hops up to 160 ms across an immediate Routine flush', () => {
+    const tracker = new ProgressTracker()
+    add(tracker, 0, 40)
+    add(tracker, 128, 40)
+    const [first] = tracker.drain()
+    expect(first.notes[40].bestStreakMs).toBeCloseTo(128)
+    add(tracker, 288, 40)
+    add(tracker, 449, 40)
+    add(tracker, 465)
+    const [next] = tracker.drain()
+    const merged = mergeDailyProgress(first, next)
+    expect(merged.notes[40].bestStreakMs).toBeCloseTo(288)
+    expect(merged.notes[40].count).toBe(2)
+    expect(merged.voicedMs).toBeCloseTo(304)
+  })
+
   it('splits a continuous hold at local midnight and skips suspended time', () => {
     const midnight = new Date(2026, 11, 17).getTime()
     const tracker = new ProgressTracker()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  centsBetween, formatNoteName, hzToMidi, midiToHz, nearestMidiAndCents, octaveEquivalentCents,
+  centsBetween, formatNoteName, hzToMidi, isNoteInScale, midiToHz, nearestMidiAndCents, octaveEquivalentCents, scaleNotesInRange,
 } from '../src/audio/pitchMath'
 
 describe('equal-tempered pitch', () => {
@@ -37,11 +37,26 @@ describe('equal-tempered pitch', () => {
 
   it('formats the chromatic scale and switches octave at C', () => {
     expect(Array.from({ length: 12 }, (_, key) => formatNoteName(60 + key, 'international'))).toEqual(
-      ['C4', 'C#4', 'D4', 'D#4', 'E4', 'F4', 'F#4', 'G4', 'G#4', 'A4', 'Bb4', 'B4'],
+      ['C4', 'C♯4', 'D4', 'D♯4', 'E4', 'F4', 'F♯4', 'G4', 'G♯4', 'A4', 'B♭4', 'B4'],
     )
+    expect([61, 70, 71].map(midi => formatNoteName(midi, 'german'))).toEqual(['C♯4', 'B4', 'H4'])
     expect(formatNoteName(72, 'german')).toBe('C5')
     expect(formatNoteName(0, 'international')).toBe('C-1')
     expect(formatNoteName(-1, 'german')).toBe('H-2')
     expect(formatNoteName(59.3, 'international')).toBe('B3')
+  })
+
+  it('transposes each scale to every pitch class and includes degrees below the root', () => {
+    for (let root = 60; root < 72; root++) {
+      expect(scaleNotesInRange(root, root + 12, root, 'major').map(midi => midi - root))
+        .toEqual([0, 2, 4, 5, 7, 9, 11, 12])
+      expect(scaleNotesInRange(root, root + 12, root, 'minor').map(midi => midi - root))
+        .toEqual([0, 2, 3, 5, 7, 8, 10, 12])
+      expect(scaleNotesInRange(root - 12, root, root, 'pentatonic').map(midi => midi - root + 12))
+        .toEqual([0, 2, 4, 7, 9, 12])
+      expect(isNoteInScale(root - 1, root, 'major')).toBe(true)
+      expect(isNoteInScale(root - 1, root, 'pentatonic')).toBe(false)
+    }
+    expect(scaleNotesInRange(40, 42, 61, 'off')).toEqual([40, 41, 42])
   })
 })

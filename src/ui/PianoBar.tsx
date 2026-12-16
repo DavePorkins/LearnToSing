@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import type { ScaleKind } from '../audio/pitchMath'
 import { timbres } from '../audio/synth'
 import type { ReferenceSynth, Timbre } from '../audio/synth'
 import type { Studio } from './useStudio'
+import { ScaleSelect } from './Trainer'
 
 const white = [0, 2, 4, 5, 7, 9, 11]
 const black = [{ offset: 1, position: 1 }, { offset: 3, position: 2 }, { offset: 6, position: 4 },
@@ -17,7 +19,9 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean }) {
+export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
+  studio: Studio; blocked: boolean; scale: ScaleKind; setScale: (value: ScaleKind) => void; rootMidi: number
+}) {
   const { copy, settings } = studio
   const { t } = copy
   const [octave, setOctave] = useState(3)
@@ -186,6 +190,14 @@ export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean
       }}>
         {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
       </select>
+    </div>
+    <div className="piano-tools">
+      <ScaleSelect studio={studio} value={scale} onChange={setScale} rootMidi={rootMidi} />
+      <label className="piano-volume"><span>{t.volume}</span>
+        <input type="range" min={0} max={100} value={Math.round(settings.referenceVolume * 100)}
+          aria-valuetext={t.percent(Math.round(settings.referenceVolume * 100))}
+          onChange={event => studio.updateSettings({ referenceVolume: Number(event.currentTarget.value) / 100 })} />
+      </label>
     </div>
     <div className="keyboard">
       {white.map((offset, index) => key(offset, 'white-key', index))}

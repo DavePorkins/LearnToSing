@@ -83,7 +83,7 @@ export class ProgressTracker {
     const day = this.dayAt(at)
     const previous = this.previous
     const elapsed = previous ? (frame.timestamp - previous.timestamp) * 1000 : 0
-    const consecutive = Boolean(previous && elapsed > 0 && elapsed <= 100 && at >= previous.at)
+    const consecutive = Boolean(previous && elapsed > 0 && elapsed <= 160.001 && at >= previous.at)
     let streakMs = 0
     const reading = frame.frequency > 0 && Number.isFinite(frame.frequency) ? nearestMidiAndCents(frame.frequency) : undefined
     if (previous && consecutive) {

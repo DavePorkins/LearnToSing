@@ -76,4 +76,15 @@ describe('delay-aligned reference cancellation', () => {
     }
     expect(filter.delaySamples).toBe(0)
   })
+
+  it('clears the learned echo and delay when the reference filter is reset', () => {
+    const filter = new ReferenceCanceller(rate)
+    const ref = Float32Array.from({ length: rate }, (_, i) =>
+      (0.2 * tone(173, i) + 0.1 * tone(346, i)) * Math.min(1, i / 600))
+    for (let i = 0; i < ref.length; i++) filter.process((ref[i - delay] ?? 0) * 0.6, ref[i])
+    expect(filter.delaySamples).toBeGreaterThan(0)
+    filter.reset()
+    expect(filter.delaySamples).toBe(0)
+    expect(filter.process(0.018, 0)).toBe(0.018)
+  })
 })

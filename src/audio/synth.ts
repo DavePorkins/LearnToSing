@@ -5,6 +5,7 @@ export type Timbre = typeof timbres[number]
 
 interface Voice {
   release(at?: number, fade?: number): void
+  glideTo(midi: number, durationSec: number): void
 }
 
 interface PressedVoice {
@@ -19,6 +20,9 @@ const harmonics = {
   organ: [0.86, 0.17, 0.16, 0.04],
 } satisfies Record<Timbre, number[]>
 
+const voiceLevels = { sine: 0.72, warmPiano: 0.64, softPad: 0.69, organ: 0.56 } satisfies Record<Timbre, number>
+const masterGain = 1.08
+
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly voices = new Map<string, PressedVoice>()
@@ -28,12 +32,21 @@ export class ReferenceSynth {
 
   constructor(private readonly context: AudioContext, destination: AudioNode = context.destination) {
     this.output = context.createGain()
-    this.output.gain.value = 0.25
-    this.output.connect(destination)
+    this.output.gain.value = 0.85 * masterGain
+    const limiter = context.createDynamicsCompressor()
+    limiter.threshold.value = -9
+    limiter.knee.value = 12
+    limiter.ratio.value = 16
+    limiter.attack.value = 0.001
+    limiter.release.value = 0.12
+    const headroom = context.createGain()
+    // Leave room for the compressor's automatic makeup gain on stacked notes.
+    headroom.gain.value = 0.86
+    this.output.connect(limiter).connect(headroom).connect(destination)
   }
 
   setVolume(volume: number) {
-    this.output.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * 0.36, this.context.currentTime, 0.02)
+    this.output.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * masterGain, this.context.currentTime, 0.02)
   }
 
   setTimbre(timbre: Timbre) {
@@ -65,8 +78,16 @@ export class ReferenceSynth {
 
   startDrone(midi: number, timbre = this.timbre) {
     this.stopDrone()
-    this.drone = this.createVoice(midi, timbre, undefined, true)
+    this.drone = this.createVoice(midi, timbre, ended => {
+      if (this.drone === ended) this.drone = undefined
+    }, true)
     return this.context.currentTime
+  }
+
+  glideTo(midi: number, durationSec: number, holdSec?: number) {
+    if (!this.drone) return
+    this.drone.glideTo(midi, durationSec)
+    if (holdSec !== undefined) this.drone.release(this.context.currentTime + durationSec + holdSec)
   }
 
   stopDrone() {
@@ -86,7 +107,8 @@ export class ReferenceSynth {
     const now = this.context.currentTime
     const frequency = midiToHz(midi)
     const attackTime = timbre === 'softPad' ? 0.085 : 0.025
-    const amplitude = timbre === 'sine' ? Math.min(0.9, Math.max(0.44, 0.55 * (440 / frequency) ** 0.29)) : 0.55
+    const lowNoteBoost = Math.min(1.38, Math.max(0.85, (440 / frequency) ** 0.15))
+    const amplitude = voiceLevels[timbre] * lowNoteBoost
     const piano = timbre === 'warmPiano'
     const floor = sustained ? amplitude * 0.64 : 0.018
     const decayTime = sustained ? 0.65 : 1.65
@@ -116,7 +138,24 @@ export class ReferenceSynth {
     let stopAt = Infinity
     let releaseAt = Infinity
     let releaseLevel = 0
+    let glideStart = now
+    let glideEnd = now
+    let glideFrom = 0
+    let glideTarget = 0
     const voice: Voice = {
+      glideTo: (target, durationSec) => {
+        const at = this.context.currentTime
+        const progress = glideEnd > at ? (at - glideStart) / (glideEnd - glideStart) : 1
+        glideFrom += (glideTarget - glideFrom) * progress
+        glideTarget = (target - midi) * 100
+        glideStart = at
+        glideEnd = at + Math.max(0.01, durationSec)
+        for (const { oscillator } of partials) {
+          oscillator.detune.cancelScheduledValues(at)
+          oscillator.detune.setValueAtTime(glideFrom, at)
+          oscillator.detune.linearRampToValueAtTime(glideTarget, glideEnd)
+        }
+      },
       release: (at = this.context.currentTime, fade = timbre === 'sine' ? 0.025 : 0.055) => {
         const end = at + fade
         if (end >= stopAt) return

@@ -23,7 +23,7 @@ export class MpmDetector {
   private readonly minRms: number
 
   constructor(private readonly sampleRate: number, options: MpmOptions = {}) {
-    const { minHz = 55, maxHz = 1200, clarityThreshold = 0.82, minRms = 0.00015 } = options
+    const { minHz = 55, maxHz = 1200, clarityThreshold = 0.82, minRms = 0.0012 } = options
     if (!(minHz > 0 && maxHz >= minHz && maxHz <= sampleRate / 2)) {
       throw new RangeError('Invalid MPM frequency range')
     }
@@ -117,7 +117,7 @@ export class ContinuousPitchDetector {
   private lastVoicedAt = -Infinity
 
   constructor(sampleRate: number) {
-    const range = { minHz: 64, maxHz: 1450, minRms: 0.0001 }
+    const range = { minHz: 64, maxHz: 1450 }
     this.onset = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.76 })
     this.sustain = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.58 })
   }
@@ -131,18 +131,36 @@ export class ContinuousPitchDetector {
   reset() { this.lastVoicedAt = -Infinity }
 }
 
-/** Bridge isolated octave errors while allowing a sustained octave change through. */
-export class OctaveStability {
-  private previous = 0
-  private octaveFrames = 0
+/** Confirm onsets and abrupt changes over four hops. Nearby notes and glides pass immediately. */
+export class SpikeProtector {
+  private accepted = 0
+  private candidate = 0
+  private candidateFrames = 0
+  private silentFrames = 0
 
   update(frequency: number): number {
-    if (frequency > 0 && this.previous > 0) {
-      const semitones = Math.abs(12 * Math.log2(frequency / this.previous))
-      if (Math.abs(semitones - 12) < 0.6 && ++this.octaveFrames < 3) return this.previous
+    if (!(frequency > 0)) {
+      this.candidateFrames = 0
+      if (++this.silentFrames >= 4) this.accepted = 0
+      return 0
     }
-    this.octaveFrames = 0
-    this.previous = frequency
-    return frequency
+    this.silentFrames = 0
+    const change = Math.abs(12 * Math.log2(frequency / this.accepted))
+    if (change >= 3.5) {
+      const step = Math.abs(12 * Math.log2(frequency / this.candidate))
+      this.candidateFrames = step < 1.5 ? this.candidateFrames + 1 : 1
+      this.candidate = frequency
+      // Emit an unvoiced frame so scoring and range stats never credit an unconfirmed pitch.
+      if (this.candidateFrames < 4) return 0
+    }
+    this.candidateFrames = 0
+    return this.accepted = frequency
+  }
+
+  reset() {
+    this.accepted = 0
+    this.candidate = 0
+    this.candidateFrames = 0
+    this.silentFrames = 0
   }
 }

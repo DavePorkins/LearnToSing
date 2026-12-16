@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ContinuousPitchDetector, MpmDetector, OctaveStability } from '../src/audio/mpm'
-import { centsBetween } from '../src/audio/pitchMath'
+import { ContinuousPitchDetector, MpmDetector, SpikeProtector } from '../src/audio/mpm'
+import { centsBetween, midiToHz } from '../src/audio/pitchMath'
 
 function signal(rate: number, frequency: number, partials: number[], noise = 0, dc = 0) {
   let seed = 0x8954
@@ -65,17 +65,72 @@ it('rejects invalid detector frequency ranges', () => {
   expect(() => new MpmDetector(12000, { maxHz: 7000 })).toThrow(RangeError)
 })
 
-it('ignores a brief octave jump, accepts a sustained change, and resets in silence', () => {
-  const stability = new OctaveStability()
-  expect([220, 440, 221, 440, 440, 440, 0, 220].map(hz => stability.update(hz))).toEqual(
-    [220, 220, 221, 221, 221, 440, 0, 220],
-  )
+it.each([2, 3, 4])('rejects three transient %ix harmonics but accepts a real held jump', harmonic => {
+  const stability = new SpikeProtector()
+  const a2 = 110
+  const high = a2 * harmonic
+  for (let i = 0; i < 3; i++) expect(stability.update(a2)).toBe(0)
+  expect(stability.update(a2)).toBe(a2)
+  for (let i = 0; i < 3; i++) expect(stability.update(high)).toBe(0)
+  expect(stability.update(a2)).toBe(a2)
+  for (let i = 0; i < 3; i++) expect(stability.update(high)).toBe(0)
+  expect(stability.update(high)).toBe(high)
+})
+
+it('passes a continuous two-octave glide without lag after onset', () => {
+  const stability = new SpikeProtector()
+  for (let i = 0; i < 4; i++) stability.update(110)
+  for (let semitones = 0.3; semitones <= 24; semitones += 0.3) {
+    const frequency = midiToHz(45 + semitones)
+    expect(stability.update(frequency)).toBe(frequency)
+  }
+})
+
+it('tracks a continuous two-octave audio glide through MPM and the spike protector', () => {
+  const rate = 16000
+  const windowSize = rate * 0.064
+  const hop = rate * 0.016
+  const detector = new ContinuousPitchDetector(rate)
+  const stability = new SpikeProtector()
+  const result = { frequency: 0, clarity: 0, rms: 0, peak: 0 }
+  const hz = (seconds: number) => 110 * 2 ** (2 * Math.max(0, seconds - 0.16))
+  let phase = 0
+  const samples = Float32Array.from({ length: rate * 1.16 }, (_, index) => {
+    phase += 2 * Math.PI * hz(index / rate) / rate
+    return 0.03 * Math.sin(phase) + 0.015 * Math.sin(phase * 2)
+  })
+  for (let end = windowSize; end <= samples.length; end += hop) {
+    detector.detect(samples.subarray(end - windowSize, end), result, end / rate)
+    const frequency = stability.update(result.frequency)
+    if (end / rate > 0.16) expect(Math.abs(centsBetween(frequency, hz((end - windowSize / 2) / rate)))).toBeLessThan(35)
+  }
+})
+
+it('rejects quiet pitched noise, a short chair-creak impulse and a brief pitched onset', () => {
+  const rate = 16000
+  const detector = new ContinuousPitchDetector(rate)
+  const stability = new SpikeProtector()
+  const out = { frequency: 0, clarity: 0, rms: 0, peak: 0 }
+  const quiet = signal(rate, 220, [0.001])
+  const creak = signal(rate, 368, [0.08, 0.24, 0.09], 0.007)
+    .map((sample, i) => sample * Math.exp(-i / 80))
+  const voiced = signal(rate, 220, [0.03, 0.01])
+  detector.detect(quiet, out, 0)
+  expect(out.frequency).toBe(0)
+  detector.detect(creak, out, 0.016)
+  expect(stability.update(out.frequency)).toBe(0)
+  for (let i = 0; i < 3; i++) {
+    detector.detect(voiced, out, 0.032 + i * 0.016)
+    expect(stability.update(out.frequency)).toBe(0)
+  }
+  detector.detect(voiced, out, 0.080)
+  expect(stability.update(out.frequency)).toBeCloseTo(220, 0)
 })
 
 it.each([65.406, 1396.913])('continuous pitch covers %f Hz at low volume', hz => {
   const detector = new ContinuousPitchDetector(16000)
   const result = { frequency: 0, rms: 0, peak: 0, clarity: 0 }
-  detector.detect(signal(16000, hz, [0.0003, 0.0001]), result, 0)
+  detector.detect(signal(16000, hz, [0.0025, 0.0008]), result, 0)
   expect(Math.abs(centsBetween(result.frequency, hz))).toBeLessThan(5)
 })
 
