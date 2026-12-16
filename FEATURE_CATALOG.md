@@ -18,7 +18,11 @@
 | `AUD-05` | **Resonanz- & Oktav-Linien direkt im Studio** | 1–2 | `done` | Resonanz-Finder geht vollständig im Studio (Canvas + Klavier) auf: gespielter Klavierton und seine Oktaven werden direkt als feine Linien + Labels im Canvas eingeblendet. |
 | `AUD-06` | **Listen → Sing Modus (optional / später für Gehörbildung)** | 3 | `backlog` | In v2 aus dem Haupt-Studio entfernt (Klavier + Referenzfilter übernehmen); bleibt als Baustein für spätere Gehörbildungs-/Blind-Matching-Übungen (`DID-06`). |
 | `AUD-07` | **Aufnahme & Wiedergabe** | 1–2 | `done` | Aufnahme am Canvas starten und über die globale rote Zeitanzeige in jedem Tab stoppen. Letzte Datenblöcke werden vor dem Speichern eingesammelt. Bestätigung nach erfolgreicher IndexedDB-Transaktion, Fehlermeldung bei leerem oder ausbleibendem Capture. Aufnahmen lassen sich abspielen, umbenennen, herunterladen und löschen. |
-| `AUD-08` | **Referenzton-Filterung (Delay-Aligned Dual-Input NLMS & Geräte-AEC)** | 2 | `done` | Umschaltbarer Referenz-Filter (`Aus` / `Smart NLMS` / `Geräte-AEC`): Dual-Input-`AudioWorklet` mit Verzögerungsschätzung + allokationsfreiem NLMS-Filter und Double-Talk-Guard, um eigene Synth-/Klaviertöne live vom Mikrofon abzuziehen. |
+| `AUD-08` | **Referenzton-Filterung (NLMS Bugfix & Geräte-AEC)** | 2.2 | `in-progress` | Bekannter v2.1-Bug identifiziert: `ReferenceCanceller` konnte bei Kopfhörern auf die eigene Stimme korrelieren und Phantom-Referenztöne/Oktavsprünge erzeugen → Fix + sicherer Kopfhörer-Default in `WP-1`. |
+| `AUD-09` | **Laser-Pointer-Canvas, Smart-Auto-Zoom & Scroll-Speed** | 2.2 | `planned` | Nur noch `Auto` & `Voll` (`Detail` entfällt): Leuchtender Laserpointer + geglätteter Trail (ohne blasse Transparenz-Glitches), tieferer Smart-Auto-Zoom, mehr Zwischen-Notenlabels und einstellbare Scroll-Geschwindigkeit. |
+| `AUD-10` | **Ehrliche Trennung Lautsprecher vs. Stimme in Stats** | 2.2 | `planned` | Abgespielte Synth-Töne dürfen nicht fälschlich als „gehaltene Töne“ in `Routine` gezählt werden; zusätzlich 250-ms-Mindesthaltedauer für `minMidi`/`maxMidi` (verhindert Spike-Ausreißer wie `F6`). |
+| `AUD-11` | **Mikrofon Auto-Reconnect, Wake Lock & Gerätewahl** | 2.2 | `planned` | Screen Wake Lock (Bildschirm bleibt beim Singen an), Auto-Reconnect nach Multitasking, sowie Mikrofon-/Lautsprecher-Auswahl (`enumerateDevices` / best-effort `setSinkId`) in `⚙`. |
+| `AUD-12` | **Trainer-Dauerton, Oktav-Mitnahme & Ultra-Kompaktes Deck** | 2.2 | `planned` | Optionaler Dauerton/Sustain im Trainer, gehaltene Klaviertaste bleibt beim Oktavwechsel gedrückt, kompakterer Klavier/Trainer-Umschalter, engere Oktav-Pills, Lautsprecher-Icon mit One-Tap-Mute, knackfreier Attack, fester Record-Toggle ohne Wegspringen & ohne hässliche Popup-Banner. |
 
 ---
 
@@ -31,6 +35,7 @@
 | `ANA-03` | **Vibrato-, Stabilitäts- & Haltedauer-Metriken** | 2 | `planned` | Vibrato-Rate (Hz) & Auslenkung (± Cents), Drift (ct/s), Onset-Genauigkeit und stabile Haltedauer (Atem-Proxy). |
 | `ANA-04` | **Automatisches Stimmumfang- & Tages-Tracking** | 2 | `done` | Routine zeigt Gesangszeit, Tonumfang, Übungstage, Balken für stabile Haltetöne und Tageshistorie. Wechsel zu Routine speichert ausstehende Daten sofort. Bis zu 160 ms zwischen aufeinanderfolgenden Frames zählen für Haltetöne. |
 | `ANA-05` | **Register- & Nasalitäts-A/B-Labor** | 3 | `backlog` | Kein Fake-Auto-Labeling (EGG/Nasalance-Grenzen beachten!), stattdessen visuelle Sprung-/Spektrum-Anzeige + A/B-Hörvergleich & eigene Notizen. |
+| `ANA-06` | **Voice-Analysis-Moonshot (WASM `SwiftF0`, Vocal Fry M0, HNR, Spectral Tilt, Formanten)** | 3+ | `experiment` | Client-seitiges neuronales Pitch-Tracking (`SwiftF0` via `onnxruntime-web`/WASM) + Vocal-Fry-Pulsdetektor (20–70 Hz) + HNR/Spectral-Tilt/Formanten für maximale Stimm-Analyse rein per Software. |
 
 ---
 
@@ -51,6 +56,10 @@
 | `DID-10` | **Brücke zu *Learn to Music* & Chor-Training** | 4 | `backlog` | Mehrstimmige Kanons gegen eigene Aufnahmen singen (Harmonie-Training), Rhythmus-Übungen, Instrumenten-Bezug. |
 | `DID-11` | **Melodie-Folge-Spiel (Pitch-Highway)** | 2–3 | `backlog` | Die Studio-Oberfläche nutzt seit v2.1 den Wait-for-Me-Trainer für schrittweises Tonhöhen-Training. |
 | `DID-12` | **Wait-for-Me-Trainer** | 2–3 | `done` | Sanftes Wandern, adaptive freie Sprünge und Dur/Moll/Pentatonik im Studio. Der nächste Ton folgt nach 1,5, 2, 2,5 oder 4 Sekunden stabiler Übereinstimmung. Eigener oder erfasster Bereich, exakte oder beliebige Oktave, weicher oder direkter Übergang, Wiederholen und Überspringen. |
+| `DID-13` | **Glossar / Gesangs-Wörterbuch** | 2.3 | `planned` | Kompaktes Nachschlagewerk direkt in der App für Fachbegriffe (*Vocal Fry / M0*, *Bruststimme / M1*, *Kopfstimme / M2*, *Mix/Passaggio*, *Schwebung*, *Cents*, *Oktave*, *Tonleiter*, *SOVT*, *Obertöne*). |
+| `DID-14` | **Blindfold / Delayed-Reveal Gehör-Modus** | 3+ | `backlog` | Aus der App-Recherche: Erst singen & auf Resonanz/Gehör vertrauen, erst danach blendet sich die Pitch-Kurve ein — für später vorgemerkt (aktuell noch zu fortgeschritten). |
+| `DID-15` | **Adaptive Schwierigkeits-Schleife (Trainer)** | 3+ | `backlog` | Verkleinert Intervalle automatisch nach Fehlversuchen und erweitert sie sanft nach sicheren Treffern — für später vorgemerkt, UI bewusst schlank halten. |
+| `DID-16` | **Kamera- & Haltungs-Tracking (Experiment)** | 4 | `experiment` | Inspiriert von TouchDesigner: Optionales lokales Browser-Pose-/Face-Tracking (z. B. MediaPipe) für Schulter-, Kiefer- & Haltungs-Feedback beim Aufwärmen. |
 
 ---
 
@@ -64,6 +73,9 @@
 | `PLT-04` | **Firebase Auth + Firestore + Cloud Storage Sync** | 4 | `backlog` | Optionaler Login & Geräte-Sync (Handy ↔ Desktop ↔ Quest) für Fortschritt, Bookmarks und ausgewählte Opus-Aufnahmen. |
 | `PLT-05` | **4 Kuratierte Pastell-Farbstile + Light/Dark-Toggle** | 2 | `done` | Berry, Sky, Peach und Mint mit Light- und Dark-Modus. Spektrum-Vorschau aus den aktuellen Designfarben. Learn2Sing nutzt ein neues pastellfarbenes App-Icon mit SVG-, maskierbaren PNG- und Apple-Touch-Varianten. |
 | `PLT-06` | **Querformat-Optimierung (Mobile Landscape & Quest)** | 2 | `done` | Kompaktes Querformat-Layout (`@media (orientation: landscape) and (max-height: 540px)`) für maximal breite Pitch-Timeline beim Drehen des Handys um 90°. |
+| `PLT-07` | **Full-Bleed Wolkiges Pastell-Icon + Dynamisches In-App-Logo** | 2.2 | `planned` | Android-`maskable`-Icon ohne doppelten Rand/Cutout (weicher wolkiger Vollflächen-Pastellverlauf), wolkige Theme-Vorschau statt CD-Look, und dynamisches In-App-SVG-Logo passend zum gewählten Theme. |
+| `PLT-08` | **Null-Scroll-Layout + Auto Light/Dark (Tageszeit)** | 2.2 | `planned` | Studio-Screen skaliert exakt in `100dvh` ohne vertikales Scrollen auf allen Handys (inkl. Browser-URL-Zeile); 3. Theme-Modus `Auto` (System/Tageszeit) neben `Hell` & `Dunkel`. |
+| `PLT-09` | **Info-/Manifest-Dialog, `BuiltWithAI`-Tag, Open-Source & Agent-Handoff** | 2.3 | `planned` | Bescheidenes Projekt-Manifest (aus `MANIFESTO_NOTES.md`), transparentes `BuiltWithAI`-Badge, Privacy- & Prompt-Injection-Hinweise, optionaler Tip-Jar-Link und ein **sicherer, rein numerischer JSON-Export („Agent-Handoff“)** für den eigenen KI-Coach. |
 | `VR-01` | **Quest Browser 2D-Kompatibilität** | 1 | `planned` | Früh testen, ob Mikrofon-Freigabe, Open-Ear-Lautsprecher und Pitch-Dock im Meta Quest Browser sauber funktionieren. |
 | `VR-02` | **Immersive WebXR / Passthrough Ansicht** | 4 | `backlog` | Leichtes Three.js/WebGL2-Spatial-Panel (übernommen aus `SharperSplats/mr-lab`), visuelle Audio-Welten/Resonanz-Partikel im Raum, stehend üben. |
 | `VR-03` | **VR Hand-Tracking & Tabletop-Klavier (Passthrough)** | 4 | `experiment` | Virtuelles Klavier über WebXR Hand-Tracking direkt auf die reale Schreibtischfläche (Plane/Anchor) projizieren, inspiriert von Metas Tabletop-Tastatur *(direktes Reskinnen der OS-Systemtastatur ist aus WebXR nicht möglich, aber eine eigene Passthrough-Tisch-Klaviatur mit Fingerspitzen-Kollision schon!)*. |
