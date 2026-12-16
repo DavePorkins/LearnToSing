@@ -56,7 +56,7 @@
 
 | ID | Feature | Phase | Status | Beschreibung & Hinweise |
 | :--- | :--- | :---: | :---: | :--- |
-| `PLT-01` | **Mobile-First PWA + Offline-Cache** | 0–1 | `done` | Installierbar auf Handy & Desktop mit schönem Icon/Emoji, `100dvh`, Safe-Area-Insets, ≥44px Touch-Buttons, Service Worker. |
+| `PLT-01` | **Mobile-First PWA + Offline-Cache + Refresh-Button** | 0–1 | `done` | Installierbar auf Handy & Desktop mit schönem Icon/Emoji, `100dvh`, Safe-Area-Insets, ≥44px Touch-Buttons, Service Worker + kompakter `↻` Refresh-/Update-Button oben rechts (inkl. `SKIP_WAITING`-Trigger). |
 | `PLT-02` | **DE/EN-Sprachmodus & B/H-Notations-Toggle** | 1 | `done` | Umschaltbare Sprache (Deutsch / Englisch) und unabhängiger Toggle für Notation (`International: B` vs. `Deutsch: H`). |
 | `PLT-03` | **Firebase-Hosting-Konfiguration + lokaler Metadatenexport** | 0–1 | `done` | Statische Hosting-Konfiguration mit SPA-Rewrite und Cache-Headern. Vormerkung für später: Import und vollständiges Backup mit Audio. Im MVP gibt es JSON-Metadatenexport und einzelne Audio-Downloads. |
 | `PLT-04` | **Firebase Auth + Firestore + Cloud Storage Sync** | 4 | `backlog` | Optionaler Login & Geräte-Sync (Handy ↔ Desktop ↔ Quest) für Fortschritt, Bookmarks und ausgewählte Opus-Aufnahmen. |

@@ -5,7 +5,7 @@ export type Language = 'de' | 'en'
 
 const en = {
   app: 'LearnToSing', nav: 'Practice areas', language: 'Language', notation: 'Note notation',
-  de: 'DE', en: 'EN', micCheck: 'Mic Check', home: 'Resonance Finder', piano: 'Piano', warmup: 'Warm-up',
+  de: 'DE', en: 'EN', micCheck: 'Mic Check', refreshApp: 'Reload app & check for updates', updateReady: 'Update ready — tap to reload', home: 'Resonance Finder', piano: 'Piano', warmup: 'Warm-up',
   journal: 'Recordings', listen: 'Listen → Sing', drone: 'Drone', target: 'Target note',
   lower: 'Low', middle: 'Mid', higher: 'High', semitoneDown: 'One semitone down',
   semitoneUp: 'One semitone up', octaveDown: 'One octave down', octaveUp: 'One octave up',
@@ -82,7 +82,7 @@ type Copy = typeof en
 
 const de: Copy = {
   app: 'LearnToSing', nav: 'Übungsbereiche', language: 'Sprache', notation: 'Notenschreibweise',
-  de: 'DE', en: 'EN', micCheck: 'Mic-Check', home: 'Resonanz-Finder', piano: 'Klavier', warmup: 'Aufwärmen',
+  de: 'DE', en: 'EN', micCheck: 'Mic-Check', refreshApp: 'App neu laden & auf Updates prüfen', updateReady: 'Neue Version verfügbar — tippen zum Aktualisieren', home: 'Resonanz-Finder', piano: 'Klavier', warmup: 'Aufwärmen',
   journal: 'Aufnahmen', listen: 'Hören → Singen', drone: 'Drone', target: 'Zielton',
   lower: 'Tief', middle: 'Mitte', higher: 'Hoch', semitoneDown: 'Einen Halbton tiefer',
   semitoneUp: 'Einen Halbton höher', octaveDown: 'Eine Oktave tiefer', octaveUp: 'Eine Oktave höher',

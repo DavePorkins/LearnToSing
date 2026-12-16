@@ -78,8 +78,13 @@ output, .phase, .readout, .check-results, .track-settings { font-variant-numeric
 .brand img { display: block; border-radius: 8px; }
 .mode-badge { display: inline-flex; align-items: center; gap: .38rem; margin-left: auto; font-size: .82rem; color: var(--lilac); white-space: nowrap; }
 .mode-badge span { width: .43rem; aspect-ratio: 1; background: var(--lilac); border-radius: 50%; }
-.header-options { display: flex; gap: .4rem; width: 100%; }
-.header-options > button { margin-left: auto; }
+.header-options { display: flex; align-items: center; gap: .4rem; width: 100%; }
+.header-actions { display: flex; align-items: center; gap: .4rem; margin-left: auto; }
+.refresh-button { position: relative; padding: 0; font-size: 1.2rem; display: inline-flex; align-items: center; justify-content: center; }
+.refresh-button.update-ready { border-color: var(--mint); color: var(--mint); background: #263932; }
+.refresh-button.update-ready::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--mint); }
+.refresh-button .spin { display: inline-block; animation: lts-spin .8s linear infinite; }
+@keyframes lts-spin { to { transform: rotate(360deg); } }
 .segmented { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 11px; background: #15181e; }
 .segmented button { flex: 1; border-radius: 8px; border-color: transparent; background: transparent; }
 .segmented button[aria-pressed="true"] { border-color: #536e65; background: #2a3b36; }
@@ -212,7 +217,7 @@ main > .notice { margin-top: .7rem; padding-block: .25rem; }
 @media (min-width: 700px) {
   .header-inner { flex-wrap: nowrap; }
   .header-options { margin-left: auto; width: auto; }
-  .header-options > button { margin-left: 0; }
+  .header-actions { margin-left: 0; }
   .mode-badge { margin-left: .25rem; }
   .tabs { display: flex; gap: .4rem; }
   .tabs button { padding-inline: 1.05rem; }

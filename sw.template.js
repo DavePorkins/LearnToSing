@@ -9,11 +9,21 @@ self.addEventListener('install', event => {
   ))
 })
 
-// The new version waits for existing tabs to close before retiring their shell and worklet.
+// The new version waits for existing tabs to close or an explicit user refresh before retiring the old shell and worklet.
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
+})
+
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys
-    .filter(key => key.startsWith('learn-to-sing-') && key !== cacheName)
-    .map(key => caches.delete(key)))))
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys
+        .filter(key => key.startsWith('learn-to-sing-') && key !== cacheName)
+        .map(key => caches.delete(key))))
+      .then(() => self.clients.claim())
+  )
 })
 
 self.addEventListener('fetch', event => {
