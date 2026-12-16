@@ -18,6 +18,7 @@ interface MicSession extends RecordingInput {
   gate: GainNode
   limiter: DynamicsCompressorNode
   worklet: AudioWorkletNode
+  recorder: AudioWorkletNode
   sink: GainNode
 }
 
@@ -25,6 +26,7 @@ type MicState = 'off' | 'starting' | 'on' | 'interrupted'
 
 export class AudioEngine {
   private context?: AudioContext
+  private referenceBus?: GainNode
   private moduleLoad?: Promise<void>
   private session?: MicSession
   private generation = 0
@@ -40,6 +42,8 @@ export class AudioEngine {
   get currentTime() {
     return this.context?.currentTime ?? 0
   }
+
+  get referenceOutput() { return this.referenceBus }
 
   get trackSettings(): MediaTrackSettings | undefined {
     return this.session?.track.getSettings()
@@ -63,6 +67,8 @@ export class AudioEngine {
   async resumeFromGesture(): Promise<AudioContext> {
     if (!this.context) {
       this.context = new AudioContext({ latencyHint: 'interactive' })
+      this.referenceBus = this.context.createGain()
+      this.referenceBus.connect(this.context.destination)
       this.context.addEventListener('statechange', () => {
         if (this.context?.state !== 'running' && this.state === 'on') this.stopMic('interrupted')
       })
@@ -77,7 +83,7 @@ export class AudioEngine {
     if (this.state === 'on') return true
     if (this.state === 'starting') return false
     const generation = ++this.generation
-    const { speakerAecMode } = this.options
+    const { referenceFilter } = this.options
     this.emitState('starting')
     let stream: MediaStream | undefined
     try {
@@ -93,7 +99,7 @@ export class AudioEngine {
       const streamPromise = navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: { ideal: 1 },
-          echoCancellation: speakerAecMode,
+          echoCancellation: referenceFilter === 'aec',
           noiseSuppression: false,
           autoGainControl: false,
         },
@@ -121,6 +127,8 @@ export class AudioEngine {
   }
 
   updateOptions(options: MicOptions) {
+    const filterChanged = this.options.referenceFilter !== options.referenceFilter
+    const gainChanged = this.options.gainDb !== options.gainDb
     this.options = {
       ...options,
       gainDb: Math.max(-12, Math.min(24, options.gainDb)),
@@ -128,6 +136,7 @@ export class AudioEngine {
     }
     const session = this.session
     if (!session) return
+    if (filterChanged || (gainChanged && options.referenceFilter === 'nlms')) this.setReferenceFilter(session.worklet, gainChanged)
     session.input.gain.setTargetAtTime(gainFromDb(this.options.gainDb), this.currentTime, 0.025)
     if (!this.options.autoLevel) {
       this.boostDb = 0
@@ -151,14 +160,16 @@ export class AudioEngine {
       session.leveler.disconnect()
       session.gate.disconnect()
       session.limiter.disconnect()
+      this.referenceBus?.disconnect(session.worklet)
       session.worklet.disconnect()
+      session.recorder.disconnect()
       session.sink.disconnect()
     }
     for (const resolve of this.snapshots.values()) resolve()
   }
 
   snapshot(): Promise<PcmSnapshot> {
-    const port = this.session?.port
+    const port = this.session?.worklet.port
     if (!port) return Promise.reject(new Error('Microphone unavailable'))
     const id = ++this.requestId
     return new Promise((resolve, reject) => {
@@ -199,18 +210,24 @@ export class AudioEngine {
       channelCountMode: 'explicit',
     })
     const sink = context.createGain()
+    const recorder = new AudioWorkletNode(context, 'learn-to-sing-recorder', {
+      channelCount: 1,
+      channelCountMode: 'explicit',
+    })
     sink.gain.value = 0
     source.connect(input)
     input.connect(worklet, 0, 0)
     input.connect(leveler).connect(gate).connect(limiter)
     limiter.connect(destination)
-    limiter.connect(worklet, 0, 1)
+    limiter.connect(recorder).connect(sink)
+    this.referenceBus?.connect(worklet, 0, 1)
     worklet.connect(sink).connect(context.destination)
+    this.setReferenceFilter(worklet)
 
     this.boostDb = 0
     this.previousFrame = 0
-    const session = { stream: destination.stream, track, source, input, leveler, gate, limiter, worklet, sink,
-      sampleRate: context.sampleRate, port: worklet.port }
+    const session = { stream: destination.stream, track, source, input, leveler, gate, limiter, worklet, recorder, sink,
+      sampleRate: context.sampleRate, port: recorder.port }
     this.session = session
     track.addEventListener('ended', () => {
       if (this.session === session) this.stopMic('interrupted')
@@ -226,6 +243,10 @@ export class AudioEngine {
         for (const listener of this.frameListeners) listener(data.frame)
       }
     }
+  }
+
+  private setReferenceFilter(worklet: AudioWorkletNode, reset = false) {
+    worklet.port.postMessage({ type: 'reference-filter', enabled: this.options.referenceFilter === 'nlms', reset } satisfies PitchCommand)
   }
 
   private updateDynamics(session: MicSession, frame: PitchFrame) {

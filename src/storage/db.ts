@@ -4,6 +4,11 @@ import type { Notation } from '../audio/pitchMath'
 import type { Timbre } from '../audio/synth'
 import type { Language } from '../i18n'
 import type { VolumeMode } from '../curriculum/catalog'
+import { mergeDailyProgress } from './progress'
+import type { DailyProgress } from './progress'
+
+export type Palette = 'berry' | 'sky' | 'peach' | 'mint'
+export type ColorMode = 'light' | 'dark'
 
 export interface Clip {
   id: string
@@ -20,8 +25,8 @@ export interface UserSettings {
   language: Language
   notation: Notation
   targetMidi: number
-  octaveFlexible: boolean
-  mode: 'listen' | 'drone'
+  palette: Palette
+  colorMode: ColorMode
   referenceVolume: number
   timbre: Timbre
   volumeMode: VolumeMode
@@ -32,10 +37,10 @@ export const defaultSettings: UserSettings = {
   language: 'de',
   notation: 'international',
   targetMidi: 57,
-  octaveFlexible: true,
-  mode: 'listen',
+  palette: 'berry',
+  colorMode: 'light',
   referenceVolume: 0.55,
-  timbre: 'drone',
+  timbre: 'warmPiano',
   volumeMode: 'apartment',
   mic: { ...defaultMicOptions },
 }
@@ -52,10 +57,13 @@ export class ClipRepository {
 
   private open() {
     this.database ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('learn-to-sing', 1)
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore('clips', { keyPath: 'id' })
-        request.result.createObjectStore('settings')
+      const request = indexedDB.open('learn-to-sing', 2)
+      request.onupgradeneeded = ({ oldVersion }) => {
+        if (oldVersion < 1) {
+          request.result.createObjectStore('clips', { keyPath: 'id' })
+          request.result.createObjectStore('settings')
+        }
+        request.result.createObjectStore('progress', { keyPath: 'day' })
       }
       request.onerror = () => reject(request.error)
       request.onsuccess = () => {
@@ -73,7 +81,7 @@ export class ClipRepository {
     return this.database
   }
 
-  private async write(store: 'clips' | 'settings', action: (store: IDBObjectStore) => void) {
+  private async write(store: 'clips' | 'settings' | 'progress', action: (store: IDBObjectStore) => void) {
     const db = await this.open()
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(store, 'readwrite')
@@ -99,13 +107,39 @@ export class ClipRepository {
 
   async loadSettings(): Promise<UserSettings> {
     const db = await this.open()
-    const saved: Partial<UserSettings> | undefined =
+    type SavedSettings = Omit<Partial<UserSettings>, 'timbre' | 'mic'> & {
+      timbre?: Timbre | 'drone' | 'epiano'
+      mic?: Partial<MicOptions> & { speakerAecMode?: boolean }
+    }
+    const saved: SavedSettings | undefined =
       await resultOf(db.transaction('settings').objectStore('settings').get('user'))
-    return { ...defaultSettings, ...saved, mic: { ...defaultSettings.mic, ...saved?.mic } }
+    const { speakerAecMode, ...mic } = saved?.mic ?? {}
+    const timbre = saved?.timbre
+    return {
+      ...defaultSettings,
+      ...saved,
+      timbre: !timbre || timbre === 'drone' || timbre === 'epiano' ? defaultSettings.timbre : timbre,
+      mic: { ...defaultSettings.mic, ...mic, referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : 'nlms') },
+    }
   }
 
   saveSettings(settings: UserSettings) {
     return this.write('settings', store => { store.put(settings, 'user') })
+  }
+
+  async listProgress(): Promise<DailyProgress[]> {
+    const db = await this.open()
+    const days: DailyProgress[] = await resultOf(db.transaction('progress').objectStore('progress').getAll())
+    return days.reverse()
+  }
+
+  saveProgress(days: DailyProgress[]) {
+    return this.write('progress', store => {
+      for (const delta of days) {
+        const request = store.get(delta.day)
+        request.onsuccess = () => store.put(mergeDailyProgress(request.result, delta))
+      }
+    })
   }
 
   async exportMetadata(): Promise<Blob> {

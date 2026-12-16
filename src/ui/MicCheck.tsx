@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { calibrationSeconds, MicCalibration } from '../audio/calibration'
 import { dbFromGain } from '../audio/micOptions'
+import type { ReferenceFilter } from '../audio/micOptions'
 import type { Studio } from './useStudio'
 
 export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => void }) {
-  const { copy, engine, mic, settings, live } = studio
+  const { copy, engine, history, mic, settings } = studio
   const { t } = copy
   const dialog = useRef<HTMLDialogElement>(null)
   const calibration = useRef<MicCalibration | undefined>(undefined)
   const [results, setResults] = useState<{ noise?: number; hum?: number }>({})
   const [elapsed, setElapsed] = useState<number>()
   const [starting, setStarting] = useState(false)
+  const [level, setLevel] = useState<number>()
   const [checkStart, setCheckStart] = useState<number>()
   const mounted = useRef(false)
   const options = settings.mic
@@ -18,6 +20,15 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
   const readBoolean = (value: boolean | undefined) => value === undefined ? t.unavailable : value ? t.enabled : t.disabled
   const readNumber = (value: number | undefined, format: (value: number) => string) =>
     value === undefined ? t.unavailable : format(value)
+
+  useEffect(() => {
+    if (mic !== 'on') {
+      setLevel(undefined)
+      return
+    }
+    const timer = window.setInterval(() => setLevel(history.latest?.rms), 100)
+    return () => window.clearInterval(timer)
+  }, [history, mic])
 
   useEffect(() => {
     const element = dialog.current
@@ -74,7 +85,7 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
   const running = elapsed !== undefined && elapsed < calibrationSeconds
   const phase = elapsed === undefined ? undefined : elapsed < 2 ? t.checkNoise
     : elapsed < 4 ? t.checkHum : running ? t.checkReview : t.checkDone
-  const levelDb = dbFromGain(live.frame?.rms ?? 0)
+  const levelDb = dbFromGain(level ?? 0)
   const readLevel = (value: number | undefined) => value === undefined ? t.emptyValue : t.db(copy.number(value))
   const trackDetails = [
     [t.channels, readNumber(actual?.channelCount, copy.number)],
@@ -88,27 +99,17 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
 
   return <dialog className="mic-dialog" ref={dialog} onClose={onClose} aria-labelledby="check-title">
     <div className="dialog-heading">
-      <h2 id="check-title">{t.micCheck}</h2>
+      <h2 id="check-title">{t.audioSettings}</h2>
       <button type="button" aria-label={t.close} onClick={() => dialog.current?.close()}><span aria-hidden="true">×</span></button>
     </div>
-    <p>{t.checkIntro}</p>
     {studio.notice && <p className="notice" role="status">{t[studio.notice]}</p>}
-    <div className="check-level">
-      <label htmlFor="check-level">{t.level}</label>
-      <output>{mic === 'on' && live.frame ? readLevel(levelDb) : t.emptyValue}</output>
-      <meter id="check-level" min={-60} max={0} value={Math.max(-60, Math.min(0, levelDb))} />
-    </div>
-    <div className="check-run">
-      <button className="primary" type="button" disabled={starting || running || mic === 'starting'} onClick={() => void start()}>
-        {starting ? t.micStarting : elapsed === undefined ? t.startCheck : t.retryCheck}
-      </button>
-      {phase && <span role="status">{phase} · {copy.clock(Math.ceil(calibrationSeconds - (elapsed ?? 0)))}</span>}
-    </div>
-    <dl className="check-results">
-      <div><dt>{t.noise}</dt><dd>{readLevel(results.noise)}</dd></div>
-      <div><dt>{t.humLevel}</dt><dd>{readLevel(results.hum)}</dd></div>
-    </dl>
     <div className="check-controls">
+      <label className="filter-field">{t.referenceFilter}
+        <select value={options.referenceFilter} disabled={mic === 'starting'}
+          onChange={event => studio.updateMic({ ...options, referenceFilter: event.currentTarget.value as ReferenceFilter })}>
+          {(Object.keys(t.filters) as ReferenceFilter[]).map(mode => <option value={mode} key={mode}>{t.filters[mode]}</option>)}
+        </select>
+      </label>
       <label className="range-label"><span>{t.gain}<output>{t.gainValue(options.gainDb)}</output></span>
         <input type="range" min={-12} max={24} value={options.gainDb}
           onChange={event => studio.updateMic({ ...options, gainDb: Number(event.currentTarget.value) })} />
@@ -117,13 +118,33 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
         <input type="range" min={-80} max={0} value={options.gateDb}
           onChange={event => studio.updateMic({ ...options, gateDb: Number(event.currentTarget.value) })} />
       </label>
+      <label className="range-label"><span>{t.referenceVolume}<output>{t.percent(Math.round(settings.referenceVolume * 100))}</output></span>
+        <input type="range" min={0} max={100} value={Math.round(settings.referenceVolume * 100)}
+          onChange={event => studio.updateSettings({ referenceVolume: Number(event.currentTarget.value) / 100 })} />
+      </label>
       <label className="toggle"><input type="checkbox" checked={options.autoLevel}
         onChange={event => studio.updateMic({ ...options, autoLevel: event.currentTarget.checked })} /><span>{t.autoLevel}</span></label>
-      <label className="toggle"><input type="checkbox" checked={options.speakerAecMode} disabled={mic === 'starting'}
-        onChange={event => studio.updateMic({ ...options, speakerAecMode: event.currentTarget.checked })} /><span>{t.aec}</span></label>
-      <p className="secondary small">{t.aecHelp}</p>
     </div>
-    <h3>{t.actualSettings}</h3>
-    <dl className="track-settings">{trackDetails.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <div className="check-run">
+      <button className="primary" type="button" disabled={starting || running || mic === 'starting'} onClick={() => void start()}>
+        {starting ? t.micStarting : elapsed === undefined ? t.startCheck : t.retryCheck}
+      </button>
+      {phase && <span role="status">{phase} · {copy.clock(Math.ceil(calibrationSeconds - (elapsed ?? 0)))}</span>}
+    </div>
+    {phase && <>
+      <div className="check-level">
+        <label htmlFor="check-level">{t.level}</label>
+        <output>{level !== undefined ? readLevel(levelDb) : t.emptyValue}</output>
+        <meter id="check-level" min={-60} max={0} value={Math.max(-60, Math.min(0, levelDb))} />
+      </div>
+      <dl className="check-results">
+        <div><dt>{t.noise}</dt><dd>{readLevel(results.noise)}</dd></div>
+        <div><dt>{t.humLevel}</dt><dd>{readLevel(results.hum)}</dd></div>
+      </dl>
+    </>}
+    <details>
+      <summary>{t.actualSettings}</summary>
+      <dl className="track-settings">{trackDetails.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    </details>
   </dialog>
 }

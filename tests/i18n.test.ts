@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { locale } from '../src/i18n'
 import { defaultSettings } from '../src/storage/db'
+import { themes } from '../src/ui/themes'
 
 describe('locale and musical notation', () => {
   it('defaults to German UI with international note names', () => {
     const language = locale(defaultSettings.language, defaultSettings.notation)
-    expect(language.t.home).toBe('Resonanz-Finder')
+    expect(language.t.studio).toBe('Studio')
     expect(language.note(70)).toBe('Bb4')
     expect(language.note(71)).toBe('B4')
   })
@@ -13,7 +14,7 @@ describe('locale and musical notation', () => {
   it.each(['de', 'en'] as const)('uses the notation chosen independently of %s copy', language => {
     const intl = locale(language, 'international')
     const german = locale(language, 'german')
-    expect(intl.t.home).toBe(german.t.home)
+    expect(intl.t.progress).toBe(german.t.progress)
     expect([69, 70, 71, 72].map(intl.note)).toEqual(['A4', 'Bb4', 'B4', 'C5'])
     expect([69, 70, 71, 72].map(german.note)).toEqual(['A4', 'B4', 'H4', 'C5'])
   })
@@ -27,5 +28,23 @@ describe('locale and musical notation', () => {
     expect(en.t.cents(12)).toBe('+12 ct')
     expect(de.number(261.6, 1)).toBe('261,6')
     expect(en.number(261.6, 1)).toBe('261.6')
+  })
+
+  it('defaults to Berry light and provides matching light and dark tokens for every localized palette', () => {
+    expect(defaultSettings).toMatchObject({ palette: 'berry', colorMode: 'light', timbre: 'warmPiano' })
+    const de = locale('de', 'german').t
+    const en = locale('en', 'international').t
+    expect(de.tapMic).toBe('Tippen zum Starten')
+    expect(en.tapMic).toBe('Tap to start mic')
+    expect(de.progress).toBe('Verlauf')
+    expect(en.progress).toBe('Progress')
+    expect(Object.keys(en.palettes)).toEqual(Object.keys(themes))
+    expect(Object.keys(de.patterns)).toEqual(Object.keys(en.patterns))
+    expect(Object.keys(de.filters)).toEqual(['nlms', 'aec', 'off'])
+    for (const { light, dark, swatches } of Object.values(themes)) {
+      expect(Object.keys(dark)).toEqual(Object.keys(light))
+      expect(dark.bg).not.toBe(light.bg)
+      expect(swatches).toHaveLength(3)
+    }
   })
 })

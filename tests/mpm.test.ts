@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MpmDetector, OctaveStability } from '../src/audio/mpm'
+import { ContinuousPitchDetector, MpmDetector, OctaveStability } from '../src/audio/mpm'
 import { centsBetween } from '../src/audio/pitchMath'
 
 function signal(rate: number, frequency: number, partials: number[], noise = 0, dc = 0) {
@@ -70,4 +70,25 @@ it('ignores a brief octave jump, accepts a sustained change, and resets in silen
   expect([220, 440, 221, 440, 440, 440, 0, 220].map(hz => stability.update(hz))).toEqual(
     [220, 220, 221, 221, 221, 440, 0, 220],
   )
+})
+
+it.each([65.406, 1396.913])('continuous pitch covers %f Hz at low volume', hz => {
+  const detector = new ContinuousPitchDetector(16000)
+  const result = { frequency: 0, rms: 0, peak: 0, clarity: 0 }
+  detector.detect(signal(16000, hz, [0.0003, 0.0001]), result, 0)
+  expect(Math.abs(centsBetween(result.frequency, hz))).toBeLessThan(5)
+})
+
+it('holds the lower clarity threshold only within the dropout window', () => {
+  const rate = 16000
+  const detector = new ContinuousPitchDetector(rate)
+  const result = { frequency: 0, rms: 0, peak: 0, clarity: 0 }
+  const noisyHum = signal(rate, 220, [0.3], 0.25)
+  detector.detect(noisyHum, result, 0)
+  expect(result.frequency).toBe(0)
+  detector.detect(signal(rate, 220, [0.3]), result, 0.02)
+  detector.detect(noisyHum, result, 0.10)
+  expect(Math.abs(centsBetween(result.frequency, 220))).toBeLessThan(50)
+  detector.detect(noisyHum, result, 0.25)
+  expect(result.frequency).toBe(0)
 })

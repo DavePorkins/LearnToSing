@@ -1,36 +1,48 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { AudioEngine } from '../audio/audioEngine'
 import type { MicOptions } from '../audio/micOptions'
+import { hzToMidi } from '../audio/pitchMath'
 import type { PitchFrame } from '../audio/pitchProtocol'
-import { recordSnapshot, startRecording } from '../audio/recorder'
-import type { ActiveRecording, RecordedAudio } from '../audio/recorder'
+import { startRecording } from '../audio/recorder'
+import type { ActiveRecording } from '../audio/recorder'
 import { ReferenceSynth } from '../audio/synth'
-import { canScore, evaluatePitch, practicePhase, referenceSeconds } from '../curriculum/evaluator'
-import type { PracticeRun } from '../curriculum/evaluator'
 import { locale } from '../i18n'
-import type { Locale } from '../i18n'
 import { ClipRepository, defaultSettings } from '../storage/db'
 import type { Clip, UserSettings } from '../storage/db'
+import { ProgressTracker } from '../storage/progress'
+import type { DailyProgress, LandmarkKind } from '../storage/progress'
+import { applyTheme } from './themes'
 
+export type Tab = 'studio' | 'progress' | 'journal'
 export type MicState = Parameters<Parameters<AudioEngine['onMicState']>[0]>[0]
 type Notice = 'micInterrupted' | 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed'
-  | 'recordingFailed' | 'snapshotFailed' | 'storageFailed' | 'clipSaved'
+  | 'recordingFailed' | 'storageFailed' | 'clipSaved' | 'landmarksSaved'
+
+type TimedPitch = PitchFrame & { time: number; midi: number }
 
 export class PitchHistory {
-  readonly frames = new Array<PitchFrame | undefined>(320)
+  private readonly frames = new Array<TimedPitch | undefined>(512)
   private cursor = 0
+  private offset?: number
+  latest?: TimedPitch
 
-  push(frame: PitchFrame) {
-    this.frames[this.cursor] = frame
-    this.cursor = (this.cursor + 1) % this.frames.length
+  get length() { return this.frames.length }
+
+  push(frame: PitchFrame, audioTime: number) {
+    this.offset ??= performance.now() - audioTime * 1000
+    this.latest = { ...frame, time: this.offset + frame.timestamp * 1000, midi: frame.frequency > 0 ? hzToMidi(frame.frequency) : 0 }
+    this.frames[this.cursor] = this.latest
+    this.cursor = (this.cursor + 1) % this.length
   }
 
   at(index: number) {
-    return this.frames[(this.cursor + index) % this.frames.length]
+    return this.frames[(this.cursor + index) % this.length]
   }
 
   clear() {
     this.frames.fill(undefined)
+    this.latest = undefined
+    this.offset = undefined
     this.cursor = 0
   }
 }
@@ -43,31 +55,46 @@ function micNotice(error: unknown): Notice {
   return 'micFailed'
 }
 
-export function useStudio() {
+export function useStudio(tab: Tab, checking: boolean) {
   const [engine] = useState(() => new AudioEngine())
   const [repository] = useState(() => new ClipRepository())
   const [history] = useState(() => new PitchHistory())
+  const [tracker] = useState(() => new ProgressTracker())
   const [settings, setSettings] = useState(defaultSettings)
   const [ready, setReady] = useState(false)
   const [clips, setClips] = useState<Clip[]>([])
+  const [progress, setProgress] = useState<DailyProgress[]>([])
   const [notice, setNotice] = useState<Notice>()
   const [mic, setMic] = useState<MicState>('off')
+  const [micUsed, setMicUsed] = useState(false)
   const [recording, setRecording] = useState<'idle' | 'active' | 'saving'>('idle')
-  const [savingSnapshot, setSavingSnapshot] = useState(false)
-  const [run, setRun] = useState<PracticeRun>()
-  const [live, setLive] = useState<{ frame?: PitchFrame; now: number; held: number; best: number }>(
-    { now: 0, held: 0, best: 0 },
-  )
+  const [recordedAt, setRecordedAt] = useState(0)
+  const [referenceMidi, setReferenceMidi] = useState<number>()
+  const referenceNote = useRef<number | undefined>(undefined)
   const settingsRef = useRef(settings)
   const preLoadSettings = useRef<Partial<UserSettings>>({})
   const synth = useRef<ReferenceSynth | undefined>(undefined)
   const activeRecording = useRef<ActiveRecording | undefined>(undefined)
-  const snapshotInFlight = useRef(false)
-  const practiceToken = useRef(0)
-  const activeRun = useRef<PracticeRun | undefined>(undefined)
-  const latest = useRef<PitchFrame | undefined>(undefined)
-  const steady = useRef({ since: 0, last: 0, held: 0, best: 0 })
+  const savingRecording = useRef<Promise<void> | undefined>(undefined)
+  const pendingMic = useRef<Promise<boolean> | undefined>(undefined)
+  const flushChain = useRef(Promise.resolve())
   const copy = useMemo(() => locale(settings.language, settings.notation), [settings.language, settings.notation])
+
+  const flushProgress = useCallback((refresh = false) => {
+    flushChain.current = flushChain.current.then(async () => {
+      const days = tracker.drain()
+      if (days.length) {
+        try {
+          await repository.saveProgress(days)
+        } catch (error) {
+          tracker.restore(days)
+          throw error
+        }
+      }
+      if (refresh || days.length) setProgress(await repository.listProgress())
+    }).catch(() => setNotice('storageFailed'))
+    return flushChain.current
+  }, [repository, tracker])
 
   useEffect(() => {
     let current = true
@@ -80,83 +107,62 @@ export function useStudio() {
       setReady(true)
     }).catch(() => { if (current) setNotice('storageFailed') })
     repository.listClips().then(saved => {
-      if (current) setClips(clips => [...clips, ...saved.filter(clip => !clips.some(existing => existing.id === clip.id))])
+      if (current) setClips(clips => [...clips, ...saved.filter(clip => !clips.some(clipInMemory => clipInMemory.id === clip.id))])
     }).catch(() => { if (current) setNotice('storageFailed') })
     return () => { current = false }
   }, [repository, engine])
 
   useEffect(() => {
     document.documentElement.lang = settings.language
-  }, [settings.language])
+    applyTheme(settings.palette, settings.colorMode)
+  }, [settings.language, settings.palette, settings.colorMode])
 
   useEffect(() => {
     if (ready) repository.saveSettings(settings).catch(() => setNotice('storageFailed'))
   }, [ready, settings, repository])
 
+  const observeFrame = useEffectEvent((frame: PitchFrame) => {
+    history.push(frame, engine.currentTime)
+    if (tab !== 'journal' && !checking) tracker.add(frame)
+  })
+
   useEffect(() => {
-    const unbindFrames = engine.onFrame(frame => {
-      latest.current = frame
-      history.push(frame)
-      const { targetMidi, octaveFlexible } = settingsRef.current
-      const hit = canScore(activeRun.current, frame.timestamp)
-        && evaluatePitch(frame.frequency, targetMidi, octaveFlexible)?.locked
-      const duration = steady.current
-      if (hit) {
-        if (!duration.since || frame.timestamp - duration.last > 0.1) duration.since = frame.timestamp
-        duration.held = frame.timestamp - duration.since
-        duration.best = Math.max(duration.best, duration.held)
-      } else {
-        duration.since = 0
-        duration.held = 0
-      }
-      duration.last = frame.timestamp
-    })
+    const unbindFrames = engine.onFrame(frame => observeFrame(frame))
     const unbindState = engine.onMicState(state => {
       setMic(state)
+      if (state === 'on') setMicUsed(true)
       if (state !== 'off' && state !== 'interrupted') return
       activeRecording.current?.stop(true)
-      latest.current = undefined
       history.clear()
-      ++practiceToken.current
-      activeRun.current = undefined
-      setRun(undefined)
-      steady.current = { since: 0, last: 0, held: 0, best: 0 }
-      setLive({ now: engine.currentTime, held: 0, best: 0 })
-      synth.current?.stopAll()
+      tracker.breakStreak()
+      void flushProgress()
       if (state === 'interrupted') setNotice('micInterrupted')
     })
-    const visibility = () => {
-      engine.handleVisibility(document.hidden)
-      if (document.hidden) synth.current?.stopAll()
-    }
     const hide = () => {
-      engine.handleVisibility(true)
+      tracker.breakStreak()
+      void flushProgress()
       synth.current?.stopAll()
+      engine.handleVisibility(true)
     }
+    const visibility = () => { if (document.hidden) hide() }
+    const timer = window.setInterval(() => void flushProgress(), 5000)
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', hide)
     return () => {
+      window.clearInterval(timer)
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', hide)
       unbindFrames()
       unbindState()
-      engine.stopMic()
-      synth.current?.stopAll()
+      activeRecording.current?.stop(true)
+      hide()
     }
-  }, [engine, history])
+  }, [engine, history, tracker, flushProgress])
 
   useEffect(() => {
-    if (mic !== 'on' && !run) return
-    const update = () => setLive({
-      frame: latest.current,
-      now: engine.currentTime,
-      held: steady.current.held,
-      best: steady.current.best,
-    })
-    update()
-    const timer = window.setInterval(update, 50)
-    return () => window.clearInterval(timer)
-  }, [engine, mic, run])
+    if (checking || tab === 'journal') tracker.breakStreak()
+    if (tab === 'progress') void flushProgress(true)
+  }, [tab, checking, tracker, flushProgress])
 
   function updateSettings(update: Partial<UserSettings>) {
     if (!ready) preLoadSettings.current = { ...preLoadSettings.current, ...update }
@@ -168,20 +174,23 @@ export function useStudio() {
     synth.current?.setTimbre(value.timbre)
   }
 
-  async function beginMic() {
+  function beginMic() {
+    if (pendingMic.current) return pendingMic.current
     setNotice(undefined)
-    try {
-      return await engine.startMicFromGesture()
-    } catch (error) {
+    const pending = engine.startMicFromGesture().catch(error => {
       setNotice(micNotice(error))
       return false
-    }
+    }).finally(() => {
+      if (pendingMic.current === pending) pendingMic.current = undefined
+    })
+    pendingMic.current = pending
+    return pending
   }
 
   function updateMic(options: MicOptions) {
-    const restart = options.speakerAecMode !== settingsRef.current.mic.speakerAecMode && mic === 'on'
+    const restart = (options.referenceFilter === 'aec') !== (settingsRef.current.mic.referenceFilter === 'aec')
     updateSettings({ mic: options })
-    if (restart) {
+    if (restart && mic === 'on') {
       engine.stopMic()
       void beginMic()
     }
@@ -190,7 +199,7 @@ export function useStudio() {
   async function getSynth() {
     try {
       const context = await engine.resumeFromGesture()
-      synth.current ??= new ReferenceSynth(context)
+      synth.current ??= new ReferenceSynth(context, engine.referenceOutput)
       synth.current.setVolume(settingsRef.current.referenceVolume)
       synth.current.setTimbre(settingsRef.current.timbre)
       return synth.current
@@ -200,57 +209,9 @@ export function useStudio() {
     }
   }
 
-  function stopPractice() {
-    ++practiceToken.current
-    synth.current?.stopAll()
-    activeRun.current = undefined
-    setRun(undefined)
-    steady.current = { since: 0, last: 0, held: 0, best: 0 }
-    setLive({ frame: latest.current, now: engine.currentTime, held: 0, best: 0 })
-  }
-
-  async function startPractice() {
-    stopPractice()
-    const token = practiceToken.current
-    // Initiate mic permission and the context resume from the same user gesture.
-    if (!(mic === 'on' || await beginMic()) || token !== practiceToken.current) return
-    const reference = await getSynth()
-    if (!reference || token !== practiceToken.current) return
-    const { targetMidi, mode } = settingsRef.current
-    const startedAt = mode === 'drone'
-      ? reference.startDrone(targetMidi)
-      : reference.playNote(targetMidi, referenceSeconds, 'sine')
-    const next = { mode, startedAt }
-    activeRun.current = next
-    setRun(next)
-    setLive({ frame: latest.current, now: startedAt, held: 0, best: 0 })
-  }
-
-  function setTarget(targetMidi: number) {
-    stopPractice()
-    updateSettings({ targetMidi: Math.max(36, Math.min(84, targetMidi)) })
-  }
-
-  function setFlexible(value: boolean) {
-    steady.current = { since: 0, last: 0, held: 0, best: 0 }
-    setLive({ frame: latest.current, now: engine.currentTime, held: 0, best: 0 })
-    updateSettings({ octaveFlexible: value })
-  }
-
-  async function saveAudio(audio: RecordedAudio, meta: Pick<Clip, 'createdAt' | 'targetMidi' | 'source' | 'label'>) {
-    const clip: Clip = { ...audio, ...meta, mimeType: audio.blob.type, id: crypto.randomUUID() }
-    await repository.saveClip(clip)
-    setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
-    setNotice('clipSaved')
-  }
-
-  function clipMetadata(source: Clip['source']) {
-    return {
-      createdAt: Date.now(),
-      targetMidi: settingsRef.current.targetMidi,
-      source,
-      label: source === 'recording' ? copy.t.recording : copy.t.snapshot,
-    }
+  function setReference(midi: number) {
+    referenceNote.current = midi
+    setReferenceMidi(midi)
   }
 
   function toggleRecording() {
@@ -262,20 +223,29 @@ export function useStudio() {
     const input = engine.recordingInput
     if (!input) return
     try {
-      const meta = clipMetadata('recording')
+      const createdAt = Date.now()
+      const targetMidi = referenceNote.current ?? settingsRef.current.targetMidi
       const capture = startRecording(input)
       activeRecording.current = capture
       setNotice(undefined)
+      setRecordedAt(performance.now())
       setRecording('active')
-      void capture.finished.then(async audio => {
+      savingRecording.current = capture.finished.then(async audio => {
         setRecording('saving')
+        const clip: Clip = {
+          ...audio, createdAt, targetMidi, label: copy.t.recording, source: 'recording',
+          mimeType: audio.blob.type, id: crypto.randomUUID(),
+        }
         try {
-          await saveAudio(audio, meta)
+          await repository.saveClip(clip)
+          setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
+          setNotice('clipSaved')
         } catch {
           setNotice('storageFailed')
         }
       }, () => setNotice('recordingFailed')).finally(() => {
         activeRecording.current = undefined
+        savingRecording.current = undefined
         setRecording('idle')
       })
     } catch {
@@ -283,30 +253,15 @@ export function useStudio() {
     }
   }
 
-  async function saveSnapshot() {
-    if (snapshotInFlight.current) return
-    snapshotInFlight.current = true
-    setSavingSnapshot(true)
-    setNotice(undefined)
-    const meta = clipMetadata('ring5s')
-    try {
-      const audio = recordSnapshot(await engine.snapshot())
-      try {
-        await saveAudio(audio, meta)
-      } catch {
-        setNotice('storageFailed')
-      }
-    } catch {
-      setNotice('snapshotFailed')
-    } finally {
-      snapshotInFlight.current = false
-      setSavingSnapshot(false)
-    }
+  async function prepareRefresh() {
+    synth.current?.stopAll()
+    engine.stopMic()
+    await Promise.all([savingRecording.current, flushProgress()])
   }
 
   async function renameClip(clip: Clip, label: string) {
-    const updated = { ...clip, label }
     try {
+      const updated = { ...clip, label }
       await repository.saveClip(updated)
       setClips(current => current.map(item => item.id === clip.id ? updated : item))
       return true
@@ -341,17 +296,22 @@ export function useStudio() {
     }
   }
 
-  const phase = practicePhase(run, live.now)
-  const reading = live.frame ? evaluatePitch(live.frame.frequency, settings.targetMidi, settings.octaveFlexible) : undefined
-  const scoring = Boolean(live.frame && canScore(run, live.frame.timestamp) && (phase === 'sing' || phase === 'drone'))
+  function markProgress(landmarks: Partial<Record<LandmarkKind, number>>) {
+    for (const kind of Object.keys(landmarks) as LandmarkKind[]) {
+      const midi = landmarks[kind]
+      if (midi !== undefined) tracker.mark(kind, midi)
+    }
+    setNotice('landmarksSaved')
+    void flushProgress(true)
+  }
+
   return {
-    settings, copy, updateSettings, engine, updateMic, getSynth, history, live, reading, scoring, phase,
-    mic, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined),
-    startPractice, stopPractice, setTarget, setFlexible, recording, toggleRecording,
-    saveSnapshot, savingSnapshot, clips, renameClip, deleteClip, exportMetadata,
+    settings, copy, updateSettings, engine, updateMic, getSynth, history,
+    referenceMidi, setReference, silence: () => synth.current?.stopAll(),
+    mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
+    recording, recordedAt, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
+    progress, markProgress,
   }
 }
 
 export type Studio = ReturnType<typeof useStudio>
-export type Copy = Locale['t']
-

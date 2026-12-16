@@ -11,6 +11,7 @@ export interface PcmSnapshot {
 }
 
 export type PitchCommand = { type: 'snapshot'; id: number } | { type: 'record-start' | 'record-stop' }
+  | { type: 'reference-filter'; enabled: boolean; reset?: boolean }
 export type PitchMessage =
   | { type: 'frame'; frame: PitchFrame }
   | ({ type: 'snapshot'; id: number } & PcmSnapshot)

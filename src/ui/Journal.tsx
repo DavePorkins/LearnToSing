@@ -35,7 +35,7 @@ function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
         <input aria-label={t.clipLabel} maxLength={100} value={label} onChange={event => setLabel(event.currentTarget.value)} />
         {label !== clip.label && <button type="submit" disabled={!label.trim() || busy}>{t.saveLabel}</button>}
       </form>
-      <p className="secondary small">{copy.date(clip.createdAt)} · {t.savedTarget} {copy.note(clip.targetMidi)} · {copy.clock(Math.round(clip.durationMs / 1000))}</p>
+      <p className="secondary small">{copy.date(clip.createdAt)} · {copy.clock(Math.round(clip.durationMs / 1000))}</p>
     </div>
     {url && <audio src={url} controls preload="metadata" aria-label={t.clipPlayer(clip.label)} />}
     <div className="clip-actions">
@@ -63,9 +63,7 @@ export function Journal({ studio }: { studio: Studio }) {
     return () => { current = false }
   }, [clips])
   const size = clips.reduce((total, clip) => total + clip.blob.size, 0)
-  return <section className="view" aria-labelledby="journal-title">
-    <h1 id="journal-title">{t.journal}</h1>
-    <p className="view-intro">{t.journalHelp}</p>
+  return <section className="view journal-view" aria-label={t.journal}>
     <section className="panel journal-panel" aria-label={t.journal}>
       <div className="journal-tools">
         <div>
@@ -76,7 +74,7 @@ export function Journal({ studio }: { studio: Studio }) {
         <button type="button" onClick={() => void studio.exportMetadata()}>{t.exportMetadata}</button>
       </div>
       {clips.length ? clips.map(clip => <ClipRow key={clip.id} clip={clip} studio={studio} />)
-        : <p className="empty-journal">{t.noClips}</p>}
+        : <p className="empty-state">{t.noRecordings}</p>}
     </section>
   </section>
 }

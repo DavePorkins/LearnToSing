@@ -1,15 +1,17 @@
+export type ReferenceFilter = 'nlms' | 'aec' | 'off'
+
 export interface MicOptions {
   gainDb: number
   gateDb: number
   autoLevel: boolean
-  speakerAecMode: boolean
+  referenceFilter: ReferenceFilter
 }
 
 export const defaultMicOptions: MicOptions = {
   gainDb: 0,
   gateDb: -55,
   autoLevel: false,
-  speakerAecMode: false,
+  referenceFilter: 'nlms',
 }
 
 export const gainFromDb = (db: number) => 10 ** (db / 20)

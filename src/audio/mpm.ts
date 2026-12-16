@@ -46,7 +46,7 @@ export class MpmDetector {
       energy += sample * sample
       peak = Math.max(peak, Math.abs(sample))
     }
-    const mean = sum / samples.length
+    const mean = samples.length ? sum / samples.length : 0
     const signalRms = Math.sqrt(Math.max(0, energy / samples.length - mean * mean))
     result.frequency = 0
     result.clarity = 0
@@ -108,6 +108,27 @@ export class MpmDetector {
     }
     return result
   }
+}
+
+/** Use a lower clarity threshold only after a voiced onset. Visual bridging happens separately. */
+export class ContinuousPitchDetector {
+  private readonly onset: MpmDetector
+  private readonly sustain: MpmDetector
+  private lastVoicedAt = -Infinity
+
+  constructor(sampleRate: number) {
+    const range = { minHz: 64, maxHz: 1450, minRms: 0.0001 }
+    this.onset = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.76 })
+    this.sustain = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.58 })
+  }
+
+  detect(samples: Float32Array, result: PitchEstimate, time: number) {
+    const detector = time - this.lastVoicedAt < 0.14 ? this.sustain : this.onset
+    detector.detect(samples, result)
+    if (result.frequency > 0) this.lastVoicedAt = time
+  }
+
+  reset() { this.lastVoicedAt = -Infinity }
 }
 
 /** Bridge isolated octave errors while allowing a sustained octave change through. */
