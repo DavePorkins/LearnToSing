@@ -1,10 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { ScaleKind } from '../audio/pitchMath'
-import { timbres } from '../audio/synth'
-import type { ReferenceSynth, Timbre } from '../audio/synth'
+import type { ReferenceSynth } from '../audio/synth'
 import type { Studio } from './useStudio'
-import { ScaleSelect } from './Trainer'
 
 const white = [0, 2, 4, 5, 7, 9, 11]
 const black = [{ offset: 1, position: 1 }, { offset: 3, position: 2 }, { offset: 6, position: 4 },
@@ -19,9 +16,7 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
-  studio: Studio; blocked: boolean; scale: ScaleKind; setScale: (value: ScaleKind) => void; rootMidi: number
-}) {
+export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean }) {
   const { copy, settings } = studio
   const { t } = copy
   const [octave, setOctave] = useState(3)
@@ -57,7 +52,15 @@ export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
 
   function changeOctave(value: number) {
     if (!octaves.includes(value) || value === octave) return
-    releaseKeys()
+    const delta = (value - octave) * 12
+    const carried: { midi: number; reference?: ReferenceSynth }[] = Array.from(keys.current.values()).filter(key => !key.ended)
+    if (heldRef.current) carried.push(heldRef.current)
+    for (const reference of new Set(carried.map(key => key.reference))) reference?.shiftHeldOctave(delta)
+    const active = carried.find(key => key.midi === studio.referenceMidi) ?? carried.at(-1)
+    if (active) studio.setReference(active.midi + delta)
+    for (const key of carried) key.midi += delta
+    setHeld(heldRef.current?.midi)
+    setPressed(Array.from(keys.current.values()).filter(key => !key.ended).map(key => key.midi))
     setOctave(value)
   }
 
@@ -79,7 +82,7 @@ export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
         return
       }
       key.reference = reference
-      reference.startDrone(midi)
+      reference.startDrone(key.midi)
       return
     }
 
@@ -92,11 +95,11 @@ export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
       return
     }
     if (discrete || key.ended) {
-      reference.playNote(midi, 0.26)
+      reference.playNote(key.midi, 0.26)
       if (keys.current.get(id) === key) finish(id, true)
     } else {
       key.reference = reference
-      reference.noteOn(midi, id)
+      reference.noteOn(key.midi, id)
     }
   }
 
@@ -139,7 +142,7 @@ export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
     const label = copy.note(midi)
-    return <button type="button" className={'piano-key ' + className} key={midi}
+    return <button type="button" className={'piano-key ' + className} key={offset}
       style={{ '--key-position': position } as CSSProperties}
       aria-label={label} aria-keyshortcuts={keyboard[offset]} aria-pressed={pressed.includes(midi) || held === midi}
       onPointerDown={event => {
@@ -176,7 +179,7 @@ export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
 
   return <section className="piano-bar" aria-label={t.piano}>
     <div className="piano-controls">
-      <div className="pills" role="group" aria-label={t.octave}>
+      <div className="pills octave-pills" role="group" aria-label={t.octave}>
         {octaves.map(value => <button type="button" key={value} aria-pressed={value === octave}
           title={copy.note((value + 1) * 12)} onClick={() => changeOctave(value)}>{value}</button>)}
       </div>
@@ -184,20 +187,23 @@ export function PianoBar({ studio, blocked, scale, setScale, rootMidi }: {
         releaseKeys()
         setHold(value => !value)
       }}>{t.sustain}</button>
-      <select aria-label={t.timbre} value={settings.timbre} onChange={event => {
-        studio.updateSettings({ timbre: event.currentTarget.value as Timbre })
-        if (heldRef.current) heldRef.current.reference?.startDrone(heldRef.current.midi)
-      }}>
-        {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
-      </select>
-    </div>
-    <div className="piano-tools">
-      <ScaleSelect studio={studio} value={scale} onChange={setScale} rootMidi={rootMidi} />
-      <label className="piano-volume"><span>{t.volume}</span>
-        <input type="range" min={0} max={100} value={Math.round(settings.referenceVolume * 100)}
+      <div className={'piano-volume' + (settings.referenceMuted ? ' is-muted' : '')}>
+        <button type="button" className="icon-button" aria-pressed={settings.referenceMuted}
+          aria-label={settings.referenceMuted ? t.unmuteReference : t.muteReference}
+          title={settings.referenceMuted ? t.unmuteReference : t.muteReference}
+          onClick={() => studio.updateSettings({ referenceMuted: !settings.referenceMuted })}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3z" />
+            {settings.referenceMuted ? <path d="m3 3 18 18" />
+              : <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />}
+          </svg>
+        </button>
+        <input type="range" min={0} max={100} aria-label={t.referenceVolume}
+          value={Math.round(settings.referenceVolume * 100)}
           aria-valuetext={t.percent(Math.round(settings.referenceVolume * 100))}
           onChange={event => studio.updateSettings({ referenceVolume: Number(event.currentTarget.value) / 100 })} />
-      </label>
+      </div>
     </div>
     <div className="keyboard">
       {white.map((offset, index) => key(offset, 'white-key', index))}

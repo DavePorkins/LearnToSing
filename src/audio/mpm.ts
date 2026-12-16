@@ -12,6 +12,93 @@ export interface PitchEstimate {
   peak: number
 }
 
+export interface VoiceFeatures {
+  brightness: number
+  vocalFry: number
+  stability: number
+}
+
+/** Perceptual proxies for live visuals from the same buffer used for pitch. */
+export class VoiceTelemetry {
+  private readonly binSize: number
+  private readonly brightnessScale: number
+  private previousFrequency = 0
+  private steadiness = 0
+
+  constructor(private readonly sampleRate: number) {
+    this.binSize = Math.max(1, Math.round(sampleRate * 0.002))
+    this.brightnessScale = sampleRate / (2 * Math.PI * 1600)
+  }
+
+  update(samples: Float32Array, result: PitchEstimate & VoiceFeatures) {
+    let sum = 0
+    let energy = 0
+    let differenceEnergy = 0
+    let previous = samples[0] ?? 0
+    for (let i = 0; i < samples.length; i++) {
+      const sample = samples[i]
+      const difference = sample - previous
+      sum += sample
+      energy += sample * sample
+      differenceEnergy += difference * difference
+      previous = sample
+    }
+    const mean = sum / Math.max(1, samples.length)
+    const acEnergy = Math.max(0, energy - sum * mean)
+    const audible = acEnergy > samples.length * 0.0012 ** 2
+    // The first difference emphasizes higher frequencies. Normalize by signal power
+    // so increasing the microphone gain alone does not increase brightness.
+    result.brightness = audible ? Math.min(1, this.brightnessScale * Math.sqrt(differenceEnergy / acEnergy)) : 0
+    result.vocalFry = audible && result.frequency <= 68
+      ? this.pulseStrength(samples, mean, Math.sqrt(acEnergy / samples.length)) : 0
+
+    if (result.frequency > 0) {
+      const motion = Math.abs(1200 * Math.log2(result.frequency / this.previousFrequency))
+      const steady = Math.max(0, 1 - motion / 30)
+      this.steadiness += (steady - this.steadiness) * (steady < this.steadiness ? 0.5 : 0.22)
+      this.previousFrequency = result.frequency
+    } else {
+      this.reset()
+    }
+    result.stability = this.steadiness
+  }
+
+  reset() {
+    this.previousFrequency = 0
+    this.steadiness = 0
+  }
+
+  private pulseStrength(samples: Float32Array, mean: number, rms: number) {
+    const binSeconds = this.binSize / this.sampleRate
+    const minPeriod = 1 / 68
+    const maxPeriod = 1 / 20
+    let older = 0
+    let previous = 0
+    let lastPeak = -Infinity
+    let strength = 0
+    let periodicPulses = 0
+    let otherPulses = 0
+    for (let start = 0; start + this.binSize <= samples.length; start += this.binSize) {
+      let peak = 0
+      for (let i = start; i < start + this.binSize; i++) peak = Math.max(peak, Math.abs(samples[i] - mean))
+      // Require sparse, prominent pulses so low hum and room rumble score poorly.
+      if (previous > 2.5 * rms && previous >= older && previous > peak) {
+        const period = (start - lastPeak) / this.sampleRate
+        if (period >= minPeriod - binSeconds && period <= maxPeriod + binSeconds) {
+          periodicPulses++
+          strength = Math.max(strength, Math.min(1, (previous / rms - 2.5) / 2))
+        } else if (Number.isFinite(period)) {
+          otherPulses++
+        }
+        lastPeak = start
+      }
+      older = previous
+      previous = peak
+    }
+    return periodicPulses ? strength * periodicPulses / (periodicPulses + otherPulses) : 0
+  }
+}
+
 /** McLeod Pitch Method, with reusable workspace sized for the configured sample rate. */
 export class MpmDetector {
   private readonly nsdf: Float64Array

@@ -1,6 +1,6 @@
-import type { PitchEstimate } from './mpm'
+import type { PitchEstimate, VoiceFeatures } from './mpm'
 
-export interface PitchFrame extends PitchEstimate {
+export interface PitchFrame extends PitchEstimate, VoiceFeatures {
   /** End of this analysis window, in AudioContext seconds. */
   timestamp: number
 }

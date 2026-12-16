@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { calibrationSeconds, MicCalibration } from '../audio/calibration'
 import { dbFromGain } from '../audio/micOptions'
 import type { ReferenceFilter } from '../audio/micOptions'
+import type { AudioDevices } from '../audio/audioEngine'
+import { scaleNotesInRange } from '../audio/pitchMath'
+import { trainerMaxMidi, trainerMinMidi } from '../curriculum/trainer'
+import { timbres } from '../audio/synth'
+import type { Timbre } from '../audio/synth'
+import { ScaleSelect } from './Trainer'
 import type { Studio } from './useStudio'
 
-export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => void }) {
+export function MicCheck({ studio, onClose, compactPreferences }: {
+  studio: Studio; onClose: () => void; compactPreferences: ReactNode
+}) {
   const { copy, engine, history, mic, settings } = studio
   const { t } = copy
   const dialog = useRef<HTMLDialogElement>(null)
@@ -12,6 +21,9 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
   const [results, setResults] = useState<{ noise?: number; hum?: number }>({})
   const [elapsed, setElapsed] = useState<number>()
   const [starting, setStarting] = useState(false)
+  const [devices, setDevices] = useState<AudioDevices>()
+  const [routing, setRouting] = useState(false)
+  const [outputFailed, setOutputFailed] = useState(false)
   const [level, setLevel] = useState<number>()
   const [checkStart, setCheckStart] = useState<number>()
   const mounted = useRef(false)
@@ -20,6 +32,22 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
   const readBoolean = (value: boolean | undefined) => value === undefined ? t.unavailable : value ? t.enabled : t.disabled
   const readNumber = (value: number | undefined, format: (value: number) => string) =>
     value === undefined ? t.unavailable : format(value)
+
+  useEffect(() => {
+    let active = true
+    let request = 0
+    const refresh = async () => {
+      const current = ++request
+      const devices = await engine.listAudioDevices().catch(() => undefined)
+      if (active && current === request) setDevices(devices)
+    }
+    void refresh()
+    navigator.mediaDevices?.addEventListener('devicechange', refresh)
+    return () => {
+      active = false
+      navigator.mediaDevices?.removeEventListener('devicechange', refresh)
+    }
+  }, [engine, mic])
 
   useEffect(() => {
     if (mic !== 'on') {
@@ -102,8 +130,25 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
       <h2 id="check-title">{t.audioSettings}</h2>
       <button type="button" aria-label={t.close} onClick={() => dialog.current?.close()}><span aria-hidden="true">×</span></button>
     </div>
+    {compactPreferences}
     {studio.notice && <p className="notice" role="status">{t[studio.notice]}</p>}
     <div className="check-controls">
+      <label className="filter-field">{t.inputDevice}
+        <select aria-label={t.inputDevice} value={options.inputDeviceId ?? ''} disabled={mic === 'starting'}
+          onChange={event => studio.updateMic({ ...options, inputDeviceId: event.currentTarget.value || undefined })}>
+          <DeviceOptions selected={options.inputDeviceId} devices={devices?.inputs} fallbackLabel={t.inputDeviceOption} studio={studio} />
+        </select>
+      </label>
+      {devices?.supportsOutputSelect && <label className="filter-field">{t.outputDevice}
+        <select aria-label={t.outputDevice} value={options.outputDeviceId ?? ''} disabled={routing} onChange={async event => {
+          setRouting(true)
+          setOutputFailed(!await studio.pickOutput(event.currentTarget.value))
+          setRouting(false)
+        }}>
+          <DeviceOptions selected={options.outputDeviceId} devices={devices.outputs} fallbackLabel={t.outputDeviceOption} studio={studio} />
+        </select>
+      </label>}
+      {outputFailed && <p className="secondary" role="status">{t.outputFailed}</p>}
       <label className="filter-field">{t.referenceFilter}
         <select value={options.referenceFilter} disabled={mic === 'starting'}
           onChange={event => studio.updateMic({ ...options, referenceFilter: event.currentTarget.value as ReferenceFilter })}>
@@ -142,9 +187,68 @@ export function MicCheck({ studio, onClose }: { studio: Studio; onClose: () => v
         <div><dt>{t.humLevel}</dt><dd>{readLevel(results.hum)}</dd></div>
       </dl>
     </>}
+    <VocalRange studio={studio} />
+    <fieldset className="vocal-range">
+      <legend>{t.piano}</legend>
+      <div className="trainer-fields">
+        <label>{t.timbre}
+          <select value={settings.timbre} onChange={event => studio.updateSettings({ timbre: event.currentTarget.value as Timbre })}>
+            {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
+          </select>
+        </label>
+        <label>{t.scale}
+          <ScaleSelect studio={studio} value={settings.pianoScale} rootMidi={studio.referenceMidi ?? settings.targetMidi}
+            onChange={pianoScale => studio.updateSettings({ pianoScale })} />
+        </label>
+      </div>
+    </fieldset>
     <details>
       <summary>{t.actualSettings}</summary>
       <dl className="track-settings">{trackDetails.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </details>
   </dialog>
+}
+
+function DeviceOptions({ selected, devices, fallbackLabel, studio }: {
+  selected?: string; devices?: MediaDeviceInfo[]; fallbackLabel: (n: number) => string; studio: Studio
+}) {
+  const choices = devices?.filter(device => device.deviceId && device.deviceId !== 'default') ?? []
+  const { t } = studio.copy
+  return <>
+    <option value="">{t.systemDevice}</option>
+    {selected && !choices.some(device => device.deviceId === selected) && <option value={selected}>{t.unavailable}</option>}
+    {choices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>
+      {device.label || fallbackLabel(index + 1)}
+    </option>)}
+  </>
+}
+
+function VocalRange({ studio }: { studio: Studio }) {
+  const { copy, settings, trackedRange, updateSettings } = studio
+  const { t } = copy
+  const range = settings.vocalRange
+  const tracked = range.tracked && trackedRange
+  const update = (patch: Partial<typeof range>) => updateSettings({ vocalRange: { ...range, ...patch } })
+  const minNotes = scaleNotesInRange(trainerMinMidi, (tracked ? tracked.maxMidi : range.maxMidi) - 1, 60, 'off')
+  const maxNotes = scaleNotesInRange((tracked ? tracked.minMidi : range.minMidi) + 1, trainerMaxMidi, 60, 'off')
+
+  return <fieldset className="vocal-range">
+    <legend>{t.vocalRange}</legend>
+    <div className="trainer-fields">
+      <label>{t.rangeLow}<select value={tracked ? tracked.minMidi : range.minMidi} disabled={Boolean(tracked)}
+        onChange={event => update({ minMidi: Number(event.currentTarget.value) })}>
+        {minNotes.map(midi => <option key={midi} value={midi}>{copy.note(midi)}</option>)}
+      </select></label>
+      <label>{t.rangeHigh}<select value={tracked ? tracked.maxMidi : range.maxMidi} disabled={Boolean(tracked)}
+        onChange={event => update({ maxMidi: Number(event.currentTarget.value) })}>
+        {maxNotes.map(midi => <option key={midi} value={midi}>{copy.note(midi)}</option>)}
+      </select></label>
+      <label>{t.pitchMatch}<select value={String(range.octaveAware)}
+        onChange={event => update({ octaveAware: event.currentTarget.value === 'true' })}>
+        <option value="true">{t.octaveAware}</option><option value="false">{t.exactPitch}</option>
+      </select></label>
+    </div>
+    <label className="toggle"><input type="checkbox" checked={Boolean(tracked)} disabled={!trackedRange}
+      onChange={event => update({ tracked: event.currentTarget.checked })} />{t.trackedRange}</label>
+  </fieldset>
 }

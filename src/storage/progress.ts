@@ -79,13 +79,16 @@ export class ProgressTracker {
   private midnight = 0
   private nextMidnight = 0
 
-  add(frame: Pick<PitchFrame, 'timestamp' | 'frequency'>, at = Date.now()) {
+  add(frame: Pick<PitchFrame, 'timestamp' | 'frequency'>, at = Date.now(), options?: { excludedMidi?: number }) {
     const day = this.dayAt(at)
     const previous = this.previous
     const elapsed = previous ? (frame.timestamp - previous.timestamp) * 1000 : 0
     const consecutive = Boolean(previous && elapsed > 0 && elapsed <= 160.001 && at >= previous.at)
     let streakMs = 0
-    const reading = frame.frequency > 0 && Number.isFinite(frame.frequency) ? nearestMidiAndCents(frame.frequency) : undefined
+    let reading = frame.frequency > 0 && Number.isFinite(frame.frequency) ? nearestMidiAndCents(frame.frequency) : undefined
+    const excludedMidi = options?.excludedMidi
+    if (reading && excludedMidi !== undefined &&
+      Math.abs(reading.midi - excludedMidi + reading.cents / 100) <= 0.400001) reading = undefined
     if (previous && consecutive) {
       const newDayMs = day === previous.day ? 0 : Math.min(elapsed, at - this.midnight)
       const oldDayMs = elapsed - newDayMs
@@ -101,7 +104,7 @@ export class ProgressTracker {
       return
     }
     const current = this.get(day)
-    extendRange(current, reading.midi)
+    if (streakMs + 1e-6 >= 250) extendRange(current, reading.midi)
     if (!streakMs) noteAt(current, reading.midi).count++
     this.previous = { ...reading, day, at, timestamp: frame.timestamp, streakMs }
   }
@@ -146,7 +149,6 @@ export class ProgressTracker {
   private credit(frame: VoicedFrame, day: string, ms: number, streakMs: number) {
     if (ms <= 0) return
     const value = this.get(day)
-    extendRange(value, frame.midi)
     value.voicedMs += ms
     const note = noteAt(value, frame.midi)
     addHold(note, ms, Math.abs(frame.cents))

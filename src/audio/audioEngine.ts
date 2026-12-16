@@ -23,6 +23,13 @@ interface MicSession extends RecordingInput {
 }
 
 type MicState = 'off' | 'starting' | 'on' | 'interrupted'
+type OutputRouting = { setSinkId?: (id: string) => Promise<void> }
+
+export interface AudioDevices {
+  inputs: MediaDeviceInfo[]
+  outputs: MediaDeviceInfo[]
+  supportsOutputSelect: boolean
+}
 
 export class AudioEngine {
   private context?: AudioContext
@@ -32,6 +39,7 @@ export class AudioEngine {
   private generation = 0
   private boostDb = 0
   private previousFrame = 0
+  private outputSelection = Promise.resolve(false)
   private requestId = 0
   private readonly snapshots = new Map<number, (snapshot?: PcmSnapshot) => void>()
   private readonly frameListeners = new Set<(frame: PitchFrame) => void>()
@@ -44,6 +52,8 @@ export class AudioEngine {
   }
 
   get referenceOutput() { return this.referenceBus }
+
+  get activeMicLabel() { return this.session?.track.label }
 
   get trackSettings(): MediaTrackSettings | undefined {
     return this.session?.track.getSettings()
@@ -63,6 +73,27 @@ export class AudioEngine {
     return () => { this.stateListeners.delete(listener) }
   }
 
+  async listAudioDevices(): Promise<AudioDevices> {
+    const devices = await navigator.mediaDevices?.enumerateDevices?.() ?? []
+    const routing = (this.context ?? globalThis.AudioContext?.prototype) as (AudioContext & OutputRouting) | undefined
+    return {
+      inputs: devices.filter(device => device.kind === 'audioinput'),
+      outputs: devices.filter(device => device.kind === 'audiooutput'),
+      supportsOutputSelect: typeof routing?.setSinkId === 'function',
+    }
+  }
+
+  /** Empty ID selects the system default. A selection made before startup is applied on creation. */
+  setOutputDevice(deviceId: string): Promise<boolean> {
+    this.options.outputDeviceId = deviceId || undefined
+    const context: (AudioContext & OutputRouting) | undefined = this.context
+    const setSinkId = context?.setSinkId
+    if (!setSinkId) return Promise.resolve(false)
+    const route = () => setSinkId.call(context, deviceId)
+    this.outputSelection = this.outputSelection.then(route).then(() => true, () => false)
+    return this.outputSelection
+  }
+
   /** Call synchronously in a click, pointer or keyboard handler. */
   async resumeFromGesture(): Promise<AudioContext> {
     if (!this.context) {
@@ -72,6 +103,7 @@ export class AudioEngine {
       this.context.addEventListener('statechange', () => {
         if (this.context?.state !== 'running' && this.state === 'on') this.stopMic('interrupted')
       })
+      if (this.options.outputDeviceId) void this.setOutputDevice(this.options.outputDeviceId)
     }
     const context = this.context
     if (context.state !== 'running') await context.resume()
@@ -79,16 +111,36 @@ export class AudioEngine {
   }
 
   /** Call from the user gesture, before awaiting media permission or any other work. */
-  async startMicFromGesture(): Promise<boolean> {
+  startMicFromGesture(): Promise<boolean> {
+    return this.startMic(false)
+  }
+
+  /** Call on return to the foreground. An explicit stop always disables automatic reconnection. */
+  resumeMicIfPermitted(): Promise<boolean> {
+    if (this.state === 'on') return Promise.resolve(true)
+    if (this.state !== 'interrupted' || !this.context) return Promise.resolve(false)
+    return this.startMic(true)
+  }
+
+  private async startMic(reconnecting: boolean): Promise<boolean> {
     if (this.state === 'on') return true
     if (this.state === 'starting') return false
     const generation = ++this.generation
-    const { referenceFilter } = this.options
+    const { referenceFilter, inputDeviceId } = this.options
     this.emitState('starting')
     let stream: MediaStream | undefined
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('getUserMedia unavailable', 'NotSupportedError')
-      const contextPromise = this.resumeFromGesture().then(async context => {
+      let contextReady: Promise<AudioContext>
+      if (reconnecting) {
+        const context = this.context
+        if (!context || !await this.canReconnect(context)) throw new DOMException('Microphone interrupted', 'AbortError')
+        if (generation !== this.generation) return false
+        contextReady = Promise.resolve(context)
+      } else {
+        contextReady = this.resumeFromGesture()
+      }
+      const contextPromise = contextReady.then(async context => {
         this.moduleLoad ??= context.audioWorklet.addModule(pitchWorkletUrl).catch(error => {
           this.moduleLoad = undefined
           throw error
@@ -102,6 +154,7 @@ export class AudioEngine {
           echoCancellation: referenceFilter === 'aec',
           noiseSuppression: false,
           autoGainControl: false,
+          ...(inputDeviceId ? { deviceId: { ideal: inputDeviceId } } : {}),
         },
       }).then(media => {
         if (generation !== this.generation) media.getTracks().forEach(track => track.stop())
@@ -121,19 +174,38 @@ export class AudioEngine {
       stream?.getTracks().forEach(track => track.stop())
       if (generation !== this.generation) return false
       ++this.generation
-      this.emitState('off')
+      this.emitState(reconnecting ? 'interrupted' : 'off')
+      if (reconnecting) return false
       throw error
+    }
+  }
+
+  private async canReconnect(context: AudioContext) {
+    const permission = await navigator.permissions?.query({ name: 'microphone' }).catch(() => undefined)
+    if (permission?.state !== 'granted') return false
+    if (context.state === 'running') return true
+    // A browser can leave resume() pending until the next gesture.
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        context.resume().then(() => context.state === 'running'),
+        new Promise<false>(resolve => { timeout = setTimeout(() => resolve(false), 500) }),
+      ])
+    } finally {
+      clearTimeout(timeout)
     }
   }
 
   updateOptions(options: MicOptions) {
     const filterChanged = this.options.referenceFilter !== options.referenceFilter
     const gainChanged = this.options.gainDb !== options.gainDb
+    const outputChanged = this.options.outputDeviceId !== options.outputDeviceId
     this.options = {
       ...options,
       gainDb: Math.max(-12, Math.min(24, options.gainDb)),
       gateDb: Math.max(-80, Math.min(0, options.gateDb)),
     }
+    if (outputChanged) void this.setOutputDevice(options.outputDeviceId ?? '')
     const session = this.session
     if (!session) return
     if (filterChanged || (gainChanged && options.referenceFilter === 'nlms')) this.setReferenceFilter(session.worklet, gainChanged)

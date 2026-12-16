@@ -3,11 +3,11 @@ import { midiToHz } from '../src/audio/pitchMath'
 import { localDay, mergeDailyProgress, ProgressTracker } from '../src/storage/progress'
 
 const afternoon = new Date(2026, 11, 16, 15).getTime()
-const add = (tracker: ProgressTracker, ms: number, midi?: number, at = afternoon + ms) =>
-  tracker.add({ timestamp: ms / 1000, frequency: midi === undefined ? 0 : midiToHz(midi) }, at)
+const add = (tracker: ProgressTracker, ms: number, midi?: number, at = afternoon + ms, excludedMidi?: number) =>
+  tracker.add({ timestamp: ms / 1000, frequency: midi === undefined ? 0 : midiToHz(midi) }, at, { excludedMidi })
 
 describe('daily singing progress', () => {
-  it('tracks voiced duration, the full daily range, holds, and time-weighted deviation', () => {
+  it('tracks voiced duration, holds, and time-weighted deviation before a note qualifies for range', () => {
     const tracker = new ProgressTracker()
     add(tracker, 0, 40.1)
     add(tracker, 20, 39.8)
@@ -18,13 +18,55 @@ describe('daily singing progress', () => {
     const [day] = tracker.drain()
     expect(day.day).toBe('2026-12-16')
     expect(day.voicedMs).toBeCloseTo(140)
-    expect(day.minMidi).toBe(40)
-    expect(day.maxMidi).toBe(86)
+    expect(day.minMidi).toBeUndefined()
+    expect(day.maxMidi).toBeUndefined()
     expect(day.notes[40].holdMs).toBeCloseTo(110)
     expect(day.notes[40].bestStreakMs).toBeCloseTo(60)
     expect(day.notes[40].avgAbsCents).toBeCloseTo((20 * 10 + 40 * 20 + 50 * 30) / 110)
     expect(day.notes[40].count).toBe(2)
     expect(day.notes[86].holdMs).toBeCloseTo(30)
+  })
+
+  it('expands range after 250 contiguous milliseconds and ignores isolated spikes', () => {
+    const tracker = new ProgressTracker()
+    add(tracker, 0, 52.15)
+    add(tracker, 128, 52.4)
+    add(tracker, 249, 52.1)
+    const [before] = tracker.drain()
+    expect(before.minMidi).toBeUndefined()
+    add(tracker, 250, 51.8)
+    const [confirmed] = tracker.drain()
+    expect(confirmed.minMidi).toBe(52)
+    expect(confirmed.maxMidi).toBe(52)
+    add(tracker, 266, 89)
+    add(tracker, 282, 64)
+    add(tracker, 410, 64)
+    add(tracker, 532, 64)
+    const [next] = tracker.drain()
+    expect(next.minMidi).toBe(64)
+    expect(next.maxMidi).toBe(64)
+    expect(next.notes[89].holdMs).toBeCloseTo(16)
+    const day = mergeDailyProgress(confirmed, next)
+    expect([day.minMidi, day.maxMidi]).toEqual([52, 64])
+  })
+
+  it('breaks holds for speaker bleed and credits notes outside the 40-cent band, including octaves', () => {
+    const tracker = new ProgressTracker()
+    add(tracker, 0, 55.4, afternoon, 55)
+    add(tracker, 128, 54.6, afternoon + 128, 55)
+    add(tracker, 256, 55, afternoon + 256, 55)
+    expect(tracker.drain()).toEqual([])
+    add(tracker, 272, 67, afternoon + 272, 55)
+    add(tracker, 400, 67, afternoon + 400, 55)
+    add(tracker, 522, 67, afternoon + 522, 55)
+    add(tracker, 538, 55, afternoon + 538, 55)
+    add(tracker, 554, 55.41, afternoon + 554, 55)
+    add(tracker, 570, undefined)
+    const [day] = tracker.drain()
+    expect(day.voicedMs).toBeCloseTo(282)
+    expect(day.notes[67].bestStreakMs).toBeCloseTo(266)
+    expect(day.notes[55].holdMs).toBeCloseTo(16)
+    expect([day.minMidi, day.maxMidi]).toEqual([67, 67])
   })
 
   it('retains the longest streak across flushes, but breaks it on interruption', () => {
@@ -91,8 +133,7 @@ describe('daily singing progress', () => {
     tracker.restore(pending)
     const [day] = tracker.drain()
     expect(day.voicedMs).toBeCloseTo(48)
-    expect(day.minMidi).toBe(42)
-    expect(day.maxMidi).toBe(44)
+    expect(Object.keys(day.notes).map(Number)).toEqual([42, 44])
     expect(day.landmarks.rangeLow?.midi).toBe(42)
   })
 })

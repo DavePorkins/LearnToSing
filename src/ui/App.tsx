@@ -5,15 +5,19 @@ import { Progress } from './Progress'
 import { refreshPwaApp, subscribePwaUpdate } from './pwaUpdate'
 import { Studio } from './Studio'
 import { themes, themeSpectrum } from './themes'
+import type { ResolvedMode } from './themes'
 import { useStudio } from './useStudio'
-import type { Studio as StudioState, Tab } from './useStudio'
+import type { Tab } from './useStudio'
 import type { ColorMode, Palette } from '../storage/db'
 
 const tabs: Tab[] = ['studio', 'progress', 'journal']
 const palettes = Object.keys(themes) as Palette[]
+const modes = ['auto', 'light', 'dark'] as const satisfies readonly ColorMode[]
+const modeIcons = { auto: '◐', light: '☀', dark: '☾' }
 
 export function App() {
   const [tab, setTab] = useState<Tab>('studio')
+  const [deck, setDeck] = useState<'piano' | 'trainer'>('piano')
   const [checkOpen, setCheckOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [updateReady, setUpdateReady] = useState(false)
@@ -46,9 +50,15 @@ export function App() {
     }
   }, [paletteOpen])
 
-  const nextMode = settings.colorMode === 'light' ? 'dark' : 'light'
+  const nextMode = modes[(modes.indexOf(settings.colorMode) + 1) % modes.length]
+  const modeLabel = t.modeToggle(t[settings.colorMode], t[nextMode])
   const refreshLabel = updateReady ? t.updateReady : t.refreshApp
   const recordingActive = studio.recording === 'active'
+  const refresh = <button type="button" className={'icon-button refresh-button' + (updateReady ? ' update-ready' : '')}
+    aria-label={refreshLabel} title={refreshLabel} disabled={refreshing} onClick={() => {
+      setRefreshing(true)
+      void studio.prepareRefresh().then(refreshPwaApp)
+    }}><span aria-hidden="true" className={refreshing ? 'spin' : undefined}>↻</span></button>
   function preferences(className: string) {
     return <>
       <button type="button" className={'icon-button text-toggle ' + className}
@@ -63,17 +73,16 @@ export function App() {
       </button>
     </>
   }
-  return <div className="app-shell">
+  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '')}>
     <header className="app-header">
-      <div className={'header-inner' + (recordingActive ? ' is-recording' : '')}>
-        <div className="brand"><img src={import.meta.env.BASE_URL + 'icon.svg'} width={28} height={28} alt="" /><span>{t.app}</span></div>
+      <div className="header-inner">
+        <div className="brand"><Logo /><span>{t.app}</span></div>
         <div className="header-options">
-          {recordingActive && <RecordingStop studio={studio} />}
           <div className="palette-picker" ref={palettePicker}>
             <button type="button" className="icon-button" ref={paletteToggle} aria-label={t.palette} title={t.palette}
               aria-expanded={paletteOpen} aria-controls={paletteOpen ? 'theme-palettes' : undefined}
               onClick={() => setPaletteOpen(value => !value)}>
-              <Swatch palette={settings.palette} mode={settings.colorMode} />
+              <Swatch palette={settings.palette} mode={studio.resolvedMode} />
             </button>
             {paletteOpen && <div id="theme-palettes" className="palette-popover" role="group" aria-label={t.palette}>
               {palettes.map(palette => <button type="button" key={palette} aria-pressed={palette === settings.palette}
@@ -81,13 +90,12 @@ export function App() {
                   studio.updateSettings({ palette })
                   setPaletteOpen(false)
                   paletteToggle.current?.focus()
-                }}><Swatch palette={palette} mode={settings.colorMode} /><span>{t.palettes[palette]}</span></button>)}
-              {recordingActive && <div className="popover-preferences">{preferences('')}</div>}
+                }}><Swatch palette={palette} mode={studio.resolvedMode} /><span>{t.palettes[palette]}</span></button>)}
             </div>}
           </div>
-          <button type="button" className="icon-button mode-toggle" aria-label={t[nextMode]} title={t[nextMode]}
+          <button type="button" className="icon-button mode-toggle" aria-label={modeLabel} title={modeLabel}
             onClick={() => studio.updateSettings({ colorMode: nextMode })}>
-            <span aria-hidden="true">{settings.colorMode === 'light' ? '☀' : '☾'}</span>
+            <span aria-hidden="true">{modeIcons[settings.colorMode]}</span>
           </button>
           {preferences('header-preference')}
           <button type="button" className="icon-button settings-button" aria-label={t.audioSettings} title={t.audioSettings}
@@ -98,21 +106,29 @@ export function App() {
               <circle cx="12" cy="11.5" r="3" />
             </svg>
           </button>
-          <button type="button" className={'icon-button refresh-button' + (updateReady ? ' update-ready' : '')}
-            aria-label={refreshLabel} title={refreshLabel} disabled={refreshing} onClick={() => {
-              setRefreshing(true)
-              void studio.prepareRefresh().then(refreshPwaApp)
-            }}><span aria-hidden="true" className={refreshing ? 'spin' : undefined}>↻</span></button>
+          {refresh}
         </div>
       </div>
       <nav className="tabs" aria-label={t.nav}>
-        {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined}
+        {tabs.map(item => item === 'studio' && tab === 'studio'
+          ? <div key={item} className="deck-switch pills" role="group" aria-label={t.studioMode}>
+            {(['piano', 'trainer'] as const).map(mode => <button key={mode} type="button"
+              aria-pressed={deck === mode} onClick={() => {
+                if (mode === deck) return
+                studio.silence()
+                studio.setRecordingTarget(mode === 'piano' ? studio.referenceMidi : undefined)
+                setDeck(mode)
+              }}>{t[mode]}</button>)}
+          </div>
+          : <button type="button" key={item} aria-current={tab === item ? 'page' : undefined}
           onClick={() => {
             if (item === tab) return
             studio.silence()
             main.current?.scrollTo(0, 0)
             setTab(item)
-          }}>{t[item]}</button>)}
+          }}><span className="tab-label">{t[item]}</span><TabIcon tab={item} />
+          {item === 'studio' && tab !== 'studio' && recordingActive &&
+            <span className="tab-recording" role="img" aria-label={t.recording} />}</button>)}
       </nav>
     </header>
     <main ref={main}>
@@ -121,28 +137,50 @@ export function App() {
         <button type="button" aria-label={t.close} onClick={studio.dismissNotice}><span aria-hidden="true">×</span></button>
       </div>}
       <div className="studio-area" hidden={tab !== 'studio'}>
-        <Studio studio={studio} blocked={checkOpen || paletteOpen} visible={tab === 'studio'} />
+        <Studio studio={studio} deck={deck} blocked={checkOpen || paletteOpen} visible={tab === 'studio'} />
       </div>
       {tab === 'progress' && <Progress studio={studio} />}
       {tab === 'journal' && <Journal studio={studio} />}
     </main>
-    {checkOpen && <MicCheck studio={studio} onClose={() => setCheckOpen(false)} />}
+    {checkOpen && <MicCheck studio={studio} onClose={() => setCheckOpen(false)} compactPreferences={
+      <div className="compact-preferences">
+        <div className="compact-palettes" role="group" aria-label={t.palette}>
+          {palettes.map(palette => <button key={palette} type="button" className="icon-button"
+            title={t.palettes[palette]} aria-label={t.palettes[palette]} aria-pressed={palette === settings.palette}
+            onClick={() => studio.updateSettings({ palette })}><Swatch palette={palette} mode={studio.resolvedMode} /></button>)}
+        </div>
+        {preferences('')}{refresh}
+      </div>
+    } />}
   </div>
 }
 
-function Swatch({ palette, mode }: { palette: Palette; mode: ColorMode }) {
+function TabIcon({ tab }: { tab: Tab }) {
+  const paths = {
+    studio: 'M2 12h4l3-7 4 14 3-7h6',
+    progress: 'M5 19v-5m7 5V9m7 10V4',
+    journal: 'M4 5h16v14H4zm4 4h8m-8 5h5',
+  }
+  return <svg className="tab-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[tab]} /></svg>
+}
+
+function Swatch({ palette, mode }: { palette: Palette; mode: ResolvedMode }) {
   return <span className="spectrum" style={{ background: themeSpectrum(palette, mode) }} aria-hidden="true" />
 }
 
-function RecordingStop({ studio }: { studio: StudioState }) {
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - studio.recordedAt) / 1000)), 250)
-    return () => window.clearInterval(timer)
-  }, [studio.recordedAt])
-  const time = studio.copy.clock(seconds)
-  const label = studio.copy.t.recordTime(time)
-  return <button type="button" className="recording-stop" aria-label={label} title={label} onClick={studio.stopRecording}>
-    <span className="record-dot" aria-hidden="true" /><span>{time}</span>
-  </button>
+function Logo() {
+  return <svg className="brand-mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+    <defs>
+      <linearGradient id="brand-cloud" x2="1" y2="1" gradientUnits="objectBoundingBox">
+        <stop stopColor="var(--lilac)" /><stop offset="1" stopColor="var(--highlight)" />
+      </linearGradient>
+      <linearGradient id="brand-wave">
+        <stop stopColor="var(--accent)" /><stop offset="1" stopColor="var(--trace)" />
+      </linearGradient>
+    </defs>
+    <circle cx="16" cy="16" r="15" fill="url(#brand-cloud)" />
+    <path d="M5 16h2c2.4 0 2.5-6 4.7-6 2.5 0 2.4 12 4.8 12s2.2-9 4.6-9c2 0 2 3 3.8 3H27"
+      fill="none" stroke="url(#brand-wave)" strokeWidth="2.3" strokeLinecap="round" />
+  </svg>
 }

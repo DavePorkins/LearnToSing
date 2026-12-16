@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ContinuousPitchDetector, MpmDetector, SpikeProtector } from '../src/audio/mpm'
+import { ContinuousPitchDetector, MpmDetector, SpikeProtector, VoiceTelemetry } from '../src/audio/mpm'
 import { centsBetween, midiToHz } from '../src/audio/pitchMath'
 
 function signal(rate: number, frequency: number, partials: number[], noise = 0, dc = 0) {
@@ -146,4 +146,52 @@ it('holds the lower clarity threshold only within the dropout window', () => {
   expect(Math.abs(centsBetween(result.frequency, 220))).toBeLessThan(50)
   detector.detect(noisyHum, result, 0.25)
   expect(result.frequency).toBe(0)
+})
+
+describe('live voice telemetry', () => {
+  const rate = 16000
+  const pitch = new ContinuousPitchDetector(rate)
+  const telemetry = new VoiceTelemetry(rate)
+  const frame = { frequency: 0, clarity: 0, rms: 0, peak: 0, brightness: 0, vocalFry: 0, stability: 0 }
+
+  function read(samples: Float32Array, time = 0) {
+    pitch.detect(samples, frame, time)
+    telemetry.update(samples, frame)
+    return frame
+  }
+
+  it('responds to high partials and stays level-independent', () => {
+    const dark = read(signal(rate, 220, [0.2, 0.01])).brightness
+    const ringing = signal(rate, 220, [0.2, 0.1, 0.15, 0.18, 0.16, 0.15])
+    const bright = read(ringing).brightness
+    expect(dark).toBeGreaterThan(0)
+    expect(bright).toBeGreaterThan(dark * 2)
+    expect(bright).toBeLessThanOrEqual(1)
+    expect(read(ringing.map(sample => sample * 0.2)).brightness).toBeCloseTo(bright, 5)
+    expect(read(new Float32Array(ringing.length)).brightness).toBe(0)
+  })
+
+  it('scores sparse, irregular low pulses while rejecting silence, hum and a single impulse', () => {
+    const pulses = [4, 25, 54].map(ms => ms * rate / 1000)
+    const signalLength = Math.ceil(rate * 0.064)
+    const fry = Float32Array.from({ length: signalLength }, (_, i) =>
+      pulses.reduce((sum, center) => sum + 0.22 * Math.exp(-(((i - center) / 10) ** 2)), 0))
+    expect(read(fry).frequency).toBe(0)
+    expect(frame.vocalFry).toBeGreaterThan(0.65)
+    expect(frame.vocalFry).toBeLessThanOrEqual(1)
+    expect(read(signal(rate, 45, [0.2])).vocalFry).toBe(0)
+    expect(read(signal(rate, 220, [0.2, 0.12])).vocalFry).toBe(0)
+    expect(read(fry.map((sample, i) => i < rate * 0.012 ? sample : 0)).vocalFry).toBe(0)
+    expect(read(new Float32Array(signalLength)).vocalFry).toBe(0)
+  })
+
+  it('builds stability for a held pitch, fades on glides, and resets on silence', () => {
+    telemetry.reset()
+    const steady = signal(rate, 220, [0.15])
+    for (let i = 0; i < 16; i++) read(steady, i * 0.016)
+    expect(frame.stability).toBeGreaterThan(0.9)
+    for (let i = 1; i <= 4; i++) read(signal(rate, midiToHz(57 + i * 0.5), [0.15]), (16 + i) * 0.016)
+    expect(frame.stability).toBeLessThan(0.1)
+    expect(read(new Float32Array(steady.length), 0.34).stability).toBe(0)
+  })
 })

@@ -1,5 +1,14 @@
 import type { ColorMode, Palette } from '../storage/db'
 
+export type ResolvedMode = Exclude<ColorMode, 'auto'>
+
+export function resolveColorMode(mode: ColorMode, dark: boolean, light: boolean, hour: number): ResolvedMode {
+  if (mode !== 'auto') return mode
+  if (dark) return 'dark'
+  if (light) return 'light'
+  return hour >= 20 || hour < 7 ? 'dark' : 'light'
+}
+
 interface ThemeTokens {
   bg: string
   panel: string
@@ -74,12 +83,33 @@ export const themes = {
   },
 } satisfies Record<Palette, PaletteTheme>
 
-export function themeSpectrum(palette: Palette, colorMode: ColorMode) {
-  const { bg, panel, accent, trace, reference, highlight, glow } = themes[palette][colorMode]
-  return `conic-gradient(${bg}, ${panel}, ${accent}, ${trace}, ${reference}, ${highlight}, ${glow}, ${bg})`
+function gradient(warm: string, bright: string) {
+  const channel = (color: string, offset: number) => Number.parseInt(color.slice(offset, offset + 2), 16)
+  return Array.from({ length: 16 }, (_, band) => '#' + [1, 3, 5].map(offset => {
+    const from = channel(warm, offset)
+    const to = channel(bright, offset)
+    return Math.round(from + (to - from) * band / 15).toString(16).padStart(2, '0')
+  }).join(''))
 }
 
-export function applyTheme(palette: Palette, colorMode: ColorMode) {
+export const laserColors = {
+  berry: { light: gradient('#d9788c', '#c31295'), dark: gradient('#ffa699', '#ff64d1') },
+  sky: { light: gradient('#ba6f93', '#1679bd'), dark: gradient('#e9a1bd', '#65e6ff') },
+  peach: { light: gradient('#ca766c', '#ae6400'), dark: gradient('#ffa28f', '#ffe167') },
+  mint: { light: gradient('#b77384', '#008779'), dark: gradient('#ebb19c', '#75ffd6') },
+} satisfies Record<Palette, Record<ResolvedMode, string[]>>
+
+export function themeSpectrum(palette: Palette, colorMode: ResolvedMode) {
+  const { panel, trace, lilac, highlight } = themes[palette][colorMode]
+  return [
+    `radial-gradient(ellipse at 15% 80%, ${highlight}, transparent 65%)`,
+    `radial-gradient(ellipse at 90% 85%, ${lilac}, transparent 70%)`,
+    `radial-gradient(ellipse at 48% 15%, color-mix(in srgb, ${trace} 65%, ${panel}), transparent 78%)`,
+    panel,
+  ].join(', ')
+}
+
+export function applyTheme(palette: Palette, colorMode: ResolvedMode) {
   const tokens = (themes[palette] ?? themes.berry)[colorMode] ?? themes.berry.light
   const root = document.documentElement
   root.style.colorScheme = colorMode

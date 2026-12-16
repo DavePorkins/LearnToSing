@@ -31,6 +31,51 @@ function runEcho(singingFrom: number, level: number, echoDelay = delay) {
 }
 
 describe('delay-aligned reference cancellation', () => {
+  it('outputs exact silence on headphones even after learning a speaker path', () => {
+    const filter = new ReferenceCanceller(rate)
+    const g3 = Float32Array.from({ length: rate * 2 }, (_, i) =>
+      Math.min(1, i / 400) * 0.3 * tone(196, i))
+    for (const ref of g3) expect(filter.process(0, ref)).toBe(0)
+    expect(filter.delaySamples).toBe(0)
+
+    filter.reset()
+    for (let i = 0; i < rate; i++) filter.process((g3[i - delay] ?? 0) * 0.5, g3[i])
+    expect(filter.delaySamples).toBeGreaterThan(0)
+    for (let i = rate; i < g3.length; i++) expect(filter.process(0, g3[i])).toBe(0)
+    const voice = 0.025
+    expect(filter.process(voice, 0.2)).toBe(voice)
+  })
+
+  it.each([-0.04, 0, 0.006, 0.25])(
+    'preserves headphone G3 with its onset %f seconds relative to the reference',
+    voiceStart => {
+      const filter = new ReferenceCanceller(rate)
+      const detector = new MpmDetector(rate)
+      const cleanVoice = Float32Array.from({ length: rate }, (_, i) =>
+        Math.min(1, Math.max(0, (i - voiceStart * rate) / 400)) *
+          (0.18 * tone(196, i) + 0.036 * tone(392, i) + 0.018 * tone(784, i)))
+      const residual = cleanVoice.map((mic, i) => filter.process(mic, Math.min(1, i / 400) * 0.3 * tone(196, i)))
+      expect(filter.delaySamples).toBe(0)
+      expect(residual).toEqual(cleanVoice)
+      const window = Math.ceil(rate * 0.064)
+      for (let i = rate * 0.3; i + window <= residual.length; i += rate * 0.016) {
+        expect(Math.abs(centsBetween(detector.detect(residual.subarray(i, i + window)).frequency, 196))).toBeLessThan(3)
+      }
+    },
+  )
+
+  it('does not learn a rich synth note from a later same-pitch headphone voice', () => {
+    const filter = new ReferenceCanceller(rate)
+    for (let i = 0; i < rate; i++) {
+      const ref = Math.min(1, i / 400) *
+        (0.28 * tone(196, i) + 0.14 * tone(196 * 2.003, i) + 0.08 * tone(196 * 3.009, i))
+      const mic = Math.max(0, Math.min(1, (i - rate * 0.25) / 400)) *
+        (0.18 * tone(196, i) + 0.036 * tone(392, i) + 0.018 * tone(784, i))
+      expect(filter.process(mic, ref)).toBe(mic)
+    }
+    expect(filter.delaySamples).toBe(0)
+  })
+
   it('finds and attenuates a 60 ms synth echo with a room reflection', () => {
     const { filter, echo, residual } = runEcho(Infinity, 0)
     expect(Math.abs(filter.delaySamples - delay)).toBeLessThan(12)

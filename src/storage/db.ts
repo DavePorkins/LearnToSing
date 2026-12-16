@@ -1,14 +1,22 @@
 import { defaultMicOptions } from '../audio/micOptions'
 import type { MicOptions } from '../audio/micOptions'
-import type { Notation } from '../audio/pitchMath'
+import type { Notation, ScaleKind } from '../audio/pitchMath'
 import type { Timbre } from '../audio/synth'
 import type { Language } from '../i18n'
 import type { VolumeMode } from '../curriculum/catalog'
+import { defaultTrainerConfig } from '../curriculum/trainer'
 import { mergeDailyProgress } from './progress'
 import type { DailyProgress } from './progress'
 
 export type Palette = 'berry' | 'sky' | 'peach' | 'mint'
-export type ColorMode = 'light' | 'dark'
+export type ColorMode = 'auto' | 'light' | 'dark'
+
+export interface VocalRangeSettings {
+  minMidi: number
+  maxMidi: number
+  tracked: boolean
+  octaveAware: boolean
+}
 
 export interface Clip {
   id: string
@@ -28,7 +36,10 @@ export interface UserSettings {
   palette: Palette
   colorMode: ColorMode
   referenceVolume: number
+  referenceMuted: boolean
+  vocalRange: VocalRangeSettings
   timbre: Timbre
+  pianoScale: ScaleKind
   volumeMode: VolumeMode
   mic: MicOptions
 }
@@ -38,9 +49,15 @@ export const defaultSettings: UserSettings = {
   notation: 'international',
   targetMidi: 57,
   palette: 'berry',
-  colorMode: 'light',
+  colorMode: 'auto',
   referenceVolume: 0.85,
+  referenceMuted: false,
+  vocalRange: {
+    minMidi: defaultTrainerConfig.minMidi, maxMidi: defaultTrainerConfig.maxMidi,
+    tracked: false, octaveAware: defaultTrainerConfig.octaveAware,
+  },
   timbre: 'warmPiano',
+  pianoScale: 'off',
   volumeMode: 'apartment',
   mic: { ...defaultMicOptions },
 }
@@ -140,10 +157,11 @@ export class ClipRepository {
     return {
       ...defaultSettings,
       ...preferences,
+      vocalRange: { ...defaultSettings.vocalRange, ...preferences.vocalRange },
       referenceVolume: referenceVolumeVersion === undefined && volume === 0.55
         ? defaultSettings.referenceVolume : Math.max(0, Math.min(1, volume)),
       timbre: !timbre || timbre === 'drone' || timbre === 'epiano' ? defaultSettings.timbre : timbre,
-      mic: { ...defaultSettings.mic, ...mic, referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : 'nlms') },
+      mic: { ...defaultSettings.mic, ...mic, referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : defaultSettings.mic.referenceFilter) },
     }
   }
 

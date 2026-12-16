@@ -5,13 +5,15 @@ export interface MicOptions {
   gateDb: number
   autoLevel: boolean
   referenceFilter: ReferenceFilter
+  inputDeviceId?: string
+  outputDeviceId?: string
 }
 
 export const defaultMicOptions: MicOptions = {
   gainDb: 0,
   gateDb: -55,
   autoLevel: false,
-  referenceFilter: 'nlms',
+  referenceFilter: 'off',
 }
 
 export const gainFromDb = (db: number) => 10 ** (db / 20)

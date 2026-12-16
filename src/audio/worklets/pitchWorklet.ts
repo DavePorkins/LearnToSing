@@ -1,4 +1,4 @@
-import { ContinuousPitchDetector, SpikeProtector } from '../mpm'
+import { ContinuousPitchDetector, SpikeProtector, VoiceTelemetry } from '../mpm'
 import { ReferenceCanceller } from '../nlms'
 import type { PitchCommand, PitchMessage } from '../pitchProtocol'
 
@@ -17,12 +17,13 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly ordered = new Float32Array(this.analysis.length)
   private readonly detector = new ContinuousPitchDetector(this.analysisRate)
   private readonly canceller = new ReferenceCanceller(this.analysisRate)
-  private readonly stability = new SpikeProtector()
+  private readonly spikeProtector = new SpikeProtector()
+  private readonly telemetry = new VoiceTelemetry(this.analysisRate)
   private readonly hop = Math.round(sampleRate * 0.016)
   private readonly pcm = new Float32Array(Math.round(sampleRate * 5))
   private readonly message = {
     type: 'frame',
-    frame: { frequency: 0, clarity: 0, rms: 0, peak: 0, timestamp: 0 },
+    frame: { frequency: 0, clarity: 0, rms: 0, peak: 0, timestamp: 0, brightness: 0, vocalFry: 0, stability: 0 },
   } satisfies PitchMessage
   private analysisWrite = 0
   private analysisCount = 0
@@ -34,7 +35,7 @@ class PitchWorklet extends AudioWorkletProcessor {
   private referenceSum = 0
   private nativeEnergy = 0
   private nativePeak = 0
-  private cancelReference = true
+  private cancelReference = false
 
   constructor() {
     super()
@@ -51,10 +52,14 @@ class PitchWorklet extends AudioWorkletProcessor {
         this.cancelReference = data.enabled
         this.canceller.reset()
         this.detector.reset()
-        this.stability.reset()
+        this.spikeProtector.reset()
+        this.telemetry.reset()
         this.analysisCount = 0
         this.message.frame.frequency = 0
         this.message.frame.clarity = 0
+        this.message.frame.brightness = 0
+        this.message.frame.vocalFry = 0
+        this.message.frame.stability = 0
       }
     }
   }
@@ -93,8 +98,9 @@ class PitchWorklet extends AudioWorkletProcessor {
             this.ordered[i] = this.analysis[(this.analysisWrite + i) % this.analysis.length]
           }
           this.detector.detect(this.ordered, frame, frame.timestamp)
+          frame.frequency = this.spikeProtector.update(frame.frequency)
+          this.telemetry.update(this.ordered, frame)
         }
-        frame.frequency = this.stability.update(frame.frequency)
         frame.rms = Math.sqrt(this.nativeEnergy / this.hop)
         frame.peak = this.nativePeak
         this.port.postMessage(this.message)

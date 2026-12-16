@@ -6,31 +6,70 @@ import type { PitchFrame } from '../audio/pitchProtocol'
 import { startRecording } from '../audio/recorder'
 import type { ActiveRecording } from '../audio/recorder'
 import { ReferenceSynth } from '../audio/synth'
+import { trainerMaxMidi, trainerMinMidi } from '../curriculum/trainer'
 import { locale } from '../i18n'
 import { ClipRepository, defaultSettings } from '../storage/db'
 import type { Clip, UserSettings } from '../storage/db'
 import { ProgressTracker } from '../storage/progress'
 import type { DailyProgress } from '../storage/progress'
-import { applyTheme } from './themes'
+import { applyTheme, resolveColorMode } from './themes'
 
 export type Tab = 'studio' | 'progress' | 'journal'
 export type MicState = Parameters<Parameters<AudioEngine['onMicState']>[0]>[0]
-type Notice = 'micInterrupted' | 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed'
-  | 'recordingFailed' | 'storageFailed' | 'clipSaved'
+export type ZoomMode = 'auto' | 'full'
+type Notice = 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed' | 'recordingFailed' | 'storageFailed'
 
-type TimedPitch = PitchFrame & { time: number; midi: number }
+interface StudioDebug {
+  mic: MicState
+  activeMicLabel?: string
+  referenceFilter: MicOptions['referenceFilter']
+  referenceMidi?: number
+  latestFrame?: Readonly<TimedPitch>
+  recording: 'idle' | 'active' | 'saving'
+  tab: Tab
+  zoom: ZoomMode
+  wakeLockActive: boolean
+}
+
+declare global {
+  interface Window {
+    readonly __learn2singDebug?: Readonly<StudioDebug>
+  }
+}
+
+type TimedPitch = PitchFrame & { time: number; midi: number; visualMidi: number }
 
 export class PitchHistory {
   private readonly frames = new Array<TimedPitch | undefined>(512)
   private cursor = 0
   private offset?: number
+  private lastVoice?: TimedPitch
+  private lowerPitchSince?: number
   latest?: TimedPitch
 
   get length() { return this.frames.length }
 
   push(frame: PitchFrame, audioTime: number) {
     this.offset ??= performance.now() - audioTime * 1000
-    this.latest = { ...frame, time: this.offset + frame.timestamp * 1000, midi: frame.frequency > 0 ? hzToMidi(frame.frequency) : 0 }
+    const midi = frame.frequency > 0 ? hzToMidi(frame.frequency) : 0
+    let visualMidi = midi
+    if (frame.frequency > 0) {
+      const previous = this.lastVoice
+      if (previous && frame.timestamp - previous.timestamp < 0.12) {
+        const change = midi - previous.visualMidi
+        if (change < -7) {
+          this.lowerPitchSince ??= frame.timestamp
+          if (frame.timestamp - this.lowerPitchSince < 0.048) visualMidi = previous.visualMidi
+        } else {
+          this.lowerPitchSince = undefined
+          visualMidi = previous.visualMidi + change * (Math.abs(change) < 1.5 ? 0.55 : 0.86)
+        }
+      } else {
+        this.lowerPitchSince = undefined
+      }
+    }
+    this.latest = { ...frame, time: this.offset + frame.timestamp * 1000, midi, visualMidi }
+    if (frame.frequency > 0) this.lastVoice = this.latest
     this.frames[this.cursor] = this.latest
     this.cursor = (this.cursor + 1) % this.length
   }
@@ -43,6 +82,8 @@ export class PitchHistory {
     this.frames.fill(undefined)
     this.latest = undefined
     this.offset = undefined
+    this.lastVoice = undefined
+    this.lowerPitchSince = undefined
     this.cursor = 0
   }
 }
@@ -69,8 +110,16 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [micUsed, setMicUsed] = useState(false)
   const [recording, setRecording] = useState<'idle' | 'active' | 'saving'>('idle')
   const [recordedAt, setRecordedAt] = useState(0)
+  const [clipSaved, setClipSaved] = useState(false)
   const [referenceMidi, setReferenceMidi] = useState<number>()
+  const [zoom, setZoom] = useState<ZoomMode>('auto')
+  const [resolvedMode, setResolvedMode] = useState(() => resolveColorMode('auto',
+    window.matchMedia('(prefers-color-scheme: dark)').matches,
+    window.matchMedia('(prefers-color-scheme: light)').matches, new Date().getHours()))
+  const wakeLock = useRef<WakeLockSentinel | undefined>(undefined)
+  const micWasRunning = useRef(false)
   const recordingTarget = useRef<number | undefined>(undefined)
+  const trainerTarget = useRef<number | undefined>(undefined)
   const referenceCueUntil = useRef(0)
   const settingsRef = useRef(settings)
   const preLoadSettings = useRef<Partial<UserSettings>>({})
@@ -135,8 +184,74 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   useEffect(() => {
     document.documentElement.lang = settings.language
-    applyTheme(settings.palette, settings.colorMode)
-  }, [settings.language, settings.palette, settings.colorMode])
+  }, [settings.language])
+
+  useEffect(() => {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)')
+    const light = window.matchMedia('(prefers-color-scheme: light)')
+    const refresh = () => setResolvedMode(resolveColorMode(settings.colorMode, dark.matches, light.matches, new Date().getHours()))
+    refresh()
+    if (settings.colorMode !== 'auto') return
+    dark.addEventListener('change', refresh)
+    light.addEventListener('change', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    const timer = window.setInterval(refresh, 15000)
+    return () => {
+      dark.removeEventListener('change', refresh)
+      light.removeEventListener('change', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      window.clearInterval(timer)
+    }
+  }, [settings.colorMode])
+
+  useEffect(() => applyTheme(settings.palette, resolvedMode), [settings.palette, resolvedMode])
+
+  useEffect(() => {
+    let generation = 0
+    const sync = async () => {
+      const request = ++generation
+      if (document.hidden) {
+        const lock = wakeLock.current
+        wakeLock.current = undefined
+        await lock?.release().catch(() => undefined)
+      } else if (!wakeLock.current || wakeLock.current.released) {
+        try {
+          const lock = await navigator.wakeLock?.request('screen')
+          if (!lock) return
+          if (request !== generation || document.hidden) await lock.release()
+          else wakeLock.current = lock
+        } catch {
+          // Visibility changes provide another chance to acquire a lock.
+        }
+      }
+    }
+    void sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      generation++
+      document.removeEventListener('visibilitychange', sync)
+      void wakeLock.current?.release().catch(() => undefined)
+      wakeLock.current = undefined
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!clipSaved) return
+    const timer = window.setTimeout(() => setClipSaved(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [clipSaved])
+
+  const readDebug = useEffectEvent((): Readonly<StudioDebug> => Object.freeze({
+    mic, activeMicLabel: engine.activeMicLabel, referenceFilter: settingsRef.current.mic.referenceFilter,
+    referenceMidi: trainerTarget.current ?? recordingTarget.current,
+    latestFrame: history.latest && Object.freeze({ ...history.latest }),
+    recording, tab, zoom, wakeLockActive: wakeLock.current?.released === false,
+  }))
+
+  useEffect(() => {
+    Object.defineProperty(window, '__learn2singDebug', { configurable: true, get: () => readDebug() })
+    return () => { Reflect.deleteProperty(window, '__learn2singDebug') }
+  }, [])
 
   useEffect(() => {
     if (ready) repository.saveSettings(settings).catch(() => setNotice('storageFailed'))
@@ -144,20 +259,27 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   const observeFrame = useEffectEvent((frame: PitchFrame) => {
     history.push(frame, engine.currentTime)
-    if (tab !== 'journal' && !checking && frame.timestamp >= referenceCueUntil.current) tracker.add(frame)
+    if (tab === 'journal' || checking || frame.timestamp < referenceCueUntil.current) return
+    const { mic, referenceMuted, referenceVolume } = settingsRef.current
+    const excludedMidi = mic.referenceFilter !== 'off' && !referenceMuted && referenceVolume > 0 && frame.frequency > 0
+      ? synth.current?.soundingMidi(hzToMidi(frame.frequency), frame.timestamp) : undefined
+    tracker.add(frame, Date.now(), { excludedMidi })
   })
 
   useEffect(() => {
     const unbindFrames = engine.onFrame(frame => observeFrame(frame))
     const unbindState = engine.onMicState(state => {
       setMic(state)
-      if (state === 'on') setMicUsed(true)
+      if (state === 'on') {
+        micWasRunning.current = true
+        setMicUsed(true)
+      }
+      if (state === 'off') micWasRunning.current = false
       if (state !== 'off' && state !== 'interrupted') return
       activeRecording.current?.stop(true)
       history.clear()
       tracker.breakStreak()
       void flushProgress()
-      if (state === 'interrupted') setNotice('micInterrupted')
     })
     const hide = () => {
       tracker.breakStreak()
@@ -165,14 +287,20 @@ export function useStudio(tab: Tab, checking: boolean) {
       synth.current?.stopAll()
       engine.handleVisibility(true)
     }
-    const visibility = () => { if (document.hidden) hide() }
+    const resume = () => {
+      if (document.hidden || !micWasRunning.current) return
+      void engine.resumeMicIfPermitted()
+    }
+    const visibility = () => { if (document.hidden) hide(); else resume() }
     const timer = window.setInterval(() => void flushProgress(), 5000)
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', hide)
+    window.addEventListener('pageshow', resume)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('pagehide', hide)
+      window.removeEventListener('pageshow', resume)
       unbindFrames()
       unbindState()
       activeRecording.current?.stop(true)
@@ -191,7 +319,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     settingsRef.current = value
     setSettings(value)
     engine.updateOptions(value.mic)
-    synth.current?.setVolume(value.referenceVolume)
+    synth.current?.setVolume(value.referenceMuted ? 0 : value.referenceVolume)
     synth.current?.setTimbre(value.timbre)
   }
 
@@ -209,19 +337,33 @@ export function useStudio(tab: Tab, checking: boolean) {
   }
 
   function updateMic(options: MicOptions) {
-    const restart = (options.referenceFilter === 'aec') !== (settingsRef.current.mic.referenceFilter === 'aec')
+    const previous = settingsRef.current.mic
+    const restart = (options.referenceFilter === 'aec') !== (previous.referenceFilter === 'aec')
+      || options.inputDeviceId !== previous.inputDeviceId
     updateSettings({ mic: options })
-    if (restart && mic === 'on') {
+    if (restart && (mic === 'on' || mic === 'interrupted')) {
       engine.stopMic()
       void beginMic()
     }
+  }
+
+  async function pickOutput(deviceId: string) {
+    const previous = settingsRef.current.mic.outputDeviceId
+    const contextStarted = engine.referenceOutput !== undefined
+    const routed = await engine.setOutputDevice(deviceId)
+    if (!routed && contextStarted) {
+      void engine.setOutputDevice(previous ?? '')
+      return false
+    }
+    updateSettings({ mic: { ...settingsRef.current.mic, outputDeviceId: deviceId || undefined } })
+    return true
   }
 
   async function getSynth() {
     try {
       const context = await engine.resumeFromGesture()
       synth.current ??= new ReferenceSynth(context, engine.referenceOutput)
-      synth.current.setVolume(settingsRef.current.referenceVolume)
+      synth.current.setVolume(settingsRef.current.referenceMuted ? 0 : settingsRef.current.referenceVolume)
       synth.current.setTimbre(settingsRef.current.timbre)
       return synth.current
     } catch {
@@ -235,8 +377,8 @@ export function useStudio(tab: Tab, checking: boolean) {
     setReferenceMidi(midi)
   }
 
-  function trackReferenceCue(midi: number, until: number) {
-    recordingTarget.current = midi
+  function trackReferenceCue(midi: number | undefined, until = 0) {
+    trainerTarget.current = midi
     referenceCueUntil.current = until
     tracker.breakStreak()
   }
@@ -256,10 +398,11 @@ export function useStudio(tab: Tab, checking: boolean) {
     if (!input) return
     try {
       const createdAt = Date.now()
-      const targetMidi = recordingTarget.current ?? settingsRef.current.targetMidi
+      const targetMidi = trainerTarget.current ?? recordingTarget.current ?? settingsRef.current.targetMidi
       const capture = startRecording(input)
       activeRecording.current = capture
       setNotice(undefined)
+      setClipSaved(false)
       setRecordedAt(performance.now())
       setRecording('active')
       savingRecording.current = capture.finished.then(async audio => {
@@ -271,7 +414,7 @@ export function useStudio(tab: Tab, checking: boolean) {
         try {
           await repository.saveClip(clip)
           setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
-          setNotice('clipSaved')
+          setClipSaved(true)
         } catch {
           setNotice('storageFailed')
         }
@@ -328,13 +471,18 @@ export function useStudio(tab: Tab, checking: boolean) {
     }
   }
 
+  const recent = progress.find(day => day.voicedMs > 0 && day.minMidi !== undefined && day.maxMidi !== undefined)
+  const trackedMin = Math.max(trainerMinMidi, recent?.minMidi ?? trainerMaxMidi)
+  const trackedMax = Math.min(trainerMaxMidi, recent?.maxMidi ?? trainerMinMidi)
+  const trackedRange = trackedMin < trackedMax ? { minMidi: trackedMin, maxMidi: trackedMax } : undefined
+
   return {
-    settings, copy, updateSettings, engine, updateMic, getSynth, history,
+    settings, copy, updateSettings, engine, updateMic, pickOutput, getSynth, history, resolvedMode, zoom, setZoom,
     referenceMidi, setReference, trackReferenceCue, setRecordingTarget: (midi?: number) => { recordingTarget.current = midi },
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
-    recording, recordedAt, toggleRecording, stopRecording, clips, renameClip, deleteClip, exportMetadata,
-    progress,
+    recording, recordedAt, clipSaved, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
+    progress, trackedRange,
   }
 }
 

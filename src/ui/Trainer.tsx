@@ -3,14 +3,14 @@ import { scaleKinds, scaleNotesInRange } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import type { PitchFrame } from '../audio/pitchProtocol'
 import type { ReferenceSynth } from '../audio/synth'
-import { defaultTrainerConfig, holdTimes, trainerMaxMidi, trainerMinMidi, trainerModes, WaitForMeTrainer } from '../curriculum/trainer'
+import { defaultTrainerConfig, holdTimes, trainerModes, WaitForMeTrainer } from '../curriculum/trainer'
 import type { TrainerConfig } from '../curriculum/trainer'
 import type { Studio } from './useStudio'
 
 export function useTrainer(studio: Studio, enabled: boolean) {
   const [config, setConfig] = useState(defaultTrainerConfig)
   const [root, setRoot] = useState<number>()
-  const [tracked, setTracked] = useState(false)
+  const [sustain, setSustain] = useState(false)
   const [starting, setStarting] = useState(false)
   const [target, setTarget] = useState<number>()
   const [progress, setProgress] = useState(0)
@@ -18,22 +18,20 @@ export function useTrainer(studio: Studio, enabled: boolean) {
   const run = useRef<{ trainer: WaitForMeTrainer; synth: ReferenceSynth; cueUntil: number }>(undefined)
   const generation = useRef(0)
   const lastPublish = useRef(0)
-  const trackedDays = studio.progress.filter(day => day.voicedMs > 0 && day.minMidi !== undefined && day.maxMidi !== undefined)
-  const recent = trackedDays[0]
-  const trackedMin = Math.max(trainerMinMidi, recent?.minMidi ?? defaultTrainerConfig.minMidi)
-  const trackedMax = Math.min(trainerMaxMidi, recent?.maxMidi ?? defaultTrainerConfig.maxMidi)
-  const trackedAvailable = recent !== undefined && trackedMax > trackedMin
+  const { tracked, minMidi, maxMidi, octaveAware } = studio.settings.vocalRange
   const effective = {
     ...config,
     rootMidi: root ?? studio.referenceMidi ?? config.rootMidi,
-    minMidi: tracked && trackedAvailable ? trackedMin : config.minMidi,
-    maxMidi: tracked && trackedAvailable ? trackedMax : config.maxMidi,
+    minMidi: (tracked ? studio.trackedRange?.minMidi : undefined) ?? minMidi,
+    maxMidi: (tracked ? studio.trackedRange?.maxMidi : undefined) ?? maxMidi,
+    octaveAware,
   }
   const hasNotes = effective.mode !== 'tonleiter'
     || scaleNotesInRange(effective.minMidi, effective.maxMidi, effective.rootMidi, effective.scale).length > 0
 
   function stop() {
     ++generation.current
+    if (run.current) studio.trackReferenceCue(undefined)
     run.current?.synth.stopAll()
     run.current = undefined
     setTarget(undefined)
@@ -42,16 +40,22 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     setListening(false)
   }
 
-  function cue(previous?: number) {
+  function cue(previous?: number, continuous = sustain) {
     const current = run.current
     const midi = current?.trainer.target
     if (!current || midi === undefined) return
     current.trainer.resetHold()
-    current.synth.stopAll()
     const glide = previous !== undefined && previous !== midi && config.smooth
-    const start = glide ? current.synth.startDrone(previous) : current.synth.playNote(midi, 0.62)
-    if (glide) current.synth.glideTo(midi, 0.28, 0.30)
-    current.cueUntil = start + (glide ? 0.64 : 0.62) + 0.40
+    let start = studio.engine.currentTime
+    if (continuous && glide) {
+      current.synth.glideTo(midi, 0.28)
+    } else {
+      current.synth.stopAll()
+      start = continuous || glide ? current.synth.startDrone(glide ? previous : midi)
+        : current.synth.playNote(midi, 0.62)
+      if (glide) current.synth.glideTo(midi, 0.28, 0.30)
+    }
+    current.cueUntil = start + (continuous ? (glide ? 0.43 : 0.20) : (glide ? 1.04 : 1.02))
     studio.trackReferenceCue(midi, current.cueUntil)
     setTarget(midi)
     setProgress(0)
@@ -110,7 +114,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
 
   return {
     config: effective, update, setRoot: (midi: number) => { stop(); setRoot(midi) },
-    tracked, trackedAvailable, setTracked: (value: boolean) => { stop(); setTracked(value) },
+    sustain, toggleSustain: () => { const next = !sustain; setSustain(next); cue(undefined, next) },
     target, progress, listening, starting, hasNotes, start, stop, replay: () => cue(), skip,
   }
 }
@@ -133,20 +137,21 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
   const { config, target, progress } = trainer
   const running = target !== undefined
   const rootNotes = scaleNotesInRange(60, 71, 60, 'off')
-  const minNotes = scaleNotesInRange(trainerMinMidi, config.maxMidi, 60, 'off')
-  const maxNotes = scaleNotesInRange(config.minMidi, trainerMaxMidi, 60, 'off')
+  const options = useRef<HTMLDialogElement>(null)
   return <section className="trainer" aria-label={t.trainer}>
     <div className="trainer-controls">
       <select aria-label={t.exercise} value={config.mode} onChange={event =>
         trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })}>
         {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
       </select>
+      <button type="button" aria-pressed={trainer.sustain} disabled={trainer.starting}
+        onClick={trainer.toggleSustain}>{t.continuousTone}</button>
+    </div>
+    <div className="trainer-target">
       {running
         ? <button type="button" onClick={trainer.stop}>{t.stop}</button>
         : <button type="button" className="primary" disabled={!trainer.hasNotes || trainer.starting}
-          onClick={() => void trainer.start()}>{trainer.starting ? t.micStarting : t.start}</button>}
-    </div>
-    <div className="trainer-target">
+          onClick={() => void trainer.start()}>{t.start}</button>}
       <div className="trainer-readout">
         <span>{t.targetNote}</span>
         <strong>{running ? copy.note(target) : t.emptyValue}</strong>
@@ -159,19 +164,19 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
         onClick={trainer.replay}><span aria-hidden="true">🔊</span></button>
       <button type="button" className="icon-button" disabled={!running} aria-label={t.skip} title={t.skip}
         onClick={trainer.skip}><span aria-hidden="true">→</span></button>
+      <button type="button" className="icon-button" aria-label={t.trainerOptions} title={t.trainerOptions}
+        onClick={() => options.current?.showModal()}><span aria-hidden="true">⋯</span></button>
     </div>
-    {!trainer.hasNotes && <p className="secondary">{t.noScaleNotes}</p>}
-    <details className="trainer-options">
-      <summary>{t.trainerOptions}</summary>
+    {!trainer.hasNotes && <p className="trainer-range-error" role="status">{t.noScaleNotes}</p>}
+    <dialog className="mic-dialog" ref={options} aria-labelledby="trainer-options">
+      <div className="dialog-heading">
+        <h2 id="trainer-options">{t.trainerOptions}</h2>
+        <button type="button" aria-label={t.close} onClick={() => options.current?.close()}><span aria-hidden="true">×</span></button>
+      </div>
       <div className="trainer-fields">
         <label>{t.holdTime}
           <select value={config.holdMs} onChange={event => trainer.update({ holdMs: Number(event.currentTarget.value) })}>
             {holdTimes.map(ms => <option key={ms} value={ms}>{t.seconds(copy.number(ms / 1000, 1))}</option>)}
-          </select>
-        </label>
-        <label>{t.pitchMatch}
-          <select value={String(config.octaveAware)} onChange={event => trainer.update({ octaveAware: event.currentTarget.value === 'true' })}>
-            <option value="true">{t.octaveAware}</option><option value="false">{t.exactPitch}</option>
           </select>
         </label>
         <label>{t.transition}
@@ -187,17 +192,7 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
           <label>{t.scale}<ScaleSelect studio={studio} value={config.scale} rootMidi={config.rootMidi} allowOff={false}
             onChange={scale => { if (scale !== 'off') trainer.update({ scale }) }} /></label>
         </>}
-        <label>{t.rangeLow}<select value={config.minMidi} disabled={trainer.tracked}
-          onChange={event => trainer.update({ minMidi: Number(event.currentTarget.value) })}>
-          {minNotes.map(midi => <option key={midi} value={midi}>{copy.note(midi)}</option>)}
-        </select></label>
-        <label>{t.rangeHigh}<select value={config.maxMidi} disabled={trainer.tracked}
-          onChange={event => trainer.update({ maxMidi: Number(event.currentTarget.value) })}>
-          {maxNotes.map(midi => <option key={midi} value={midi}>{copy.note(midi)}</option>)}
-        </select></label>
       </div>
-      {trainer.trackedAvailable && <label className="toggle"><input type="checkbox" checked={trainer.tracked}
-        onChange={event => trainer.setTracked(event.currentTarget.checked)} />{t.trackedRange}</label>}
-    </details>
+    </dialog>
   </section>
 }

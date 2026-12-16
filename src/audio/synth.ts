@@ -4,6 +4,10 @@ export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
 export type Timbre = typeof timbres[number]
 
 interface Voice {
+  readonly midi: number
+  readonly glideEnd: number
+  pitchAt(at: number): number
+  soundsAt(at: number): boolean
   release(at?: number, fade?: number): void
   glideTo(midi: number, durationSec: number): void
 }
@@ -11,6 +15,12 @@ interface Voice {
 interface PressedVoice {
   voice: Voice
   releaseAt: number
+}
+
+interface Drone {
+  voice: Voice
+  timbre?: Timbre
+  releaseAt?: number
 }
 
 const harmonics = {
@@ -22,12 +32,14 @@ const harmonics = {
 
 const voiceLevels = { sine: 0.72, warmPiano: 0.64, softPad: 0.69, organ: 0.56 } satisfies Record<Timbre, number>
 const masterGain = 1.08
+const minRamp = 0.02
+const timbreFade = 0.055
 
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
-  private drone?: Voice
+  private drone?: Drone
   private timbre: Timbre = 'warmPiano'
 
   constructor(private readonly context: AudioContext, destination: AudioNode = context.destination) {
@@ -50,12 +62,19 @@ export class ReferenceSynth {
   }
 
   setTimbre(timbre: Timbre) {
+    if (timbre === this.timbre) return
     this.timbre = timbre
+    for (const pressed of this.voices.values()) pressed.voice = this.crossfade(pressed.voice, false)
+    const drone = this.drone
+    if (drone && drone.timbre === undefined && (drone.releaseAt ?? Infinity) > this.context.currentTime) {
+      drone.voice = this.crossfade(drone.voice, true)
+      if (drone.releaseAt !== undefined) drone.voice.release(drone.releaseAt)
+    }
   }
 
   playNote(midi: number, durationSec: number, timbre = this.timbre) {
     const start = this.context.currentTime
-    const voice = this.createVoice(midi, timbre, ended => this.transient.delete(ended))
+    const voice = this.createVoice(midi, timbre)
     this.transient.add(voice)
     voice.release(start + Math.max(0.04, durationSec) - 0.035, 0.035)
     return start
@@ -63,7 +82,7 @@ export class ReferenceSynth {
 
   noteOn(midi: number, id = String(midi)) {
     this.noteOff(midi, id)
-    const voice = this.createVoice(midi, this.timbre, ended => this.transient.delete(ended))
+    const voice = this.createVoice(midi, this.timbre)
     const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.16 : 0)
     this.voices.set(id, { voice, releaseAt })
   }
@@ -76,37 +95,72 @@ export class ReferenceSynth {
     this.voices.delete(id)
   }
 
-  startDrone(midi: number, timbre = this.timbre) {
+  startDrone(midi: number, timbre?: Timbre) {
     this.stopDrone()
-    this.drone = this.createVoice(midi, timbre, ended => {
-      if (this.drone === ended) this.drone = undefined
-    }, true)
+    this.drone = { voice: this.createVoice(midi, timbre ?? this.timbre, true), timbre }
     return this.context.currentTime
   }
 
   glideTo(midi: number, durationSec: number, holdSec?: number) {
     if (!this.drone) return
-    this.drone.glideTo(midi, durationSec)
-    if (holdSec !== undefined) this.drone.release(this.context.currentTime + durationSec + holdSec)
+    const { voice } = this.drone
+    voice.glideTo(midi, durationSec)
+    if (holdSec !== undefined) {
+      this.drone.releaseAt = Math.min(this.drone.releaseAt ?? Infinity, voice.glideEnd + Math.max(0, holdSec))
+      voice.release(this.drone.releaseAt)
+    }
+  }
+
+  /** Transpose sustained notes without retriggering them. Pressed key IDs stay the same. */
+  shiftHeldOctave(deltaSemitones: number) {
+    if (!Number.isFinite(deltaSemitones) || deltaSemitones === 0) return
+    for (const { voice } of this.voices.values()) voice.glideTo(voice.midi + deltaSemitones, 0.04)
+    const voice = this.drone?.voice
+    voice?.glideTo(voice.midi + deltaSemitones, 0.04)
+  }
+
+  /** Return the sounding fundamental closest to the detected pitch, including release tails. */
+  soundingMidi(near: number, at: number): number | undefined {
+    let closest: number | undefined
+    const consider = (voice: Voice) => {
+      if (!voice.soundsAt(at)) return
+      const midi = voice.pitchAt(at)
+      if (closest === undefined || Math.abs(midi - near) < Math.abs(closest - near)) closest = midi
+    }
+    if (this.drone) consider(this.drone.voice)
+    for (const { voice } of this.voices.values()) consider(voice)
+    for (const voice of this.transient) consider(voice)
+    return closest
   }
 
   stopDrone() {
-    this.drone?.release()
+    if (this.drone) {
+      this.drone.voice.release()
+      this.transient.add(this.drone.voice)
+    }
     this.drone = undefined
   }
 
   stopAll() {
     this.stopDrone()
-    for (const { voice } of this.voices.values()) voice.release()
+    for (const { voice } of this.voices.values()) this.transient.add(voice)
     for (const voice of this.transient) voice.release()
     this.voices.clear()
-    this.transient.clear()
   }
 
-  private createVoice(midi: number, timbre: Timbre, onEnd?: (voice: Voice) => void, sustained = false): Voice {
+  private crossfade(oldVoice: Voice, sustained: boolean) {
+    const now = this.context.currentTime
+    const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade)
+    if (oldVoice.glideEnd > now) voice.glideTo(oldVoice.midi, oldVoice.glideEnd - now)
+    this.transient.add(oldVoice)
+    oldVoice.release(now, timbreFade)
+    return voice
+  }
+
+  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number): Voice {
     const now = this.context.currentTime
     const frequency = midiToHz(midi)
-    const attackTime = timbre === 'softPad' ? 0.085 : 0.025
+    const attackTime = attack ?? (timbre === 'softPad' ? 0.085 : 0.025)
     const lowNoteBoost = Math.min(1.38, Math.max(0.85, (440 / frequency) ** 0.15))
     const amplitude = voiceLevels[timbre] * lowNoteBoost
     const piano = timbre === 'warmPiano'
@@ -123,7 +177,8 @@ export class ReferenceSynth {
       filter.Q.value = 0.4
       filter.connect(envelope)
     }
-    envelope.connect(this.output)
+    const releaseGate = this.context.createGain()
+    envelope.connect(releaseGate).connect(this.output)
 
     const partials = harmonics[timbre].map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
@@ -142,14 +197,20 @@ export class ReferenceSynth {
     let glideEnd = now
     let glideFrom = 0
     let glideTarget = 0
+    const detuneAt = (at: number) => glideEnd > at
+      ? glideFrom + (glideTarget - glideFrom) * (at - glideStart) / (glideEnd - glideStart)
+      : glideTarget
     const voice: Voice = {
+      get midi() { return midi + glideTarget / 100 },
+      get glideEnd() { return glideEnd },
+      pitchAt: at => midi + detuneAt(Math.max(at, glideStart)) / 100,
+      soundsAt: at => at >= now && at < stopAt,
       glideTo: (target, durationSec) => {
         const at = this.context.currentTime
-        const progress = glideEnd > at ? (at - glideStart) / (glideEnd - glideStart) : 1
-        glideFrom += (glideTarget - glideFrom) * progress
+        glideFrom = detuneAt(at)
         glideTarget = (target - midi) * 100
         glideStart = at
-        glideEnd = at + Math.max(0.01, durationSec)
+        glideEnd = at + Math.max(minRamp, durationSec)
         for (const { oscillator } of partials) {
           oscillator.detune.cancelScheduledValues(at)
           oscillator.detune.setValueAtTime(glideFrom, at)
@@ -157,27 +218,20 @@ export class ReferenceSynth {
         }
       },
       release: (at = this.context.currentTime, fade = timbre === 'sine' ? 0.025 : 0.055) => {
-        const end = at + fade
+        const end = at + Math.max(minRamp, fade)
         if (end >= stopAt) return
-        const elapsed = Math.max(0, at - now)
-        const attack = amplitude * Math.min(elapsed / attackTime, 1)
-        envelope.gain.cancelScheduledValues(at)
+        // Keep attack and decay intact when a release interrupts either envelope segment.
+        releaseGate.gain.cancelScheduledValues(at)
         if (at >= releaseAt) {
           releaseLevel *= (stopAt - at) / (stopAt - releaseAt)
-          envelope.gain.linearRampToValueAtTime(releaseLevel, at)
-        } else if (elapsed <= attackTime) {
-          releaseLevel = attack
-          envelope.gain.linearRampToValueAtTime(releaseLevel, at)
-        } else if (piano && elapsed < attackTime + decayTime) {
-          releaseLevel = amplitude * (floor / amplitude) ** ((elapsed - attackTime) / decayTime)
-          envelope.gain.exponentialRampToValueAtTime(releaseLevel, at)
+          releaseGate.gain.linearRampToValueAtTime(releaseLevel, at)
         } else {
-          releaseLevel = piano ? floor : amplitude
-          envelope.gain.setValueAtTime(releaseLevel, at)
+          releaseLevel = 1
+          releaseGate.gain.setValueAtTime(releaseLevel, at)
         }
         releaseAt = at
         stopAt = end
-        envelope.gain.linearRampToValueAtTime(0, end)
+        releaseGate.gain.linearRampToValueAtTime(0, end)
         for (const { oscillator } of partials) oscillator.stop(end)
       },
     }
@@ -187,8 +241,10 @@ export class ReferenceSynth {
         gain.disconnect()
       }
       envelope.disconnect()
+      releaseGate.disconnect()
       filter?.disconnect()
-      onEnd?.(voice)
+      this.transient.delete(voice)
+      if (this.drone?.voice === voice) this.drone = undefined
     }
     return voice
   }
