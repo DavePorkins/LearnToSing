@@ -1,5 +1,5 @@
 import pitchWorkletUrl from './worklets/pitchWorklet.ts?worker&url'
-import type { PcmSnapshot, PitchCommand, PitchFrame, PitchMessage } from './pitchProtocol'
+import type { PcmSnapshot, PitchCommand, PitchFrame, PitchMessage, ReferenceAutomation, ReferenceTone } from './pitchProtocol'
 
 import { dbFromGain, defaultMicOptions, gainFromDb } from './micOptions'
 import type { MicOptions } from './micOptions'
@@ -44,6 +44,7 @@ export class AudioEngine {
   private readonly snapshots = new Map<number, (snapshot?: PcmSnapshot) => void>()
   private readonly frameListeners = new Set<(frame: PitchFrame) => void>()
   private readonly stateListeners = new Set<(state: MicState) => void>()
+  private readonly referenceTones = new Map<number, ReferenceTone>()
   private options = { ...defaultMicOptions }
   private state: MicState = 'off'
 
@@ -52,6 +53,19 @@ export class AudioEngine {
   }
 
   get referenceOutput() { return this.referenceBus }
+
+  /** Use 0 to clear a manual reference. A synth can also send sample-clock automation. */
+  setReferenceFrequency(hz: number, automation?: ReferenceAutomation) {
+    const at = this.currentTime
+    const referenceHz = Number.isFinite(hz) && hz > 0 ? hz : 0
+    const tone = { referenceHz, ...(automation ?? { id: 0, at, targetHz: referenceHz, glideEnd: at, stopAt: Infinity }) }
+    for (const [id, active] of this.referenceTones) {
+      if (active.stopAt + 0.064 <= at) this.referenceTones.delete(id)
+    }
+    if (referenceHz > 0) this.referenceTones.set(tone.id, tone)
+    else this.referenceTones.delete(tone.id)
+    this.session?.worklet.port.postMessage({ type: 'reference-tone', ...tone } satisfies PitchCommand)
+  }
 
   get activeMicLabel() { return this.session?.track.label }
 
@@ -208,7 +222,7 @@ export class AudioEngine {
     if (outputChanged) void this.setOutputDevice(options.outputDeviceId ?? '')
     const session = this.session
     if (!session) return
-    if (filterChanged || (gainChanged && options.referenceFilter === 'nlms')) this.setReferenceFilter(session.worklet, gainChanged)
+    if (filterChanged || (gainChanged && options.referenceFilter !== 'off')) this.setReferenceFilter(session.worklet, gainChanged)
     session.input.gain.setTargetAtTime(gainFromDb(this.options.gainDb), this.currentTime, 0.025)
     if (!this.options.autoLevel) {
       this.boostDb = 0
@@ -295,6 +309,11 @@ export class AudioEngine {
     this.referenceBus?.connect(worklet, 0, 1)
     worklet.connect(sink).connect(context.destination)
     this.setReferenceFilter(worklet)
+    for (const tone of this.referenceTones.values()) {
+      if (tone.stopAt + 0.064 > this.currentTime) {
+        worklet.port.postMessage({ type: 'reference-tone', ...tone } satisfies PitchCommand)
+      }
+    }
 
     this.boostDb = 0
     this.previousFrame = 0
@@ -318,7 +337,7 @@ export class AudioEngine {
   }
 
   private setReferenceFilter(worklet: AudioWorkletNode, reset = false) {
-    worklet.port.postMessage({ type: 'reference-filter', enabled: this.options.referenceFilter === 'nlms', reset } satisfies PitchCommand)
+    worklet.port.postMessage({ type: 'reference-filter', mode: this.options.referenceFilter, reset } satisfies PitchCommand)
   }
 
   private updateDynamics(session: MicSession, frame: PitchFrame) {
@@ -329,7 +348,7 @@ export class AudioEngine {
     const levelDb = dbFromGain(rms)
     if (this.options.autoLevel) {
       let desired = this.boostDb
-      if (frequency > 0 && clarity >= 0.85) desired = Math.max(0, Math.min(12, -22 - levelDb))
+      if (!frame.isLikelyReference && frequency > 0 && clarity >= 0.85) desired = Math.max(0, Math.min(12, -22 - levelDb))
       else if (levelDb < -58) desired = 0
       const speed = desired > this.boostDb ? 3 : 6
       this.boostDb += Math.max(-elapsed * speed, Math.min(elapsed * speed, desired - this.boostDb))

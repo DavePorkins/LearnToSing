@@ -79,7 +79,12 @@ export class ProgressTracker {
   private midnight = 0
   private nextMidnight = 0
 
-  add(frame: Pick<PitchFrame, 'timestamp' | 'frequency'>, at = Date.now(), options?: { excludedMidi?: number }) {
+  add(frame: Pick<PitchFrame, 'timestamp' | 'frequency'> & Partial<Pick<PitchFrame, 'isLikelyReference'>>,
+    at = Date.now(), options?: { excludedMidi?: number }) {
+    if (frame.isLikelyReference) {
+      this.breakStreak()
+      return
+    }
     const day = this.dayAt(at)
     const previous = this.previous
     const elapsed = previous ? (frame.timestamp - previous.timestamp) * 1000 : 0

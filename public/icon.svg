@@ -21,9 +21,9 @@
       <stop offset="1" stop-color="#fff3cb" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="wave" gradientUnits="userSpaceOnUse" x1="128" y1="230" x2="384" y2="285">
-      <stop stop-color="#ad7895"/>
-      <stop offset=".55" stop-color="#99789f"/>
-      <stop offset="1" stop-color="#807aa8"/>
+      <stop stop-color="#ba84a5"/>
+      <stop offset=".55" stop-color="#a482ac"/>
+      <stop offset="1" stop-color="#8b88b4"/>
     </linearGradient>
   </defs>
   <path fill="#f3d9ef" d="M0 0h512v512H0z"/>
@@ -35,5 +35,5 @@
   <path d="M133 256h24c22 0 28-61 49-61 27 0 27 122 51 122s24-95 48-95c21 0 26 34 44 34h30"
     fill="none" stroke="#fff5f5" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" opacity=".56"/>
   <path d="M133 256h24c22 0 28-61 49-61 27 0 27 122 51 122s24-95 48-95c21 0 26 34 44 34h30"
-    fill="none" stroke="url(#wave)" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
+    fill="none" stroke="url(#wave)" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" opacity=".72"/>
 </svg>

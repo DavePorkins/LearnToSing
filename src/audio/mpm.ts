@@ -33,7 +33,7 @@ export class VoiceTelemetry {
   }
 
   update(samples: Float32Array, result: PitchEstimate & VoiceFeatures,
-    rawFrequency = result.frequency, pulseSamples = samples) {
+    pulseSamples = samples) {
     let sum = 0
     let energy = 0
     let differenceEnergy = 0
@@ -52,8 +52,8 @@ export class VoiceTelemetry {
     // The first difference emphasizes higher frequencies. Normalize by signal power
     // so increasing the microphone gain alone does not increase brightness.
     result.brightness = audible ? Math.min(1, this.brightnessScale * Math.sqrt(differenceEnergy / acEnergy)) : 0
-    // A rejected pitch jump is still evidence of voiced speech in this window.
-    const pulseStrength = audible && rawFrequency <= 65.5 ? this.pulseStrength(pulseSamples) : 0
+    // A sparse low-rate pulse train can make MPM lock to a much higher partial.
+    const pulseStrength = audible ? this.pulseStrength(pulseSamples) : 0
     if (pulseStrength > 0) {
       if (++this.fryFrames >= 5) this.fryConfidence += (pulseStrength - this.fryConfidence) * 0.55
     } else {
@@ -62,7 +62,8 @@ export class VoiceTelemetry {
     }
     result.vocalFry = this.fryConfidence
 
-    if (result.frequency > 0 && result.vocalFry <= 0.5) {
+    if (result.vocalFry >= 0.55) result.frequency = 0
+    if (result.frequency > 0) {
       const motion = Math.abs(1200 * Math.log2(result.frequency / this.previousFrequency))
       const steady = Math.max(0, 1 - motion / 30)
       this.steadiness += (steady - this.steadiness) * (steady < this.steadiness ? 0.5 : 0.22)
@@ -251,7 +252,7 @@ export class ContinuousPitchDetector {
   reset() { this.lastVoicedAt = -Infinity }
 }
 
-/** Confirm onsets and jumps of two or more semitones over four hops. */
+/** Confirm onsets and abrupt jumps, with a longer check for extreme jumps. */
 export class SpikeProtector {
   private accepted = 0
   private candidate = 0
@@ -267,14 +268,15 @@ export class SpikeProtector {
     this.silentFrames = 0
     const change = Math.abs(12 * Math.log2(frequency / this.accepted))
     if (change >= 2 - 1e-9) {
+      const extreme = this.accepted > 0 && change > 14
       const step = Math.abs(12 * Math.log2(frequency / this.candidate))
-      if (this.candidateFrames && step < 1.5) this.candidateFrames++
+      if (this.candidateFrames && step < (extreme ? 0.6 : 1.5)) this.candidateFrames++
       else {
         this.candidate = frequency
         this.candidateFrames = 1
       }
       // Emit an unvoiced frame so scoring and range stats never credit an unconfirmed pitch.
-      if (this.candidateFrames < 4) return 0
+      if (this.candidateFrames < (extreme ? 6 : 4)) return 0
     }
     this.candidateFrames = 0
     return this.accepted = frequency

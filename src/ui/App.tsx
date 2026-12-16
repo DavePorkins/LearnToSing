@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Journal } from './Journal'
+import { InfoModal } from './InfoModal'
 import { MicCheck } from './MicCheck'
 import { Progress } from './Progress'
 import { refreshPwaApp, subscribePwaUpdate } from './pwaUpdate'
+import { ShareModal } from './ShareModal'
 import { Studio } from './Studio'
 import { themes, themeSpectrum } from './themes'
 import type { ResolvedMode } from './themes'
+import { useTrainer } from './Trainer'
 import { useStudio } from './useStudio'
 import type { Tab } from './useStudio'
 import type { ColorMode, Palette } from '../storage/db'
@@ -19,10 +22,13 @@ export function App() {
   const [tab, setTab] = useState<Tab>('studio')
   const [deck, setDeck] = useState<'piano' | 'trainer'>('piano')
   const [checkOpen, setCheckOpen] = useState(false)
+  const [dialog, setDialog] = useState<'info' | 'share'>()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [updateReady, setUpdateReady] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const studio = useStudio(tab, checkOpen)
+  const blocked = checkOpen || paletteOpen || dialog !== undefined
+  const trainer = useTrainer(studio, tab === 'studio' && deck === 'trainer' && !blocked)
   const { settings, copy } = studio
   const { t } = copy
   const palettePicker = useRef<HTMLDivElement>(null)
@@ -59,24 +65,20 @@ export function App() {
       setRefreshing(true)
       void studio.prepareRefresh().then(refreshPwaApp)
     }}><span aria-hidden="true" className={refreshing ? 'spin' : undefined}>↻</span></button>
-  function preferences(className: string) {
-    return <>
-      <button type="button" className={'icon-button text-toggle ' + className}
-        aria-label={t.language + ' · ' + t[settings.language]} title={t.language}
-        onClick={() => studio.updateSettings({ language: settings.language === 'de' ? 'en' : 'de' })}>
-        {t[settings.language]}
-      </button>
-      <button type="button" className={'icon-button text-toggle ' + className}
-        aria-label={t.notation + ' · ' + copy.pitchClass(71)} title={t.notation}
-        onClick={() => studio.updateSettings({ notation: settings.notation === 'international' ? 'german' : 'international' })}>
-        {copy.pitchClass(71)}
-      </button>
-    </>
+  function languageToggle(className: string) {
+    return <button type="button" className={'language-toggle ' + className}
+      aria-label={t.language + ' · ' + t[settings.language]} title={t.language}
+      onClick={() => studio.updateSettings({ language: settings.language === 'de' ? 'en' : 'de' })}>
+      <span data-active={settings.language === 'de'}>{t.de}</span>
+      <span aria-hidden="true"> / </span>
+      <span data-active={settings.language === 'en'}>{t.en}</span>
+    </button>
   }
   return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '')}>
     <header className="app-header">
       <div className="header-inner">
-        <div className="brand"><Logo /><span>{t.app}</span></div>
+        <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
+          onClick={() => setDialog('share')}><Logo /><span>{t.app}</span></button>
         <div className="header-options">
           <div className="palette-picker" ref={palettePicker}>
             <button type="button" className="icon-button" ref={paletteToggle} aria-label={t.palette} title={t.palette}
@@ -97,7 +99,11 @@ export function App() {
             onClick={() => studio.updateSettings({ colorMode: nextMode })}>
             <span aria-hidden="true">{modeIcons[settings.colorMode]}</span>
           </button>
-          {preferences('header-preference')}
+          {languageToggle('header-preference')}
+          <button type="button" className="icon-button info-button" aria-label={copy.about.info}
+            title={copy.about.info} aria-haspopup="dialog" onClick={() => setDialog('info')}>
+            <span aria-hidden="true">i</span>
+          </button>
           <button type="button" className="icon-button settings-button" aria-label={t.audioSettings} title={t.audioSettings}
             onClick={() => { studio.silence(); setCheckOpen(true) }}>
             <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -135,19 +141,21 @@ export function App() {
         <button type="button" aria-label={t.close} onClick={studio.dismissNotice}><span aria-hidden="true">×</span></button>
       </div>}
       <div className="studio-area" hidden={tab !== 'studio'}>
-        <Studio studio={studio} deck={deck} blocked={checkOpen || paletteOpen} visible={tab === 'studio'} />
+        <Studio studio={studio} deck={deck} blocked={blocked} visible={tab === 'studio'} trainer={trainer} />
       </div>
       {tab === 'progress' && <Progress studio={studio} />}
       {tab === 'journal' && <Journal studio={studio} />}
     </main>
-    {checkOpen && <MicCheck studio={studio} onClose={() => setCheckOpen(false)} compactPreferences={
+    {dialog === 'share' && <ShareModal copy={copy} onClose={() => setDialog(undefined)} />}
+    {dialog === 'info' && <InfoModal studio={studio} onClose={() => setDialog(undefined)} />}
+    {checkOpen && <MicCheck studio={studio} trainer={trainer} onClose={() => setCheckOpen(false)} compactPreferences={
       <div className="compact-preferences">
         <div className="compact-palettes" role="group" aria-label={t.palette}>
           {palettes.map(palette => <button key={palette} type="button" className="icon-button"
             title={t.palettes[palette]} aria-label={t.palettes[palette]} aria-pressed={palette === settings.palette}
             onClick={() => studio.updateSettings({ palette })}><Swatch palette={palette} mode={studio.resolvedMode} /></button>)}
         </div>
-        {preferences('')}{refresh}
+        {languageToggle('')}{refresh}
       </div>
     } />}
   </div>
@@ -179,6 +187,6 @@ function Logo() {
     </defs>
     <circle cx="16" cy="16" r="15" fill="url(#brand-cloud)" />
     <path d="M5 16h2c2.4 0 2.5-6 4.7-6 2.5 0 2.4 12 4.8 12s2.2-9 4.6-9c2 0 2 3 3.8 3H27"
-      fill="none" stroke="url(#brand-wave)" strokeWidth="2.3" strokeLinecap="round" />
+      fill="none" stroke="url(#brand-wave)" strokeOpacity=".7" strokeWidth="2.3" strokeLinecap="round" />
   </svg>
 }

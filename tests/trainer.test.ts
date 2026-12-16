@@ -7,6 +7,23 @@ function frame(midi: number, ms: number) {
 }
 
 describe('Wait-for-Me trainer', () => {
+  it('defaults to a sustained target', () => {
+    expect(defaultTrainerConfig.sustain).toBe(true)
+  })
+
+  it('cycles the selected exact notes in selection order, including notes outside the configured range', () => {
+    const config = { ...defaultTrainerConfig, mode: 'custom' as const, holdMs: 100, octaveAware: false }
+    expect(new WaitForMeTrainer(config).target).toBeUndefined()
+    const trainer = new WaitForMeTrainer({ ...config, customNotes: [84, 36, 84, -1, 128, NaN, 47.5] })
+    expect(trainer.target).toBe(84)
+    expect(trainer.observe(frame(72, 0))).toBe(false)
+    expect(trainer.observe(frame(72, 100))).toBe(false)
+    trainer.observe(frame(84, 200))
+    expect(trainer.observe(frame(84, 300))).toBe(true)
+    expect(trainer.target).toBe(36)
+    trainer.skip()
+    expect(trainer.target).toBe(84)
+  })
   it.each(holdTimes)('advances only after a continuous %i ms hold', holdMs => {
     const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs })
     const target = trainer.target!
@@ -48,6 +65,20 @@ describe('Wait-for-Me trainer', () => {
     trainer.observe(frame(midi, 400))
     trainer.observe({ frequency: 0, timestamp: 0.416 })
     expect(trainer.heldMs).toBe(0)
+  })
+
+  it('breaks a started hold on a reference frame even if it reports the exact target', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs: 200 })
+    const midi = trainer.target!
+    trainer.observe(frame(midi, 0))
+    trainer.observe(frame(midi, 100))
+    for (const ms of [200, 300, 400]) {
+      expect(trainer.observe({ ...frame(midi, ms), isLikelyReference: true })).toBe(false)
+      expect(trainer.heldMs).toBe(0)
+    }
+    trainer.observe({ ...frame(midi, 500), isLikelyReference: false })
+    trainer.observe({ ...frame(midi, 600), isLikelyReference: false })
+    expect(trainer.observe({ ...frame(midi, 700), isLikelyReference: false })).toBe(true)
   })
 
   it('walks by a semitone in either direction and reverses at the comfortable limits', () => {

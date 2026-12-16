@@ -69,6 +69,22 @@ describe('daily singing progress', () => {
     expect([day.minMidi, day.maxMidi]).toEqual([67, 67])
   })
 
+  it('keeps reference frames out of voiced time, note counts and range', () => {
+    const tracker = new ProgressTracker()
+    add(tracker, 0, 55)
+    add(tracker, 100, 55)
+    for (const ms of [200, 300, 400]) {
+      tracker.add({ timestamp: ms / 1000, frequency: midiToHz(55), isLikelyReference: true }, afternoon + ms)
+    }
+    add(tracker, 500, 55)
+    add(tracker, 600, 55)
+    const [day] = tracker.drain()
+    expect(day.voicedMs).toBeCloseTo(200)
+    expect(day.notes[55].count).toBe(2)
+    expect(day.notes[55].bestStreakMs).toBeCloseTo(100)
+    expect(day.minMidi).toBeUndefined()
+  })
+
   it('retains the longest streak across flushes, but breaks it on interruption', () => {
     const tracker = new ProgressTracker()
     add(tracker, 0, 57)

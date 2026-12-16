@@ -1,4 +1,5 @@
-export type ReferenceFilter = 'nlms' | 'aec' | 'off'
+/** off: headphones, aec: OS echo cancellation, nlms: in-app echo cancellation. */
+export type ReferenceFilter = 'off' | 'aec' | 'nlms'
 
 export interface MicOptions {
   gainDb: number

@@ -1,12 +1,13 @@
 import { PianoBar } from './PianoBar'
 import { PitchCanvas } from './PitchCanvas'
-import { Trainer, useTrainer } from './Trainer'
+import { Trainer } from './Trainer'
+import type { useTrainer } from './Trainer'
 import type { Studio as StudioState } from './useStudio'
 
-export function Studio({ studio, blocked, visible, deck }: {
+export function Studio({ studio, blocked, visible, deck, trainer }: {
   studio: StudioState; blocked: boolean; visible: boolean; deck: 'piano' | 'trainer'
+  trainer: ReturnType<typeof useTrainer>
 }) {
-  const trainer = useTrainer(studio, visible && !blocked && deck === 'trainer')
   const piano = deck === 'piano'
   const target = piano ? undefined : trainer.target
   const rootMidi = studio.referenceMidi ?? studio.settings.targetMidi
@@ -18,7 +19,9 @@ export function Studio({ studio, blocked, visible, deck }: {
       trainer={piano ? undefined : trainer} />
     <div className="studio-deck">
       {!piano && <Trainer studio={studio} trainer={trainer} />}
-      <PianoBar studio={studio} blocked={blocked || !visible} target={target} />
+      <PianoBar studio={studio} blocked={blocked || !visible} target={target}
+        custom={!piano && trainer.config.mode === 'custom'
+          ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
     </div>
   </div>
 }

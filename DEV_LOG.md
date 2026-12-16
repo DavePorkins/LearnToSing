@@ -95,3 +95,10 @@
 
 - **Audio & Aufnahmen (Codex C2):** 48 kbps Mono-Opus + WebM-Duration-Header-Patch (`281 KB` statt `4,6 MB` für 46 s + spulbar!), knackfreie `>= 25 ms`-Rampen von **C0 bis B6**, strengere nachhaltige **M0-Vocal-Fry**-Erkennung (keine Sprech-Artefakte mehr).
 - **Studio-UI (Codex C1):** `-webkit-tap-highlight-color: transparent`, echte **30–200 BPM-Taktung**, ruhigeres Auto-Zoom + Off-Screen-Zielpfeile (`▲`/`▼`) am Rand, klare **`M0 · Fry`**-Anzeige, **Klavier bleibt im Trainer sichtbar** (Zielnote leuchtet auf der Tastatur + Halte-Fortschritt füllt sich direkt im Canvas), Oktaven **`0–6`** (mit Oktavwechsel auch ohne `Halten`), **2 Oktaven auf Tablet & Desktop (`≥ 720 px`)**, Quick-Mikrofon-Popover direkt am Mikro-Icon & harmonisierte Pastell-Icons.
+
+---
+
+## Stimme-vs.-Synth-Trennung, Ovale UI, QR-Teilen & Open-Source-Reife v2.4 (17.12.2026)
+
+- **Audio-Kern (Codex C2):** Voice-vs.-Synth-Diskriminator (`PitchFrame.isLikelyReference`) verhindert Selbstbewertung im Trainer und falsche Canvas-Linien; paralleler Referenz-Notch isoliert eine leisere Stimme unter dem Lautsprecherton; bestätigtes `M0 · Fry` schaltet MPM sauber auf `0` statt wilder Sprünge; abrupte >14-Halbton-Sprünge verlangen 6 Bestätigungsframes.
+- **Studio, Trainer, Teilen & Offenheit (Codex C1):** 1-Tipp-Umschalter `Kopfhörer | Lautsprecher` im Mikro-Popover; schlanke ovale Pill-Buttons; direkte Oktav-Leiste `1–6`, `Hold Note`, Klangfarbe direkt im Studio und 24 kollisionsfreie PC-Tastaturkürzel für beide sichtbaren Oktaven; flüssig lesbares BPM-Grid bis 200 BPM; Trainer standardmäßig mit `Sustain` AN (ohne Replay-Button) + `Eigene Auswahl`-Modus; `DE / EN`-Schrägstrich-Toggle (`B/H` nach `⚙`); Klick auf `Learn2Sing` öffnet lokalen **SVG-QR-Code & Teilen-Dialog**; neues **`i`-Info-Modal** (Manifest, `BuiltWithAI`, Datenschutz & Prompt-Injection-Hinweis, Gesangs-Glossar & rein numerischer **Agent-Handoff-JSON-Export**); sanfteres Pastell-Icon sowie Open-Source-`README.md` & MIT-`LICENSE`.

@@ -4,15 +4,16 @@ import { calibrationSeconds, MicCalibration } from '../audio/calibration'
 import { dbFromGain } from '../audio/micOptions'
 import type { ReferenceFilter } from '../audio/micOptions'
 import type { AudioDevices } from '../audio/audioEngine'
-import { scaleNotesInRange } from '../audio/pitchMath'
+import { formatPitchClass, scaleNotesInRange } from '../audio/pitchMath'
 import { trainerMaxMidi, trainerMinMidi } from '../curriculum/trainer'
 import { timbres } from '../audio/synth'
 import type { Timbre } from '../audio/synth'
-import { ScaleSelect } from './Trainer'
+import { ScaleSelect, TrainerOptions } from './Trainer'
+import type { useTrainer } from './Trainer'
 import type { Studio } from './useStudio'
 
-export function MicCheck({ studio, onClose, compactPreferences }: {
-  studio: Studio; onClose: () => void; compactPreferences: ReactNode
+export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
+  studio: Studio; onClose: () => void; compactPreferences: ReactNode; trainer: ReturnType<typeof useTrainer>
 }) {
   const { copy, engine, history, mic, settings } = studio
   const { t } = copy
@@ -187,7 +188,18 @@ export function MicCheck({ studio, onClose, compactPreferences }: {
         <div><dt>{t.humLevel}</dt><dd>{readLevel(results.hum)}</dd></div>
       </dl>
     </>}
+    <div className="filter-field">
+      <span id="notation-label">{t.notation}</span>
+      <div className="pills notation-pills" role="group" aria-labelledby="notation-label">
+        {(['international', 'german'] as const).map(notation => <button key={notation} type="button"
+          aria-label={t.notations[notation] + ' · ' + formatPitchClass(71, notation)}
+          aria-pressed={notation === settings.notation} onClick={() => studio.updateSettings({ notation })}>
+          {formatPitchClass(71, notation)}
+        </button>)}
+      </div>
+    </div>
     <VocalRange studio={studio} />
+    <TrainerOptions studio={studio} trainer={trainer} />
     <fieldset className="vocal-range">
       <legend>{t.piano}</legend>
       <div className="trainer-fields">

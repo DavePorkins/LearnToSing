@@ -3,7 +3,8 @@ import { maxBpm, minBpm, normalizeBpm } from '../storage/db'
 import type { Studio } from './useStudio'
 
 const zoomModes = ['auto', 'full'] as const
-const presets = [40, 60, 80, 100, 120]
+const presets = [40, 60, 80, 100, 120, 160]
+const quickFilters = ['off', 'aec'] as const
 
 export function CanvasControls({ studio, visible }: { studio: Studio; visible: boolean }) {
   const { t } = studio.copy
@@ -97,6 +98,14 @@ export function CanvasControls({ studio, visible }: { studio: Studio; visible: b
           <button type="button" disabled={starting} onClick={micOn ? studio.stopMic : () => void studio.beginMic()}>
             {micOn ? t.muteMic : t.unmuteMic}
           </button>
+          <div className="pills mic-filter-pills" role="group" aria-label={t.referenceFilter}>
+            {quickFilters.map(referenceFilter => <button key={referenceFilter} type="button" disabled={starting}
+              aria-pressed={settings.mic.referenceFilter === referenceFilter}
+              onClick={() => studio.updateMic({ ...settings.mic, referenceFilter })}>
+              {t.quickFilters[referenceFilter]}
+            </button>)}
+          </div>
+          {settings.mic.referenceFilter === 'nlms' && <small className="secondary">{t.filters.nlms}</small>}
           <div className="mic-device-list">
             <button type="button" disabled={starting} aria-pressed={micOn && !selectedDevice}
               onClick={() => pickDevice('')}>{t.systemDevice}</button>

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
-import { beatPeriod, followPitch, pitchRange } from '../src/ui/pitchView'
+import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
+import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from '../src/ui/pitchView'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -46,6 +47,19 @@ describe('saved Studio tempo', () => {
 })
 
 describe('Studio piano range', () => {
+  it('maps every key in the two displayed octaves without code collisions', () => {
+    const codes = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM',
+      'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU']
+    expect(codes.map(code => pianoKeyboardOffset(code, 2))).toEqual(Array.from({ length: 24 }, (_, i) => i))
+    expect(pianoKeyboardOffset('Digit2', 1)).toBeUndefined()
+    expect(pianoKeyboardOffset('KeyA', 2)).toBeUndefined()
+  })
+
+  it('labels physical keys on German and English layouts', () => {
+    expect([pianoKeyboardLabel(0, 'de'), pianoKeyboardLabel(21, 'de')]).toEqual(['Y', 'Z'])
+    expect([pianoKeyboardLabel(0, 'en'), pianoKeyboardLabel(21, 'en')]).toEqual(['Z', 'Y'])
+    expect(pianoKeyboardLabel(13, 'en')).toBe('2')
+  })
   it('transposes the selected pitch class through every octave without a held voice', () => {
     expect(Array.from({ length: 7 }, (_, octave) => pianoNoteInOctave(53, octave)))
       .toEqual([17, 29, 41, 53, 65, 77, 89])
@@ -64,6 +78,11 @@ describe('Studio piano range', () => {
 })
 
 describe('pitch canvas axes', () => {
+  it('fits the visible history in a comfortable window while keeping more beats at high tempos', () => {
+    const at = (bpm: number) => pitchWindowMs(beatPeriod(bpm))
+    expect([at(40), at(60), at(120), at(160), at(200)]).toEqual([5400, 5000, 3400, 3400, 3400])
+    expect(at(200) / beatPeriod(200)).toBeGreaterThan(at(120) / beatPeriod(120))
+  })
   it('uses the exact beat period at supported tempos', () => {
     expect(beatPeriod(30)).toBe(2000)
     expect(beatPeriod(60)).toBe(1000)

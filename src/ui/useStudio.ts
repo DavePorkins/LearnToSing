@@ -53,7 +53,10 @@ export class PitchHistory {
     this.offset ??= performance.now() - audioTime * 1000
     const midi = frame.frequency > 0 ? hzToMidi(frame.frequency) : 0
     let visualMidi = midi
-    if (frame.frequency > 0) {
+    if (frame.isLikelyReference) {
+      this.lastVoice = undefined
+      this.lowerPitchSince = undefined
+    } else if (frame.frequency > 0) {
       const previous = this.lastVoice
       if (previous && frame.timestamp - previous.timestamp < 0.12) {
         const change = midi - previous.visualMidi
@@ -69,7 +72,7 @@ export class PitchHistory {
       }
     }
     this.latest = { ...frame, time: this.offset + frame.timestamp * 1000, midi, visualMidi }
-    if (frame.frequency > 0) this.lastVoice = this.latest
+    if (!frame.isLikelyReference && frame.frequency > 0) this.lastVoice = this.latest
     this.frames[this.cursor] = this.latest
     this.cursor = (this.cursor + 1) % this.length
   }
@@ -260,10 +263,7 @@ export function useStudio(tab: Tab, checking: boolean) {
   const observeFrame = useEffectEvent((frame: PitchFrame) => {
     history.push(frame, engine.currentTime)
     if (tab === 'journal' || checking || frame.timestamp < referenceCueUntil.current) return
-    const { mic, referenceMuted, referenceVolume } = settingsRef.current
-    const excludedMidi = mic.referenceFilter !== 'off' && !referenceMuted && referenceVolume > 0 && frame.frequency > 0
-      ? synth.current?.soundingMidi(hzToMidi(frame.frequency), frame.timestamp) : undefined
-    tracker.add(frame, Date.now(), { excludedMidi })
+    tracker.add(frame)
   })
 
   useEffect(() => {
@@ -369,7 +369,7 @@ export function useStudio(tab: Tab, checking: boolean) {
   async function getSynth() {
     try {
       const context = await engine.resumeFromGesture()
-      synth.current ??= new ReferenceSynth(context, engine.referenceOutput)
+      synth.current ??= new ReferenceSynth(context, engine.referenceOutput, engine.setReferenceFrequency.bind(engine))
       synth.current.setVolume(settingsRef.current.referenceMuted ? 0 : settingsRef.current.referenceVolume)
       synth.current.setTimbre(settingsRef.current.timbre)
       return synth.current
@@ -489,7 +489,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
     recording, recordedAt, clipSaved, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
-    progress, trackedRange,
+    progress, trackedRange, flushProgress,
   }
 }
 

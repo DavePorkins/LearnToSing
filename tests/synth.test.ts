@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ReferenceSynth, timbres } from '../src/audio/synth'
 import { midiToHz } from '../src/audio/pitchMath'
+import type { ReferenceAutomation } from '../src/audio/pitchProtocol'
+import { referenceFrequency } from '../src/audio/voiceDiscriminator'
 import { pianoNoteInOctave } from '../src/ui/pianoRange'
 
 function fakeContext(nativeHold = true) {
@@ -74,6 +76,32 @@ describe('reference synth octave carry', () => {
 })
 
 describe('reference synth transitions', () => {
+  it('reports the playback clock, interrupted glides and release end to the engine', () => {
+    const { context, time } = fakeContext()
+    const publish = vi.fn<(hz: number, automation: ReferenceAutomation) => void>()
+    const synth = new ReferenceSynth(context, undefined, publish)
+    synth.setTimbre('sine')
+    synth.startDrone(55)
+    expect(publish).toHaveBeenLastCalledWith(midiToHz(55), {
+      id: 1, at: 0, targetHz: midiToHz(55), glideEnd: 0, stopAt: Infinity,
+    })
+
+    time.currentTime = 0.1
+    synth.glideTo(67, 0.2)
+    const [referenceHz, glide] = publish.mock.lastCall!
+    expect(referenceFrequency({ ...glide, referenceHz }, 0.2)).toBeCloseTo(midiToHz(61))
+
+    time.currentTime = 0.2
+    synth.glideTo(55, 0.2, 0.1)
+    const [retargetHz, retarget] = publish.mock.lastCall!
+    expect(retargetHz).toBeCloseTo(midiToHz(61))
+    expect(retarget.stopAt).toBeCloseTo(0.525)
+
+    time.currentTime = 0.3
+    synth.stopDrone()
+    expect(publish.mock.lastCall?.[1].stopAt).toBeCloseTo(0.325)
+  })
+
   it.each(timbres)('plays every C0 through B6 fundamental with %s and reinforces the bass', timbre => {
     const { context, nodes } = fakeContext()
     const synth = new ReferenceSynth(context)

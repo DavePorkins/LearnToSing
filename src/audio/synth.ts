@@ -1,4 +1,5 @@
 import { midiToHz } from './pitchMath'
+import type { ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
 export type Timbre = typeof timbres[number]
@@ -10,6 +11,7 @@ interface Voice {
   soundsAt(at: number): boolean
   release(at?: number, fade?: number): void
   glideTo(midi: number, durationSec: number): void
+  reportReference(silenceAt?: number): void
 }
 
 interface PressedVoice {
@@ -63,8 +65,11 @@ export class ReferenceSynth {
   private readonly transient = new Set<Voice>()
   private readonly drones = new Map<ReferenceChannel, Drone>()
   private timbre: Timbre = 'warmPiano'
+  private nextReferenceId = 0
+  private audible = true
 
-  constructor(private readonly context: AudioContext, destination: AudioNode = context.destination) {
+  constructor(private readonly context: AudioContext, destination: AudioNode = context.destination,
+    private readonly setReferenceFrequency?: (hz: number, automation: ReferenceAutomation) => void) {
     this.output = context.createGain()
     this.output.gain.value = 0.85 * masterGain
     const rumbleFilter = context.createBiquadFilter()
@@ -87,7 +92,14 @@ export class ReferenceSynth {
   }
 
   setVolume(volume: number) {
-    this.output.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * masterGain, this.context.currentTime, minRamp)
+    const now = this.context.currentTime
+    this.output.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * masterGain, now, minRamp)
+    if (this.audible === (volume > 0)) return
+    this.audible = volume > 0
+    const silenceAt = this.audible ? undefined : now + 5 * minRamp
+    for (const { voice } of this.voices.values()) voice.reportReference(silenceAt)
+    for (const { voice } of this.drones.values()) voice.reportReference(silenceAt)
+    for (const voice of this.transient) voice.reportReference(silenceAt)
   }
 
   setTimbre(timbre: Timbre) {
@@ -196,6 +208,7 @@ export class ReferenceSynth {
 
   private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number): Voice {
     const now = this.context.currentTime
+    const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)
     const attackTime = attack ?? (timbre === 'softPad' ? 0.085 : minRamp)
     const lowNoteBoost = Math.min(1.12, Math.max(0.85, (440 / frequency) ** 0.15))
@@ -255,6 +268,13 @@ export class ReferenceSynth {
       get glideEnd() { return glideEnd },
       pitchAt: at => midi + detuneAt(at) / 100,
       soundsAt: at => at >= now && at < stopAt,
+      reportReference: silenceAt => {
+        if (!this.setReferenceFrequency || (!this.audible && silenceAt === undefined)) return
+        this.setReferenceFrequency(midiToHz(midi + glideFrom / 100), {
+          id: referenceId, at: glideStart, targetHz: midiToHz(midi + glideTarget / 100),
+          glideEnd, stopAt: Math.min(stopAt, silenceAt ?? Infinity),
+        })
+      },
       glideTo: (target, durationSec) => {
         const at = this.context.currentTime
         const ramping = at > glideStart && at < glideEnd
@@ -270,6 +290,7 @@ export class ReferenceSynth {
           holdAutomation(oscillator.detune, at, glideFrom, ramping)
           oscillator.detune.linearRampToValueAtTime(glideTarget, glideEnd)
         }
+        voice.reportReference()
       },
       release: (at = this.context.currentTime, fade = timbre === 'sine' ? 0.025 : 0.055) => {
         const end = at + Math.max(minRamp, fade)
@@ -282,6 +303,7 @@ export class ReferenceSynth {
         stopAt = end
         releaseGate.gain.linearRampToValueAtTime(0, end)
         for (const oscillator of oscillators) oscillator.stop(end)
+        voice.reportReference()
       },
     }
     partials[0].oscillator.onended = () => {
@@ -296,6 +318,7 @@ export class ReferenceSynth {
         if (drone.voice === voice) this.drones.delete(channel)
       }
     }
+    voice.reportReference()
     return voice
   }
 }

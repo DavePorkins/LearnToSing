@@ -73,7 +73,8 @@ it.each([2, 3, 4])('rejects three transient %ix harmonics but accepts a real hel
   expect(stability.update(a2)).toBe(a2)
   for (let i = 0; i < 3; i++) expect(stability.update(high)).toBe(0)
   expect(stability.update(a2)).toBe(a2)
-  for (let i = 0; i < 3; i++) expect(stability.update(high)).toBe(0)
+  const confirmation = harmonic === 2 ? 4 : 6
+  for (let i = 0; i < confirmation - 1; i++) expect(stability.update(high)).toBe(0)
   expect(stability.update(high)).toBe(high)
 })
 
@@ -182,7 +183,7 @@ describe('live voice telemetry', () => {
     for (let end = rate * 0.16; end <= audio.length; end += rate * 0.016) {
       const recent = audio.subarray(end - rate * 0.064, end)
       pitch.detect(recent, frame, end / rate)
-      telemetry.update(recent, frame, frame.frequency, audio.subarray(end - rate * 0.16, end))
+      telemetry.update(recent, frame, audio.subarray(end - rate * 0.16, end))
       readings.push(frame.vocalFry)
     }
     return readings
@@ -219,6 +220,21 @@ describe('live voice telemetry', () => {
       expect(read(signal(rate, 45, [0.2]), i * 0.016).vocalFry).toBe(0)
       expect(read(signal(rate, 220, [0.2, 0.12]), i * 0.016).vocalFry).toBe(0)
     }
+  })
+
+  it('lets sustained low-rate pulses override a spurious high MPM estimate', () => {
+    telemetry.reset()
+    const train = Float32Array.from({ length: rate * 0.16 }, (_, i) => {
+      const distance = ((i / rate) % 0.025 - 0.008) / 0.001
+      return 0.18 * Math.exp(-(distance ** 2))
+    })
+    for (let i = 0; i < 8; i++) {
+      frame.frequency = 520
+      telemetry.update(train, frame)
+    }
+    expect(frame.vocalFry).toBeGreaterThanOrEqual(0.55)
+    expect(frame.frequency).toBe(0)
+    expect(frame.stability).toBe(0)
   })
 
   it('builds stability for a held pitch, fades on glides, and resets on silence', () => {

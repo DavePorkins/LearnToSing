@@ -3,11 +3,10 @@ import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOL
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
-import { beatPeriod, followPitch, pitchRange } from './pitchView'
+import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
 import type { Studio } from './useStudio'
 
 const bridgeMs = 110
-const beatsOnScreen = 5
 const completionMs = 520
 const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 
@@ -32,21 +31,23 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 
     const left = 9
     const tip = width - 57
-    const top = 56
+    const top = 50
     const bottom = height - 14
     const period = beatPeriod(settings.bpm)
-    const duration = period * beatsOnScreen
+    const duration = pitchWindowMs(period)
     const xFor = (time: number) => Math.min(tip, tip + (time - now) * (tip - left) / duration)
     let first = history.length
     let lastVoice: ReturnType<typeof history.at>
+    let referenceBreak = false
     let low = Infinity
     let high = -Infinity
     for (let i = history.length - 1; i >= 0; i--) {
       const frame = history.at(i)
       if (!frame || frame.time < now - duration - bridgeMs) break
       first = i
-      if (frame.frequency > 0) {
-        lastVoice ??= frame
+      if (frame.isLikelyReference) referenceBreak = true
+      if (!frame.isLikelyReference && frame.frequency > 0) {
+        if (!referenceBreak) lastVoice ??= frame
         if (now - frame.time < 700) {
           low = Math.min(low, frame.visualMidi)
           high = Math.max(high, frame.visualMidi)
@@ -55,7 +56,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     }
 
     const latest = history.latest
-    const liveFry = latest?.frequency === 0 && latest.vocalFry >= 0.55 && now - latest.time < bridgeMs
+    const liveFry = latest?.frequency === 0 && !latest.isLikelyReference && latest.vocalFry >= 0.55 && now - latest.time < bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < bridgeMs ? lastVoice : undefined
     const recentPitch = now - (lastVoice?.time ?? -Infinity) < 700 ? lastVoice?.visualMidi : undefined
     const range = view.current
@@ -91,7 +92,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     context.moveTo(tip + 0.5, top - 4)
     context.lineTo(tip + 0.5, bottom + 5)
     const latestBeat = Math.floor(now / period)
-    for (let beat = latestBeat - beatsOnScreen + 1; beat <= latestBeat; beat++) {
+    for (let beat = Math.ceil((now - duration) / period); beat <= latestBeat; beat++) {
       const x = xFor(beat * period)
       context.moveTo(x, top)
       context.lineTo(x, bottom)
@@ -166,8 +167,8 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     for (let i = first; i < history.length; i++) {
       const frame = history.at(i)
       if (!frame) continue
-      if (frame.frequency <= 0) {
-        if (frame.vocalFry >= 0.55) {
+      if (frame.isLikelyReference || frame.frequency <= 0) {
+        if (frame.isLikelyReference || frame.vocalFry >= 0.55) {
           if (stroke) context.stroke()
           stroke = ''
           previous = undefined

@@ -1,8 +1,23 @@
 import type { PitchEstimate, VoiceFeatures } from './mpm'
+import type { ReferenceFilter } from './micOptions'
 
 export interface PitchFrame extends PitchEstimate, VoiceFeatures {
   /** End of this analysis window, in AudioContext seconds. */
   timestamp: number
+  isLikelyReference: boolean
+}
+
+/** AudioContext times, with the same exponential Hz trajectory as linear detune. */
+export interface ReferenceAutomation {
+  id: number
+  at: number
+  targetHz: number
+  glideEnd: number
+  stopAt: number
+}
+
+export interface ReferenceTone extends ReferenceAutomation {
+  referenceHz: number
 }
 
 export interface PcmSnapshot {
@@ -11,7 +26,8 @@ export interface PcmSnapshot {
 }
 
 export type PitchCommand = { type: 'snapshot'; id: number } | { type: 'record-start' | 'record-stop' }
-  | { type: 'reference-filter'; enabled: boolean; reset?: boolean }
+  | { type: 'reference-filter'; mode: ReferenceFilter; reset?: boolean }
+  | ({ type: 'reference-tone' } & ReferenceTone)
 export type PitchMessage =
   | { type: 'frame'; frame: PitchFrame }
   | ({ type: 'snapshot'; id: number } & PcmSnapshot)
