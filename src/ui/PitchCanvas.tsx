@@ -1,27 +1,28 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
+import { CanvasControls } from './CanvasControls'
+import { beatPeriod, followPitch, pitchRange } from './pitchView'
 import type { Studio } from './useStudio'
 
-const zoomModes = ['auto', 'full'] as const
-const speeds = [0.6, 1, 1.5]
 const bridgeMs = 110
+const beatsOnScreen = 5
+const completionMs = 520
 const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 
-export function PitchCanvas({ studio, reference, scale, octaveAware, visible, scoring }: {
+export function PitchCanvas({ studio, reference, scale, octaveAware, visible, trainer }: {
   studio: Studio
   reference?: number
   scale: { rootMidi: number; kind: ScaleKind }
   octaveAware: boolean
   visible: boolean
-  scoring: boolean
+  trainer?: { target?: number; progress: number; completion?: { midi: number; time: number }; listening: boolean }
 }) {
   const { t } = studio.copy
-  const { zoom, setZoom } = studio
-  const [speedIndex, setSpeedIndex] = useState(1)
+  const { zoom } = studio
   const canvas = useRef<HTMLCanvasElement>(null)
-  const view = useRef({ min: 39, max: 65, center: 52, last: 0, target: reference, changedAt: -Infinity, changedFrom: 52 })
+  const view = useRef({ min: 39, max: 65, center: 52, last: 0, progress: 0, target: reference })
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
     const theme = themes[settings.palette][resolvedMode]
@@ -30,42 +31,51 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
     if (width < 64 || height < 80) return
 
     const left = 9
-    const tip = width - 49
+    const tip = width - 57
     const top = 56
     const bottom = height - 14
-    const duration = 4800 / speeds[speedIndex]
+    const period = beatPeriod(settings.bpm)
+    const duration = period * beatsOnScreen
     const xFor = (time: number) => Math.min(tip, tip + (time - now) * (tip - left) / duration)
     let first = history.length
     let lastVoice: ReturnType<typeof history.at>
+    let low = Infinity
+    let high = -Infinity
     for (let i = history.length - 1; i >= 0; i--) {
       const frame = history.at(i)
       if (!frame || frame.time < now - duration - bridgeMs) break
       first = i
-      if (frame.frequency > 0) lastVoice ??= frame
+      if (frame.frequency > 0) {
+        lastVoice ??= frame
+        if (now - frame.time < 700) {
+          low = Math.min(low, frame.visualMidi)
+          high = Math.max(high, frame.visualMidi)
+        }
+      }
     }
 
     const latest = history.latest
-    const liveFry = latest?.frequency === 0 && latest.vocalFry > 0.45 && now - latest.time < bridgeMs
+    const liveFry = latest?.frequency === 0 && latest.vocalFry >= 0.55 && now - latest.time < bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < bridgeMs ? lastVoice : undefined
-    const recentPitch = lastVoice && now - lastVoice.time < 900 ? lastVoice.visualMidi : undefined
+    const recentPitch = now - (lastVoice?.time ?? -Infinity) < 700 ? lastVoice?.visualMidi : undefined
     const range = view.current
+    const elapsed = range.last ? Math.min(120, now - range.last) : 16
     if (range.target !== reference) {
       range.target = reference
-      range.changedAt = now
-      range.changedFrom = range.center
+      range.progress = 0
     }
-    // Keep the new target in view on a jump. Once the voice settles, an octave-equivalent guide can anchor the view.
-    const changing = now - range.changedAt < 450
-    const guide = reference !== undefined && recentPitch !== undefined && octaveAware && !changing
+    const guide = reference !== undefined && recentPitch !== undefined && octaveAware
       ? reference + 12 * Math.round((recentPitch - reference) / 12) : reference
-    range.center = recentPitch ?? (changing && reference !== undefined ? range.changedFrom : guide) ?? range.center
-    const anchor = guide ?? range.center
-    const center = (range.center + anchor) / 2
-    const span = Math.max(12.5, Math.abs(range.center - anchor) + 4)
-    const min = zoom === 'full' ? 35.5 : center - span / 2
-    const max = zoom === 'full' ? 86.5 : center + span / 2
+    const steady = live !== undefined && guide !== undefined && Math.abs(live.visualMidi - guide) < 0.55
+      && high - low < 1.5 && live.stability > 0.65
+    const desiredCenter = steady ? guide : recentPitch ?? guide ?? range.center
+    range.center = followPitch(range.center, desiredCenter, elapsed, recentPitch !== undefined && !steady ? 2.5 : 0,
+      steady ? 480 : 650)
+    const next = zoom === 'full' ? { min: 35.5, max: 86.5 }
+      : pitchRange(range.center, guide ?? range.center, low, high, steady)
+    const { min, max } = next
     const widening = min < range.min || max > range.max
-    const ease = range.last ? 1 - Math.exp(-Math.min(150, now - range.last) / (widening ? 120 : 320)) : 1
+    const ease = 1 - Math.exp(-elapsed / (widening ? 290 : 760))
     range.min += (min - range.min) * ease
     range.max += (max - range.max) * ease
     range.last = now
@@ -80,8 +90,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
     context.beginPath()
     context.moveTo(tip + 0.5, top - 4)
     context.lineTo(tip + 0.5, bottom + 5)
-    for (let time = Math.ceil((now - duration) / 1000) * 1000; time <= now; time += 1000) {
-      const x = xFor(time)
+    const latestBeat = Math.floor(now / period)
+    for (let beat = latestBeat - beatsOnScreen + 1; beat <= latestBeat; beat++) {
+      const x = xFor(beat * period)
       context.moveTo(x, top)
       context.lineTo(x, bottom)
     }
@@ -120,8 +131,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
       if (guided && !primary) context.setLineDash([])
       context.globalAlpha = 1
 
+      if (primary) continue
       if (guided) {
-        pill(context, width - 43, y - 8, 36, 16, primary ? theme.highlight : theme.lilac)
+        pill(context, width - 43, y - 8, 36, 16, theme.lilac)
       } else {
         if (guidePositions.some(label => Math.abs(label - y) < 14)) continue
         if (!isC && (y < nextLabel || octavePositions.some(label => Math.abs(label - y) < 14))) continue
@@ -136,6 +148,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
     const pitch = live?.visualMidi
     const acceptedPitch = live !== undefined && Math.abs(live.midi - live.visualMidi) < 1
     const targetHz = reference === undefined ? undefined : midiToHz(reference)
+    const scoring = !trainer?.listening
     const match = scoring && live && acceptedPitch && targetHz !== undefined && octaveAware
       ? octaveEquivalentCents(live.frequency, targetHz) : undefined
     const locked = Boolean(match?.isOctaveMatch || (scoring && !octaveAware && live && acceptedPitch && targetHz !== undefined
@@ -154,11 +167,10 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
       const frame = history.at(i)
       if (!frame) continue
       if (frame.frequency <= 0) {
-        if (frame.vocalFry > 0.45) {
+        if (frame.vocalFry >= 0.55) {
           if (stroke) context.stroke()
           stroke = ''
           previous = undefined
-          drawFry(context, xFor(frame.time), bottom, frame.time, frame.vocalFry, theme.trace)
         }
         continue
       }
@@ -185,19 +197,41 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
       context.moveTo(xFor(live.time), y)
       context.lineTo(tip, y)
       context.stroke()
-    } else if (liveFry) {
-      drawFry(context, tip - 1, bottom, now, latest.vocalFry, theme.trace)
     }
     context.restore()
+
+    const completion = trainer?.completion
+    const pulse = completion ? Math.max(0, 1 - (now - completion.time) / completionMs) : 0
+    const targetProgress = trainer?.target === reference ? trainer?.progress ?? 0 : 0
+    range.progress += (targetProgress - range.progress) * (1 - Math.exp(-elapsed / 75))
+    if (completion && pulse > 0 && completion.midi !== reference) {
+      drawTarget(context, left, tip, width, top, bottom, yFor(completion.midi),
+        copy.note(completion.midi), theme, 1, pulse, pulse)
+    }
+    if (reference !== undefined) {
+      drawTarget(context, left, tip, width, top, bottom, yFor(reference), copy.note(reference),
+        theme, range.progress, completion?.midi === reference ? pulse : 0)
+    }
+    if (liveFry) {
+      const glow = context.createLinearGradient(0, bottom - 16, 0, bottom)
+      glow.addColorStop(0, theme.trace + '00')
+      glow.addColorStop(1, theme.trace + '44')
+      context.fillStyle = glow
+      context.fillRect(left, bottom - 16, tip - left, 16)
+      const badgeWidth = context.measureText(t.vocalFry).width + 16
+      pill(context, tip - badgeWidth - 8, bottom - 23, badgeWidth, 18, theme.lilac)
+      context.fillStyle = theme.text
+      context.fillText(t.vocalFry, tip - badgeWidth / 2 - 8, bottom - 14)
+    }
 
     if (live && pitch !== undefined) {
       const y = yFor(pitch)
       if (y >= top - 3 && y <= bottom + 3) {
         const energy = Math.min(1, Math.sqrt(live.rms * 11))
         const intensity = Math.max(locked ? 1 : 0, live.stability)
-        drawHead(context, tip, y, 3.2 + 2.1 * energy, intensity, locked ? theme.glow : colorFor(live.brightness))
+        drawHead(context, tip, y, 2.8 + 1.4 * energy, intensity, locked ? theme.glow : colorFor(live.brightness))
       }
-      const label = copy.note(Math.round(acceptedPitch ? live.midi : pitch))
+      const label = copy.note(Math.round(live.midi))
       const octave = match?.isOctaveMatch ? match.octaveOffset : 0
       const message = octave ? label + ' · ' + t.octaveMatch(octave) : label
       const textWidth = context.measureText(message).width + 16
@@ -239,55 +273,14 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, sc
     return () => { observer.disconnect(); cancelAnimationFrame(id) }
   }, [visible])
 
-  const micOn = studio.mic === 'on'
-  const starting = studio.mic === 'starting'
-  const micLabel = micOn ? t.muteMic : starting ? t.micStarting : t.unmuteMic
-  const speedLabel = t.playbackRate(studio.copy.number(speeds[speedIndex], 1))
   return <section className="pitch-canvas" aria-label={t.pitchTrace}>
     <canvas ref={canvas} aria-hidden="true" />
-    <div className="canvas-controls">
-      {studio.micUsed && <button className={'mic-button' + (micOn ? '' : ' mic-muted')} type="button" disabled={starting}
-        aria-label={micLabel} title={micLabel} onClick={micOn ? studio.stopMic : () => void studio.beginMic()}>
-        <span className="mic-symbol" aria-hidden="true" />
-        {!micOn && <span className="mute-slash" aria-hidden="true" />}
-      </button>}
-      <div className="zoom-pills pills" role="group" aria-label={t.zoom}>
-        {zoomModes.map(mode => <button key={mode} type="button" aria-pressed={mode === zoom}
-          onClick={() => setZoom(mode)}>{t.zooms[mode]}</button>)}
-      </div>
-      <button type="button" className="speed-pill" aria-label={t.traceSpeed + ' · ' + speedLabel} title={t.traceSpeed}
-        onClick={() => setSpeedIndex(index => (index + 1) % speeds.length)}>{speedLabel}</button>
-      <RecordButton studio={studio} />
-    </div>
-    {!studio.micUsed && !micOn && <button type="button" className="start-mic" disabled={starting} onClick={() => void studio.beginMic()}>
-      <span className="mic-symbol" aria-hidden="true" />
-      {starting ? t.micStarting : t.tapMic}
-    </button>}
+    <CanvasControls studio={studio} visible={visible} />
+    {trainer?.target !== undefined && <div className="sr-only">
+      <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
+      <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />
+    </div>}
   </section>
-}
-
-function RecordButton({ studio }: { studio: Studio }) {
-  const { t, clock } = studio.copy
-  const active = studio.recording === 'active'
-  const saving = studio.recording === 'saving'
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    if (!active) return
-    const update = () => setSeconds(Math.floor((performance.now() - studio.recordedAt) / 1000))
-    update()
-    const timer = window.setInterval(update, 250)
-    return () => window.clearInterval(timer)
-  }, [active, studio.recordedAt])
-  const label = active ? t.recordTime(clock(seconds)) : saving ? t.saving : t.record
-  return <div className="record-controls">
-    {active && <output className="record-timer" aria-live="off">{clock(seconds)}</output>}
-    <span className="sr-only" role="status">{studio.clipSaved && t.clipSaved}</span>
-    <button type="button" className="record-button" disabled={saving || (!active && studio.mic !== 'on')}
-      aria-pressed={active} aria-label={label} title={label} onClick={studio.toggleRecording}>
-      {studio.clipSaved ? <span className="record-check" aria-hidden="true">✓</span>
-        : <span className={active || saving ? 'record-square' : 'record-dot'} aria-hidden="true" />}
-    </button>
-  </div>
 }
 
 function pill(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, fill: string) {
@@ -315,11 +308,50 @@ function drawHead(context: CanvasRenderingContext2D, x: number, y: number, radiu
   context.fill()
 }
 
-function drawFry(context: CanvasRenderingContext2D, x: number, bottom: number, time: number, amount: number, color: string) {
-  const amplitude = 1.5 + 2.5 * amount
-  const y = bottom - 3 + Math.sin(time / 18) * amplitude
-  context.fillStyle = color
-  context.globalAlpha = 0.28 + amount * 0.23
-  context.fillRect(x, y, 2, 2)
-  context.globalAlpha = 1
+function drawTarget(context: CanvasRenderingContext2D, left: number, tip: number, width: number,
+  top: number, bottom: number, pitchY: number, note: string,
+  theme: { highlight: string; text: string; reference: string }, progress: number, pulse: number, opacity = 1) {
+  const offscreen = pitchY < top || pitchY > bottom
+  const y = Math.max(top, Math.min(bottom, pitchY))
+  const label = pitchY < top ? '▲ ' + note : pitchY > bottom ? '▼ ' + note : note
+  const badgeWidth = offscreen ? 49 : 38
+  const x = width - 5 - badgeWidth
+  const gold = '#dfaa45'
+  context.save()
+  context.globalAlpha = opacity
+  context.lineWidth = 1
+  context.strokeStyle = offscreen ? gold : theme.reference
+  if (offscreen) context.setLineDash([4, 4])
+  context.beginPath()
+  context.moveTo(left, y)
+  context.lineTo(x, y)
+  context.stroke()
+  context.setLineDash([])
+  if (progress > 0) {
+    const fillTo = left + (tip - left) * progress
+    const trail = context.createLinearGradient(left, y, tip, y)
+    trail.addColorStop(0, gold + '88')
+    trail.addColorStop(1, gold)
+    context.strokeStyle = trail
+    context.shadowColor = gold
+    context.shadowBlur = 7 + 7 * pulse
+    context.lineWidth = 2.5 + pulse
+    context.lineCap = 'round'
+    context.beginPath()
+    context.moveTo(left, y)
+    context.lineTo(fillTo, y)
+    context.stroke()
+    context.shadowBlur = 0
+  }
+  pill(context, x, y - 9, badgeWidth, 18, theme.highlight)
+  if (progress > 0) {
+    context.save()
+    context.clip()
+    context.fillStyle = gold + '77'
+    context.fillRect(x, y - 9, badgeWidth * progress, 18)
+    context.restore()
+  }
+  context.fillStyle = theme.text
+  context.fillText(label, x + badgeWidth / 2, y)
+  context.restore()
 }

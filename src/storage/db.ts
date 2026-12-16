@@ -40,6 +40,7 @@ export interface UserSettings {
   vocalRange: VocalRangeSettings
   timbre: Timbre
   pianoScale: ScaleKind
+  bpm: number
   volumeMode: VolumeMode
   mic: MicOptions
 }
@@ -58,8 +59,17 @@ export const defaultSettings: UserSettings = {
   },
   timbre: 'warmPiano',
   pianoScale: 'off',
+  bpm: 60,
   volumeMode: 'apartment',
   mic: { ...defaultMicOptions },
+}
+
+export const minBpm = 30
+export const maxBpm = 200
+
+export function normalizeBpm(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(minBpm, Math.min(maxBpm, Math.round(value))) : defaultSettings.bpm
 }
 
 function resultOf<T>(request: IDBRequest<T>): Promise<T> {
@@ -157,6 +167,7 @@ export class ClipRepository {
     return {
       ...defaultSettings,
       ...preferences,
+      bpm: normalizeBpm(preferences.bpm),
       vocalRange: { ...defaultSettings.vocalRange, ...preferences.vocalRange },
       referenceVolume: referenceVolumeVersion === undefined && volume === 0.55
         ? defaultSettings.referenceVolume : Math.max(0, Math.min(1, volume)),
@@ -166,7 +177,9 @@ export class ClipRepository {
   }
 
   saveSettings(settings: UserSettings) {
-    return this.write('settings', store => { store.put({ ...settings, referenceVolumeVersion: 1 }, 'user') })
+    return this.write('settings', store => {
+      store.put({ ...settings, bpm: normalizeBpm(settings.bpm), referenceVolumeVersion: 1 }, 'user')
+    })
   }
 
   async listProgress(): Promise<DailyProgress[]> {

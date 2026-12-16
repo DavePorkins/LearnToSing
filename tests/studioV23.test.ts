@@ -1,0 +1,81 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db'
+import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
+import { beatPeriod, followPitch, pitchRange } from '../src/ui/pitchView'
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('saved Studio tempo', () => {
+  it.each([
+    [undefined, 60], [NaN, 60], [Infinity, 60], ['120', 60],
+    [29, 30], [201, 200], [79.7, 80], [120, 120],
+  ])('normalizes %s to %d BPM', (value, bpm) => expect(normalizeBpm(value)).toBe(bpm))
+
+  it('loads legacy settings and round-trips the validated tempo through the settings store', async () => {
+    let saved: unknown = { language: 'en' }
+    const store = {
+      get: vi.fn(() => {
+        const request = { result: structuredClone(saved), onsuccess: () => {} }
+        queueMicrotask(() => request.onsuccess())
+        return request
+      }),
+      put: vi.fn((value: unknown) => { saved = structuredClone(value) }),
+    }
+    vi.stubGlobal('indexedDB', { open: () => {
+      const request = { result: {
+        transaction: () => {
+          const transaction = { objectStore: () => store, oncomplete: () => {} }
+          queueMicrotask(() => transaction.oncomplete())
+          return transaction
+        },
+      }, onsuccess: () => {} }
+      queueMicrotask(() => request.onsuccess())
+      return request
+    } })
+
+    const repository = new ClipRepository()
+    expect(await repository.loadSettings()).toMatchObject({ language: 'en', bpm: 60 })
+    await repository.saveSettings({ ...defaultSettings, bpm: 120 })
+    expect(store.put).toHaveBeenLastCalledWith(expect.objectContaining({ bpm: 120 }), 'user')
+    expect((await new ClipRepository().loadSettings()).bpm).toBe(120)
+    await repository.saveSettings({ ...defaultSettings, bpm: 240 })
+    expect((await repository.loadSettings()).bpm).toBe(200)
+    saved = { bpm: NaN }
+    expect((await repository.loadSettings()).bpm).toBe(60)
+  })
+})
+
+describe('Studio piano range', () => {
+  it('transposes the selected pitch class through every octave without a held voice', () => {
+    expect(Array.from({ length: 7 }, (_, octave) => pianoNoteInOctave(53, octave)))
+      .toEqual([17, 29, 41, 53, 65, 77, 89])
+    expect(pianoNoteInOctave(60, -1)).toBe(12)
+    expect(pianoNoteInOctave(59, 7)).toBe(95)
+  })
+
+  it('keeps both octaves inside C0–B6 and reveals targets outside the visible keyboard', () => {
+    expect(keyboardBase(6, 2)).toBe(5)
+    expect(keyboardBase(6, 1)).toBe(6)
+    expect(revealPianoTarget(3, 2, 60)).toBe(3)
+    expect(revealPianoTarget(3, 1, 60)).toBe(4)
+    expect(revealPianoTarget(3, 2, 95)).toBe(6)
+    expect(revealPianoTarget(6, 2, 12)).toBe(0)
+  })
+})
+
+describe('pitch canvas axes', () => {
+  it('uses the exact beat period at supported tempos', () => {
+    expect(beatPeriod(30)).toBe(2000)
+    expect(beatPeriod(60)).toBe(1000)
+    expect(beatPeriod(123) * 123).toBeCloseTo(60_000)
+    expect(beatPeriod(200)).toBe(300)
+  })
+
+  it('leaves nearby pitch changes inside the deadband and expands for a wider voice range', () => {
+    expect(followPitch(55, 57, 100, 2.5, 650)).toBe(55)
+    expect(followPitch(55, 61, 100, 2.5, 650)).toBeGreaterThan(55)
+    expect(followPitch(55, 61, 100, 2.5, 650)).toBeLessThan(56)
+    expect(pitchRange(55, 55, 54.8, 55.2, true)).toEqual({ min: 50.75, max: 59.25 })
+    expect(pitchRange(55, 55, 43, 62, false)).toEqual({ min: 41, max: 69 })
+  })
+})

@@ -24,13 +24,16 @@ export class VoiceTelemetry {
   private readonly brightnessScale: number
   private previousFrequency = 0
   private steadiness = 0
+  private fryFrames = 0
+  private fryConfidence = 0
 
   constructor(private readonly sampleRate: number) {
     this.binSize = Math.max(1, Math.round(sampleRate * 0.002))
     this.brightnessScale = sampleRate / (2 * Math.PI * 1600)
   }
 
-  update(samples: Float32Array, result: PitchEstimate & VoiceFeatures) {
+  update(samples: Float32Array, result: PitchEstimate & VoiceFeatures,
+    rawFrequency = result.frequency, pulseSamples = samples) {
     let sum = 0
     let energy = 0
     let differenceEnergy = 0
@@ -49,16 +52,24 @@ export class VoiceTelemetry {
     // The first difference emphasizes higher frequencies. Normalize by signal power
     // so increasing the microphone gain alone does not increase brightness.
     result.brightness = audible ? Math.min(1, this.brightnessScale * Math.sqrt(differenceEnergy / acEnergy)) : 0
-    result.vocalFry = audible && result.frequency <= 68
-      ? this.pulseStrength(samples, mean, Math.sqrt(acEnergy / samples.length)) : 0
+    // A rejected pitch jump is still evidence of voiced speech in this window.
+    const pulseStrength = audible && rawFrequency <= 65.5 ? this.pulseStrength(pulseSamples) : 0
+    if (pulseStrength > 0) {
+      if (++this.fryFrames >= 5) this.fryConfidence += (pulseStrength - this.fryConfidence) * 0.55
+    } else {
+      this.fryFrames = 0
+      this.fryConfidence = 0
+    }
+    result.vocalFry = this.fryConfidence
 
-    if (result.frequency > 0) {
+    if (result.frequency > 0 && result.vocalFry <= 0.5) {
       const motion = Math.abs(1200 * Math.log2(result.frequency / this.previousFrequency))
       const steady = Math.max(0, 1 - motion / 30)
       this.steadiness += (steady - this.steadiness) * (steady < this.steadiness ? 0.5 : 0.22)
       this.previousFrequency = result.frequency
     } else {
-      this.reset()
+      this.previousFrequency = 0
+      this.steadiness = 0
     }
     result.stability = this.steadiness
   }
@@ -66,36 +77,58 @@ export class VoiceTelemetry {
   reset() {
     this.previousFrequency = 0
     this.steadiness = 0
+    this.fryFrames = 0
+    this.fryConfidence = 0
   }
 
-  private pulseStrength(samples: Float32Array, mean: number, rms: number) {
-    const binSeconds = this.binSize / this.sampleRate
-    const minPeriod = 1 / 68
-    const maxPeriod = 1 / 20
+  private pulseStrength(samples: Float32Array) {
+    let sum = 0
+    let energy = 0
+    for (let i = 0; i < samples.length; i++) {
+      const sample = samples[i]
+      sum += sample
+      energy += sample * sample
+    }
+    const mean = sum / samples.length
+    const rms = Math.sqrt(Math.max(0, energy / samples.length - mean * mean))
+    if (!(rms >= 0.003)) return 0
+
+    const minPeriod = this.sampleRate / 65 - this.binSize
+    const maxPeriod = this.sampleRate / 20 + this.binSize
     let older = 0
     let previous = 0
     let lastPeak = -Infinity
-    let strength = 0
-    let periodicPulses = 0
-    let otherPulses = 0
+    let lastPeriod = 0
+    let runStart = 0
+    let intervals = 0
+    let prominence = 0
     for (let start = 0; start + this.binSize <= samples.length; start += this.binSize) {
       let peak = 0
       for (let i = start; i < start + this.binSize; i++) peak = Math.max(peak, Math.abs(samples[i] - mean))
       // Require sparse, prominent pulses so low hum and room rumble score poorly.
       if (previous > 2.5 * rms && previous >= older && previous > peak) {
-        const period = (start - lastPeak) / this.sampleRate
-        if (period >= minPeriod - binSeconds && period <= maxPeriod + binSeconds) {
-          periodicPulses++
-          strength = Math.max(strength, Math.min(1, (previous / rms - 2.5) / 2))
-        } else if (Number.isFinite(period)) {
-          otherPulses++
+        const period = start - lastPeak
+        if (period >= minPeriod && period <= maxPeriod) {
+          if (!intervals || Math.abs(period - lastPeriod) > Math.max(period, lastPeriod) * 0.35 + this.binSize) {
+            runStart = lastPeak
+            intervals = 0
+            prominence = 0
+          }
+          intervals++
+          lastPeriod = period
+          prominence += previous / rms
+        } else {
+          intervals = 0
         }
         lastPeak = start
       }
       older = previous
       previous = peak
     }
-    return periodicPulses ? strength * periodicPulses / (periodicPulses + otherPulses) : 0
+    // Overlapping hops can see the same burst repeatedly. Require a pulse train
+    // spanning at least 60 ms whose last pulse is recent enough to be ongoing.
+    if (intervals < 2 || lastPeak - runStart < this.sampleRate * 0.06 || samples.length - lastPeak > maxPeriod) return 0
+    return Math.min(1, 0.7 + (prominence / intervals - 2.5) * 0.15)
   }
 }
 
@@ -218,7 +251,7 @@ export class ContinuousPitchDetector {
   reset() { this.lastVoicedAt = -Infinity }
 }
 
-/** Confirm onsets and abrupt changes over four hops. Nearby notes and glides pass immediately. */
+/** Confirm onsets and jumps of two or more semitones over four hops. */
 export class SpikeProtector {
   private accepted = 0
   private candidate = 0
@@ -233,10 +266,13 @@ export class SpikeProtector {
     }
     this.silentFrames = 0
     const change = Math.abs(12 * Math.log2(frequency / this.accepted))
-    if (change >= 3.5) {
+    if (change >= 2 - 1e-9) {
       const step = Math.abs(12 * Math.log2(frequency / this.candidate))
-      this.candidateFrames = step < 1.5 ? this.candidateFrames + 1 : 1
-      this.candidate = frequency
+      if (this.candidateFrames && step < 1.5) this.candidateFrames++
+      else {
+        this.candidate = frequency
+        this.candidateFrames = 1
+      }
       // Emit an unvoiced frame so scoring and range stats never credit an unconfirmed pitch.
       if (this.candidateFrames < 4) return 0
     }

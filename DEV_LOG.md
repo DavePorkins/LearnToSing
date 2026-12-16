@@ -80,3 +80,18 @@
 5. **Visualisierung & Ästhetik:** Transparente Zwischensegmente wirken unruhig → Wunsch nach **Laserpointer-Ästhetik** mit weichem Glätten, nur noch `Auto` (tieferes Smart-Zoom beim Annähern) & `Voll` (ohne `Detail`), einstellbarer Scroll-Geschwindigkeit, wolkigem Full-Bleed-Icon ohne Android-Rand, wolkiger Theme-Vorschau (kein CD-Look) & dynamischem In-App-Logo.
 6. **Komfort am Handy:** Screen Wake Lock (Bildschirm bleibt an), Auto-Reconnect des Mikrofons nach Multitasking, `Auto / Hell / Dunkel`-Modus, Geräte-Auswahl (Mikrofon/Lautsprecher).
 7. **Persönliche Vision & Offenheit:** Manifest 1:1 festgehalten in [MANIFESTO_NOTES.md](file:///C:/Users/Splat/Documents/LearnToSing/MANIFESTO_NOTES.md) — `BuiltWithAI`-Badge, Open-Source-Einladung, Privacy-/Prompt-Injection-Hinweis, sicherer **Agent-Handoff-Export**, Gesangs-Glossar und späterer **WASM-Voice-Analysis-Moonshot** (`SwiftF0`, Vocal Fry M0, HNR, Spectral Tilt, Formanten).
+
+---
+
+## Laser-Canvas, NLMS-Fix & Handy-Komfort v2.2 (`83b3911` · 16.12.2026)
+
+- **Audio & Tracking (Codex C2):** Kopfhörer-Phantom-Ton-Bug in `nlms.ts` gefixt (Default `off`), allocation-freie Live-Timbre-Metriken (`brightness`, `vocalFry`, `stability`), `shiftHeldOctave`, Geräte-Enumeration (`listAudioDevices` / `setSinkId`), 250-ms-Mindesthaltedauer für `minMidi`/`maxMidi` & Synth-Bleed-Ausschluss aus `Routine`-Stats.
+- **Studio-UI (Codex C1):** Timbre-reaktiver Laser-Trace, `Auto`/`Voll`-Zoom, Null-Scroll-Studio (62–86 % Canvas-Höhe), fester Record-Toggle, Screen Wake Lock, Auto-Reconnect, wolkige Full-Bleed-Icons, `Auto/Hell/Dunkel` & Live-Debug-Hook (`window.__learn2singDebug`).
+- **Live-Browser-Test & Funde:** Gemeinsamer Preview-Browser zeigte klobige 1-Oktaven-Tasten am PC, zu grelles Logo im Dark-Mode, blaues Android-Tap-Highlight, unspulbare 4,6-MB-Aufnahmen, zappeliges Auto-Zoom & fehlendes Klavier im Trainer-Modus.
+
+---
+
+## Aufnahmen-Fix, BPM, Klavier+Trainer vereint & 2-Oktaven-Desktop v2.3 (16.12.2026)
+
+- **Audio & Aufnahmen (Codex C2):** 48 kbps Mono-Opus + WebM-Duration-Header-Patch (`281 KB` statt `4,6 MB` für 46 s + spulbar!), knackfreie `>= 25 ms`-Rampen von **C0 bis B6**, strengere nachhaltige **M0-Vocal-Fry**-Erkennung (keine Sprech-Artefakte mehr).
+- **Studio-UI (Codex C1):** `-webkit-tap-highlight-color: transparent`, echte **30–200 BPM-Taktung**, ruhigeres Auto-Zoom + Off-Screen-Zielpfeile (`▲`/`▼`) am Rand, klare **`M0 · Fry`**-Anzeige, **Klavier bleibt im Trainer sichtbar** (Zielnote leuchtet auf der Tastatur + Halte-Fortschritt füllt sich direkt im Canvas), Oktaven **`0–6`** (mit Oktavwechsel auch ohne `Halten`), **2 Oktaven auf Tablet & Desktop (`≥ 720 px`)**, Quick-Mikrofon-Popover direkt am Mikro-Icon & harmonisierte Pastell-Icons.

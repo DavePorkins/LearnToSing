@@ -77,6 +77,16 @@ it.each([2, 3, 4])('rejects three transient %ix harmonics but accepts a real hel
   expect(stability.update(high)).toBe(high)
 })
 
+it.each([-12, -2, 2, 12])('suppresses one- and two-frame speech jumps of %i semitones', semitones => {
+  const stability = new SpikeProtector()
+  for (let i = 0; i < 4; i++) stability.update(220)
+  const spike = midiToHz(57 + semitones)
+  for (const frames of [1, 2]) {
+    for (let i = 0; i < frames; i++) expect(stability.update(spike)).toBe(0)
+    expect(stability.update(220)).toBe(220)
+  }
+})
+
 it('passes a continuous two-octave glide without lag after onset', () => {
   const stability = new SpikeProtector()
   for (let i = 0; i < 4; i++) stability.update(110)
@@ -160,6 +170,24 @@ describe('live voice telemetry', () => {
     return frame
   }
 
+  function readPulseTrain(seconds: number, centers: number[], amplitude = 0.18) {
+    telemetry.reset()
+    pitch.reset()
+    const audio = Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) =>
+      centers.reduce((sum, center) => {
+        const distance = (i / rate - center) / 0.001
+        return Math.abs(distance) < 4 ? sum + amplitude * Math.exp(-(distance ** 2)) : sum
+      }, 0))
+    const readings: number[] = []
+    for (let end = rate * 0.16; end <= audio.length; end += rate * 0.016) {
+      const recent = audio.subarray(end - rate * 0.064, end)
+      pitch.detect(recent, frame, end / rate)
+      telemetry.update(recent, frame, frame.frequency, audio.subarray(end - rate * 0.16, end))
+      readings.push(frame.vocalFry)
+    }
+    return readings
+  }
+
   it('responds to high partials and stays level-independent', () => {
     const dark = read(signal(rate, 220, [0.2, 0.01])).brightness
     const ringing = signal(rate, 220, [0.2, 0.1, 0.15, 0.18, 0.16, 0.15])
@@ -171,18 +199,26 @@ describe('live voice telemetry', () => {
     expect(read(new Float32Array(ringing.length)).brightness).toBe(0)
   })
 
-  it('scores sparse, irregular low pulses while rejecting silence, hum and a single impulse', () => {
-    const pulses = [4, 25, 54].map(ms => ms * rate / 1000)
-    const signalLength = Math.ceil(rate * 0.064)
-    const fry = Float32Array.from({ length: signalLength }, (_, i) =>
-      pulses.reduce((sum, center) => sum + 0.22 * Math.exp(-(((i - center) / 10) ** 2)), 0))
-    expect(read(fry).frequency).toBe(0)
-    expect(frame.vocalFry).toBeGreaterThan(0.65)
-    expect(frame.vocalFry).toBeLessThanOrEqual(1)
-    expect(read(signal(rate, 45, [0.2])).vocalFry).toBe(0)
-    expect(read(signal(rate, 220, [0.2, 0.12])).vocalFry).toBe(0)
-    expect(read(fry.map((sample, i) => i < rate * 0.012 ? sample : 0)).vocalFry).toBe(0)
-    expect(read(new Float32Array(signalLength)).vocalFry).toBe(0)
+  it.each([20, 38, 65])('confirms a sustained %i Hz pulse train and then clears it on silence', frequency => {
+    const centers = Array.from({ length: Math.floor(frequency * 0.55) }, (_, i) =>
+      0.007 + i / frequency + (i % 3 - 1) * (frequency === 38 ? 0.0025 : 0))
+    const readings = readPulseTrain(0.8, centers)
+    expect(readings.slice(0, 4)).toEqual([0, 0, 0, 0])
+    expect(Math.min(...readings.slice(9, 23))).toBeGreaterThan(0.65)
+    expect(Math.max(...readings)).toBeLessThanOrEqual(1)
+    expect(readings.at(-1)).toBe(0)
+  })
+
+  it('rejects brief and irregular consonant-like bursts, quiet pulses, hum and voiced sound', () => {
+    for (const centers of [[0.160], [0.160, 0.184, 0.208], [0.12, 0.15, 0.198, 0.217, 0.306]]) {
+      expect(Math.max(...readPulseTrain(0.42, centers))).toBe(0)
+    }
+    const quiet = Array.from({ length: 16 }, (_, i) => 0.01 + i / 40)
+    expect(Math.max(...readPulseTrain(0.44, quiet, 0.003))).toBe(0)
+    for (let i = 0; i < 7; i++) {
+      expect(read(signal(rate, 45, [0.2]), i * 0.016).vocalFry).toBe(0)
+      expect(read(signal(rate, 220, [0.2, 0.12]), i * 0.016).vocalFry).toBe(0)
+    }
   })
 
   it('builds stability for a held pitch, fades on glides, and resets on silence', () => {

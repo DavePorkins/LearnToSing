@@ -1,13 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { ReferenceSynth } from '../audio/synth'
+import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
 import type { Studio } from './useStudio'
 
 const white = [0, 2, 4, 5, 7, 9, 11]
 const black = [{ offset: 1, position: 1 }, { offset: 3, position: 2 }, { offset: 6, position: 4 },
   { offset: 8, position: 5 }, { offset: 10, position: 6 }]
 const keyboard = ['A', 'W', 'S', 'E', 'D', 'F', 'T', 'G', 'Y', 'H', 'U', 'J']
-const octaves = [2, 3, 4, 5]
 
 interface KeyPress {
   midi: number
@@ -16,17 +16,36 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean }) {
+export function PianoBar({ studio, blocked, target }: { studio: Studio; blocked: boolean; target?: number }) {
   const { copy, settings } = studio
   const { t } = copy
   const [octave, setOctave] = useState(3)
+  const [octaveCount, setOctaveCount] = useState(() => window.matchMedia('(min-width: 720px)').matches ? 2 : 1)
   const [hold, setHold] = useState(false)
   const [held, setHeld] = useState<number>()
   const [pressed, setPressed] = useState<number[]>([])
   const heldRef = useRef<{ midi: number; reference?: ReferenceSynth } | undefined>(undefined)
   const keys = useRef(new Map<string, KeyPress>())
   const deferredTouches = useRef(new Set<number>())
-  const firstMidi = (octave + 1) * 12
+  const selected = studio.referenceMidi ?? settings.targetMidi
+  const firstMidi = pianoNoteInOctave(12, keyboardBase(octave, octaveCount))
+  const shortcutMidi = pianoNoteInOctave(12, octave)
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 720px)')
+    const resize = () => setOctaveCount(media.matches ? 2 : 1)
+    media.addEventListener('change', resize)
+    resize()
+    return () => media.removeEventListener('change', resize)
+  }, [])
+
+  useEffect(() => {
+    if (target !== undefined) setOctave(current => revealPianoTarget(current, octaveCount, target))
+  }, [target, octaveCount])
+
+  useEffect(() => {
+    if (target === undefined) setOctave(current => revealPianoTarget(current, octaveCount, selected))
+  }, [target, octaveCount, selected])
 
   function finish(id: string, cancel = false) {
     const key = keys.current.get(id)
@@ -51,14 +70,25 @@ export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean
   }
 
   function changeOctave(value: number) {
-    if (!octaves.includes(value) || value === octave) return
-    const delta = (value - octave) * 12
-    const carried: { midi: number; reference?: ReferenceSynth }[] = Array.from(keys.current.values()).filter(key => !key.ended)
-    if (heldRef.current) carried.push(heldRef.current)
-    for (const reference of new Set(carried.map(key => key.reference))) reference?.shiftHeldOctave(delta)
-    const active = carried.find(key => key.midi === studio.referenceMidi) ?? carried.at(-1)
-    if (active) studio.setReference(active.midi + delta)
+    if (value < minPianoOctave || value > maxPianoOctave || value === octave) return
+    const nextNote = pianoNoteInOctave(selected, value)
+    const delta = nextNote - selected
+    const fits = (midi: number) => {
+      const shifted = pianoOctave(midi + delta)
+      return shifted >= minPianoOctave && shifted <= maxPianoOctave
+    }
+    for (const [id, key] of keys.current) {
+      if (!key.ended && !fits(key.midi)) finish(id, true)
+    }
+    const carried = Array.from(keys.current.values()).filter(key => !key.ended)
+    const drone = heldRef.current
+    if (drone && !fits(drone.midi)) stopHeld()
+    const references = new Set(carried.map(key => key.reference))
+    references.add(heldRef.current?.reference)
+    for (const reference of references) reference?.shiftHeldOctave(delta)
     for (const key of carried) key.midi += delta
+    if (heldRef.current) heldRef.current.midi += delta
+    studio.setReference(nextNote)
     setHeld(heldRef.current?.midi)
     setPressed(Array.from(keys.current.values()).filter(key => !key.ended).map(key => key.midi))
     setOctave(value)
@@ -114,7 +144,7 @@ export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean
     const index = keyboard.indexOf(event.code.replace(/^Key/, ''))
     if (index < 0) return
     event.preventDefault()
-    void press(firstMidi + index, event.code)
+    void press(shortcutMidi + index, event.code)
   })
   const keyUp = useEffectEvent((event: KeyboardEvent) => finish(event.code))
   const release = useEffectEvent(() => releaseKeys())
@@ -141,10 +171,13 @@ export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean
 
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
-    const label = copy.note(midi)
+    const targetKey = midi === target
+    const label = targetKey ? t.targetNote + ' · ' + copy.note(midi) : copy.note(midi)
+    const shortcut = keyboard[midi - shortcutMidi]
     return <button type="button" className={'piano-key ' + className} key={offset}
       style={{ '--key-position': position } as CSSProperties}
-      aria-label={label} aria-keyshortcuts={keyboard[offset]} aria-pressed={pressed.includes(midi) || held === midi}
+      aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={pressed.includes(midi) || held === midi}
+      data-selected={midi === selected} data-target={targetKey}
       onPointerDown={event => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -173,15 +206,18 @@ export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean
         if (!keys.current.get(id)?.ended) finish(id, true)
       }}
       onClick={event => { if (event.detail === 0) void press(midi, 'activation-' + midi, true) }}>
-      <span>{label}</span><kbd aria-hidden="true">{keyboard[offset]}</kbd>
+      <span>{copy.note(midi)}</span>{shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
     </button>
   }
 
   return <section className="piano-bar" aria-label={t.piano}>
     <div className="piano-controls">
       <div className="pills octave-pills" role="group" aria-label={t.octave}>
-        {octaves.map(value => <button type="button" key={value} aria-pressed={value === octave}
-          title={copy.note((value + 1) * 12)} onClick={() => changeOctave(value)}>{value}</button>)}
+        <button type="button" disabled={octave === minPianoOctave} aria-label={t.lowerOctave}
+          onClick={() => changeOctave(octave - 1)}>‹</button>
+        <output>{t.pianoOctave(octave)}</output>
+        <button type="button" disabled={octave === maxPianoOctave} aria-label={t.higherOctave}
+          onClick={() => changeOctave(octave + 1)}>›</button>
       </div>
       <button type="button" className="hold-button" aria-pressed={hold} onClick={() => {
         releaseKeys()
@@ -205,9 +241,11 @@ export function PianoBar({ studio, blocked }: { studio: Studio; blocked: boolean
           onChange={event => studio.updateSettings({ referenceVolume: Number(event.currentTarget.value) / 100 })} />
       </div>
     </div>
-    <div className="keyboard">
-      {white.map((offset, index) => key(offset, 'white-key', index))}
-      {black.map(({ offset, position }) => key(offset, 'black-key', position))}
+    <div className="keyboard" style={{ '--white-keys': octaveCount * white.length } as CSSProperties}>
+      {Array.from({ length: octaveCount }, (_, index) =>
+        white.map((offset, position) => key(index * 12 + offset, 'white-key', index * 7 + position)))}
+      {Array.from({ length: octaveCount }, (_, index) =>
+        black.map(({ offset, position }) => key(index * 12 + offset, 'black-key', index * 7 + position)))}
     </div>
   </section>
 }

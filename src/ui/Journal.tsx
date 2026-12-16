@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { patchWebmDuration } from '../audio/webmDuration'
 import type { Clip } from '../storage/db'
 import type { Studio } from './useStudio'
 
@@ -12,15 +13,29 @@ function extension(mimeType: string) {
 function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
   const { copy } = studio
   const { t } = copy
-  const [url, setUrl] = useState('')
+  const [playback, setPlayback] = useState<{ source: Blob; url: string }>()
+  const url = playback?.source === clip.blob ? playback.url : ''
   const [label, setLabel] = useState(clip.label)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
-    const next = URL.createObjectURL(clip.blob)
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [clip.blob])
+    let active = true
+    let objectUrl: string | undefined
+    const show = (blob: Blob) => {
+      if (!active) return
+      objectUrl = URL.createObjectURL(blob)
+      setPlayback({ source: clip.blob, url: objectUrl })
+    }
+    if (clip.mimeType.startsWith('audio/webm')) {
+      void patchWebmDuration(clip.blob, clip.durationMs).then(show, () => show(clip.blob))
+    } else {
+      show(clip.blob)
+    }
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [clip.blob, clip.durationMs, clip.mimeType])
 
   return <article className="clip-row">
     <div className="clip-details">

@@ -13,8 +13,10 @@ declare function registerProcessor(name: string, processor: typeof AudioWorkletP
 class PitchWorklet extends AudioWorkletProcessor {
   private readonly stride = Math.max(1, Math.round(sampleRate / 16000))
   private readonly analysisRate = sampleRate / this.stride
-  private readonly analysis = new Float32Array(Math.ceil(this.analysisRate * 0.064))
+  // A 160 ms window holds at least three pulses even at 20 Hz.
+  private readonly analysis = new Float32Array(Math.ceil(this.analysisRate * 0.16))
   private readonly ordered = new Float32Array(this.analysis.length)
+  private readonly pitchWindow = this.ordered.subarray(this.ordered.length - Math.ceil(this.analysisRate * 0.064))
   private readonly detector = new ContinuousPitchDetector(this.analysisRate)
   private readonly canceller = new ReferenceCanceller(this.analysisRate)
   private readonly spikeProtector = new SpikeProtector()
@@ -93,13 +95,16 @@ class PitchWorklet extends AudioWorkletProcessor {
       if (++this.hopCount === this.hop) {
         const frame = this.message.frame
         frame.timestamp = (currentFrame + index + 1) / sampleRate
-        if (this.analysisCount === this.analysis.length) {
-          for (let i = 0; i < this.ordered.length; i++) {
+        if (this.analysisCount >= this.pitchWindow.length) {
+          for (let i = this.ordered.length - this.analysisCount; i < this.ordered.length; i++) {
             this.ordered[i] = this.analysis[(this.analysisWrite + i) % this.analysis.length]
           }
-          this.detector.detect(this.ordered, frame, frame.timestamp)
-          frame.frequency = this.spikeProtector.update(frame.frequency)
-          this.telemetry.update(this.ordered, frame)
+          this.detector.detect(this.pitchWindow, frame, frame.timestamp)
+          const rawFrequency = frame.frequency
+          frame.frequency = this.spikeProtector.update(rawFrequency)
+          this.telemetry.update(this.pitchWindow, frame, rawFrequency,
+            this.analysisCount === this.analysis.length ? this.ordered : this.pitchWindow)
+          if (frame.vocalFry > 0.5) frame.frequency = 0
         }
         frame.rms = Math.sqrt(this.nativeEnergy / this.hop)
         frame.peak = this.nativePeak

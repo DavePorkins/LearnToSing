@@ -115,8 +115,6 @@ export function App() {
             {(['piano', 'trainer'] as const).map(mode => <button key={mode} type="button"
               aria-pressed={deck === mode} onClick={() => {
                 if (mode === deck) return
-                studio.silence()
-                studio.setRecordingTarget(mode === 'piano' ? studio.referenceMidi : undefined)
                 setDeck(mode)
               }}>{t[mode]}</button>)}
           </div>
@@ -176,7 +174,7 @@ function Logo() {
         <stop stopColor="var(--lilac)" /><stop offset="1" stopColor="var(--highlight)" />
       </linearGradient>
       <linearGradient id="brand-wave">
-        <stop stopColor="var(--accent)" /><stop offset="1" stopColor="var(--trace)" />
+        <stop stopColor="var(--logoWaveStart)" /><stop offset="1" stopColor="var(--logoWaveEnd)" />
       </linearGradient>
     </defs>
     <circle cx="16" cy="16" r="15" fill="url(#brand-cloud)" />

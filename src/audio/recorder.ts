@@ -1,6 +1,7 @@
 import type { RecordingInput } from './audioEngine'
 import type { PcmSnapshot, PitchCommand, PitchMessage } from './pitchProtocol'
 import { encodeWav } from './wavEncoder'
+import { patchWebmDuration } from './webmDuration'
 
 export interface RecordedAudio {
   blob: Blob
@@ -13,12 +14,21 @@ export interface ActiveRecording {
 }
 
 const mimeTypes = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
+const audioBitsPerSecond = 48000
+
+function createRecorder(stream: MediaStream, mimeType: string) {
+  try {
+    return new MediaRecorder(stream, { mimeType, audioBitsPerSecond })
+  } catch {
+    return new MediaRecorder(stream, { mimeType })
+  }
+}
 
 export function startRecording(input: RecordingInput): ActiveRecording {
   if (typeof MediaRecorder !== 'undefined') {
     for (const mimeType of mimeTypes) {
       try {
-        if (MediaRecorder.isTypeSupported(mimeType)) return recordMedia(new MediaRecorder(input.stream, { mimeType }))
+        if (MediaRecorder.isTypeSupported(mimeType)) return recordMedia(createRecorder(input.stream, mimeType))
       } catch {
         // A browser can advertise a codec it cannot initialize with this stream.
       }
@@ -45,7 +55,14 @@ function recordMedia(recorder: MediaRecorder): ActiveRecording {
         return
       }
       const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0].type })
-      resolve({ blob, durationMs: Math.round((ended || performance.now()) - started) })
+      const durationMs = Math.round((ended || performance.now()) - started)
+      if (blob.type.startsWith('audio/webm')) {
+        void patchWebmDuration(blob, durationMs).then(
+          patched => resolve({ blob: patched, durationMs }), () => resolve({ blob, durationMs }),
+        )
+      } else {
+        resolve({ blob, durationMs })
+      }
     }
     recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data) }
     recorder.onerror = () => settle(new Error('MediaRecorder failed'))

@@ -8,7 +8,7 @@ import type { ActiveRecording } from '../audio/recorder'
 import { ReferenceSynth } from '../audio/synth'
 import { trainerMaxMidi, trainerMinMidi } from '../curriculum/trainer'
 import { locale } from '../i18n'
-import { ClipRepository, defaultSettings } from '../storage/db'
+import { ClipRepository, defaultSettings, normalizeBpm } from '../storage/db'
 import type { Clip, UserSettings } from '../storage/db'
 import { ProgressTracker } from '../storage/progress'
 import type { DailyProgress } from '../storage/progress'
@@ -40,7 +40,7 @@ declare global {
 type TimedPitch = PitchFrame & { time: number; midi: number; visualMidi: number }
 
 export class PitchHistory {
-  private readonly frames = new Array<TimedPitch | undefined>(512)
+  private readonly frames = new Array<TimedPitch | undefined>(768)
   private cursor = 0
   private offset?: number
   private lastVoice?: TimedPitch
@@ -314,6 +314,7 @@ export function useStudio(tab: Tab, checking: boolean) {
   }, [tab, checking, tracker, flushProgress])
 
   function updateSettings(update: Partial<UserSettings>) {
+    if (update.bpm !== undefined) update = { ...update, bpm: normalizeBpm(update.bpm) }
     if (!ready) preLoadSettings.current = { ...preLoadSettings.current, ...update }
     const value = { ...settingsRef.current, ...update }
     settingsRef.current = value
@@ -345,6 +346,12 @@ export function useStudio(tab: Tab, checking: boolean) {
       engine.stopMic()
       void beginMic()
     }
+  }
+
+  function pickInput(deviceId: string) {
+    const options = settingsRef.current.mic
+    updateMic({ ...options, inputDeviceId: deviceId || undefined })
+    if (mic === 'off') void beginMic()
   }
 
   async function pickOutput(deviceId: string) {
@@ -477,8 +484,8 @@ export function useStudio(tab: Tab, checking: boolean) {
   const trackedRange = trackedMin < trackedMax ? { minMidi: trackedMin, maxMidi: trackedMax } : undefined
 
   return {
-    settings, copy, updateSettings, engine, updateMic, pickOutput, getSynth, history, resolvedMode, zoom, setZoom,
-    referenceMidi, setReference, trackReferenceCue, setRecordingTarget: (midi?: number) => { recordingTarget.current = midi },
+    settings, copy, updateSettings, engine, updateMic, pickInput, pickOutput, getSynth, history, resolvedMode, zoom, setZoom,
+    referenceMidi, setReference, trackReferenceCue,
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
     recording, recordedAt, clipSaved, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
