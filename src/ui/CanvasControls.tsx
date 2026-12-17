@@ -132,8 +132,9 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
           </svg>
           <span className="lab-label">{t.analysisLab}</span>
         </button>
-        {panel === 'lab' && <div className="canvas-popover lab-popover" id={labId} role="group" aria-label={t.analysisLabTitle}>
-          <p className="secondary mic-mode-hint">{t.analysisHint}</p>
+        {panel === 'lab' && <div className="canvas-popover lab-popover" id={labId} role="group"
+          aria-label={t.analysisLabTitle} aria-describedby={labId + '-hint'}>
+          <p className="secondary mic-mode-hint" id={labId + '-hint'}>{t.analysisHint}</p>
           <div className="lab-layer-list">
             {analysisLayers.map(layer => <button key={layer} type="button" aria-pressed={layers[layer]}
               onClick={() => onToggleLayer(layer)}>

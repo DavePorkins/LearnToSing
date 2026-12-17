@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { OnsetKind, VibratoStatus, VoiceAnalysisFrame, VowelZone } from '../audio/voiceAnalysis'
 import type { Studio } from './useStudio'
 
-export const analysisLayers = ['color', 'clarity', 'vibrato', 'spectrum', 'vowels'] as const
+export const analysisLayers = ['spectrogram', 'color', 'clarity', 'vibrato', 'spectrum', 'vowels'] as const
 export type AnalysisLayer = (typeof analysisLayers)[number]
 export type AnalysisLayersState = Record<AnalysisLayer, boolean>
 
 const storageKey = 'learn2sing.analysisLayers'
 
 export const defaultAnalysisLayers: AnalysisLayersState = {
+  spectrogram: false,
   color: false,
   clarity: false,
   vibrato: false,
@@ -22,6 +23,7 @@ export function loadAnalysisLayers(): AnalysisLayersState {
     if (!raw) return { ...defaultAnalysisLayers }
     const parsed = JSON.parse(raw) as Partial<Record<AnalysisLayer, unknown>>
     return {
+      spectrogram: Boolean(parsed.spectrogram),
       color: Boolean(parsed.color),
       clarity: Boolean(parsed.clarity),
       vibrato: Boolean(parsed.vibrato),
@@ -107,7 +109,7 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
 }) {
   const { copy, engine } = studio
   const { t } = copy
-  const active = visible && hasActiveAnalysisLayer(layers)
+  const active = visible && (layers.color || layers.clarity || layers.vibrato || layers.spectrum || layers.vowels)
   const [snapshot, setSnapshot] = useState<HudSnapshot>(idleSnapshot)
   const lastPublish = useRef(0)
   const lastVoiced = useRef(0)

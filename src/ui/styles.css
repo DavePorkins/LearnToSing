@@ -186,6 +186,8 @@ button.studio-pill.stop-pill::before {
   display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
   pointer-events: none;
 }
+.analysis-overlay:has(.analysis-dock) { bottom: 50px; overflow: clip; }
+.pitch-canvas:has(.canvas-status) .analysis-overlay:has(.analysis-dock) { bottom: 66px; }
 .analysis-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .analysis-chip {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;

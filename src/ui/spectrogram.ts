@@ -1,0 +1,154 @@
+import { micFftSize } from '../audio/audioEngine'
+import type { AudioEngine } from '../audio/audioEngine'
+import { midiToHz } from '../audio/pitchMath'
+import type { ResolvedMode } from './themes'
+
+const columns = 320
+const columnMs = 20
+const minMidi = 24
+const maxMidi = 108
+const rowsPerSemitone = 2
+const rows = (maxMidi - minMidi) * rowsPerSemitone + 1
+const floorDb = -82
+const peakDb = -18
+
+function makePalette(stops: number[][], maxAlpha: number) {
+  const rgba = new Uint8ClampedArray(256 * 4)
+  for (let i = 0; i < 256; i++) {
+    const level = i / 255
+    const position = level * (stops.length - 1)
+    const first = Math.min(stops.length - 2, Math.floor(position))
+    for (let channel = 0; channel < 3; channel++) {
+      rgba[i * 4 + channel] = stops[first][channel]
+        + (stops[first + 1][channel] - stops[first][channel]) * (position - first)
+    }
+    rgba[i * 4 + 3] = 255 * maxAlpha * level ** 1.3
+  }
+  return rgba
+}
+
+const makePalettes = () => ({
+  dark: makePalette([
+    [35, 18, 83], [67, 45, 193], [22, 111, 247], [38, 224, 240],
+    [35, 213, 144], [255, 206, 93], [255, 109, 112], [251, 91, 198],
+  ], 0.78),
+  light: makePalette([
+    [206, 195, 249], [163, 146, 242], [106, 182, 239], [24, 170, 161],
+    [241, 161, 52], [198, 45, 131],
+  ], 0.58),
+})
+let cachedPalettes: ReturnType<typeof makePalettes> | undefined
+
+function finiteDb(db: number) {
+  return Number.isFinite(db) ? db : -120
+}
+
+function spectrumLevel(bins: Float32Array, bin: number) {
+  const lower = Math.floor(bin)
+  if (lower + 1 >= bins.length) return 0
+  const low = finiteDb(bins[lower])
+  const db = low + (finiteDb(bins[lower + 1]) - low) * (bin - lower)
+  const level = Math.max(0, Math.min(1, (db - floorDb) / (peakDb - floorDb)))
+  return Math.round(255 * level ** 0.85)
+}
+
+interface PlotBounds {
+  left: number
+  tip: number
+  top: number
+  bottom: number
+}
+
+/** A byte per half-semitone, with each column indexed by a 20 ms timestamp. */
+export class LiveSpectrogram {
+  private readonly bins = new Float32Array(micFftSize / 2)
+  private readonly rowBins = new Float64Array(rows)
+  private readonly levels = new Uint8Array(columns * rows)
+  private readonly palettes = cachedPalettes ??= makePalettes()
+  private readonly texture = document.createElement('canvas')
+  private readonly raster: CanvasRenderingContext2D | null
+  private readonly image: ImageData | undefined
+  private sampleRate = 0
+  private firstSlot = 0
+  private lastSlot = -Infinity
+  private mode?: ResolvedMode
+
+  constructor(private readonly engine: Pick<AudioEngine, 'readSpectrum'>) {
+    // Duplicate the texture so a wrapped window can be drawn in one smooth pass.
+    this.texture.width = columns * 2
+    this.texture.height = rows
+    this.raster = this.texture.getContext('2d')
+    this.image = this.raster?.createImageData(1, rows)
+  }
+
+  draw(context: CanvasRenderingContext2D, plot: PlotBounds, range: { min: number; max: number },
+    now: number, duration: number, mode: ResolvedMode) {
+    if (!this.raster) return
+    const changedFrom = this.capture(now)
+    const repaintFrom = mode === this.mode ? changedFrom : this.firstSlot
+    for (let slot = repaintFrom; slot <= this.lastSlot; slot++) this.paintColumn(slot % columns, mode)
+    this.mode = mode
+
+    const start = Math.max(now - duration, this.firstSlot * columnMs)
+    const end = Math.min(now, (this.lastSlot + 1) * columnMs)
+    const high = Math.min(range.max, maxMidi + 0.5 / rowsPerSemitone)
+    const low = Math.max(range.min, minMidi - 0.5 / rowsPerSemitone)
+    if (end <= start || high <= low) return
+    const xScale = (plot.tip - plot.left) / duration
+    const yScale = (plot.bottom - plot.top) / (range.max - range.min)
+    const sourceX = this.firstSlot % columns + (start / columnMs - this.firstSlot)
+    const sourceY = (maxMidi - high) * rowsPerSemitone + 0.5
+    context.save()
+    context.imageSmoothingEnabled = true
+    context.drawImage(this.texture,
+      sourceX, sourceY, (end - start) / columnMs, (high - low) * rowsPerSemitone,
+      plot.tip + (start - now) * xScale, plot.top + (range.max - high) * yScale,
+      (end - start) * xScale, (high - low) * yScale)
+    context.restore()
+  }
+
+  private capture(now: number) {
+    if (Math.floor(now / columnMs) <= this.lastSlot) return Infinity
+    const frame = this.engine.readSpectrum(this.bins)
+    if (!frame) return Infinity
+    const slot = Math.floor(frame.time / columnMs)
+    if (slot <= this.lastSlot) return Infinity
+    if (frame.sampleRate !== this.sampleRate) {
+      this.sampleRate = frame.sampleRate
+      for (let row = 0; row < rows; row++) {
+        this.rowBins[row] = midiToHz(maxMidi - row / rowsPerSemitone) * micFftSize / this.sampleRate
+      }
+    }
+
+    const reset = slot - this.lastSlot >= columns
+    const from = reset ? slot : this.lastSlot + 1
+    const offset = (slot % columns) * rows
+    for (let row = 0; row < rows; row++) this.levels[offset + row] = spectrumLevel(this.bins, this.rowBins[row])
+    // Fill an ordinary missed paint (e.g. at 30 Hz), and leave longer capture gaps transparent.
+    for (let missed = from; missed < slot; missed++) {
+      const start = (missed % columns) * rows
+      if (slot - this.lastSlot <= 3) this.levels.copyWithin(start, offset, offset + rows)
+      else this.levels.fill(0, start, start + rows)
+    }
+    this.firstSlot = reset ? slot : Math.max(this.firstSlot, slot - columns + 1)
+    this.lastSlot = slot
+    return from
+  }
+
+  private paintColumn(column: number, mode: ResolvedMode) {
+    if (!this.image || !this.raster) return
+    const palette = this.palettes[mode]
+    const pixels = this.image.data
+    const offset = column * rows
+    for (let row = 0; row < rows; row++) {
+      const color = this.levels[offset + row] * 4
+      const pixel = row * 4
+      pixels[pixel] = palette[color]
+      pixels[pixel + 1] = palette[color + 1]
+      pixels[pixel + 2] = palette[color + 2]
+      pixels[pixel + 3] = palette[color + 3]
+    }
+    this.raster.putImageData(this.image, column, 0)
+    this.raster.putImageData(this.image, column + columns, 0)
+  }
+}

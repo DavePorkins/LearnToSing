@@ -7,6 +7,9 @@ import type { MicOptions } from './micOptions'
 import { VoiceAnalyzer } from './voiceAnalysis'
 import type { VoiceAnalysisFrame } from './voiceAnalysis'
 
+export const micFftSize = 4096
+const voiceAnalysisSize = 2048
+
 export interface RecordingInput {
   stream: MediaStream
   port: MessagePort
@@ -24,6 +27,7 @@ interface MicSession extends RecordingInput {
   recorder: AudioWorkletNode
   analyser: AnalyserNode
   analysisBuffer: Float32Array<ArrayBuffer>
+  analysisTail: Float32Array<ArrayBuffer>
   analyzer: VoiceAnalyzer
   sink: GainNode
 }
@@ -93,6 +97,14 @@ export class AudioEngine {
   onAnalysis(listener: (frame: VoiceAnalysisFrame) => void) {
     this.analysisListeners.add(listener)
     return () => { this.analysisListeners.delete(listener) }
+  }
+
+  /** Pulls mic FFT bins into a caller-owned buffer. Time shares the canvas's performance clock. */
+  readSpectrum(targetDb: Float32Array<ArrayBuffer>) {
+    const session = this.session
+    if (!session || this.context?.state !== 'running' || targetDb.length !== session.analyser.frequencyBinCount) return
+    session.analyser.getFloatFrequencyData(targetDb)
+    return { sampleRate: session.sampleRate, time: performance.now() }
   }
 
   onMicState(listener: (state: MicState) => void) {
@@ -317,10 +329,11 @@ export class AudioEngine {
       channelCountMode: 'explicit',
     })
     const analyser = context.createAnalyser()
-    analyser.fftSize = 2048
-    analyser.smoothingTimeConstant = 0
-    const analysisBuffer = new Float32Array(new ArrayBuffer(analyser.fftSize * Float32Array.BYTES_PER_ELEMENT))
-    const analyzer = new VoiceAnalyzer(context.sampleRate, analyser.fftSize)
+    analyser.fftSize = micFftSize
+    analyser.smoothingTimeConstant = 0.25
+    const analysisBuffer = new Float32Array(analyser.fftSize)
+    const analysisTail = analysisBuffer.subarray(analyser.fftSize - voiceAnalysisSize)
+    const analyzer = new VoiceAnalyzer(context.sampleRate, voiceAnalysisSize)
     sink.gain.value = 0
     source.connect(input)
     input.connect(worklet, 0, 0)
@@ -341,7 +354,7 @@ export class AudioEngine {
     this.previousFrame = 0
     this.lastAnalysisAt = -Infinity
     const session = { stream: destination.stream, track, source, input, leveler, gate, limiter, worklet, recorder,
-      analyser, analysisBuffer, analyzer, sink, sampleRate: context.sampleRate, port: recorder.port }
+      analyser, analysisBuffer, analysisTail, analyzer, sink, sampleRate: context.sampleRate, port: recorder.port }
     this.session = session
     track.addEventListener('ended', () => {
       if (this.session === session) this.stopMic('interrupted')
@@ -359,7 +372,7 @@ export class AudioEngine {
           this.lastAnalysisAt = data.frame.timestamp
           session.analyser.getFloatTimeDomainData(session.analysisBuffer)
           const frequency = data.frame.isLikelyReference ? 0 : data.frame.frequency
-          const analysis = session.analyzer.analyze(session.analysisBuffer, frequency, data.frame.clarity, data.frame.timestamp)
+          const analysis = session.analyzer.analyze(session.analysisTail, frequency, data.frame.clarity, data.frame.timestamp)
           for (const listener of this.analysisListeners) listener(analysis)
         }
       }

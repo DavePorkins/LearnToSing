@@ -69,6 +69,7 @@ function trainerForG3() {
 describe('speaker mode pitch worklet', () => {
   it.each([
     ['aec', 0, false],
+    ['aec', 0.08, false],
     ['aec', 0.48, false],
     ['nlms', 0.48, false],
     ['aec', 0.42, true],
@@ -153,6 +154,33 @@ describe('speaker mode pitch worklet', () => {
       expect(frame.isLikelyReference).toBe(false)
       expect(frame.referenceActive).toBe(true)
       expect(Math.abs(centsBetween(frame.frequency, speakerHz))).toBeLessThan(3)
+    }
+  })
+
+  it('retains the fundamental as a harmonic voice approaches within 15 cents of a sine speaker', () => {
+    function render() {
+      let phase = 0
+      return (time: number): [number, number] => {
+        const speaker = 0.08 * Math.sin(2 * Math.PI * speakerHz * time)
+        const onset = Math.max(0, Math.min(1, (time - 0.6) / 0.04))
+        const cents = 15 + 25 * Math.max(0, 1 - (time - 0.6) / 0.25)
+        phase += 2 * Math.PI * speakerHz * 2 ** (cents / 1200) / rate
+        const singing = 0.115 * onset * (Math.sin(phase) + 0.72 * Math.sin(2 * phase)
+          + 0.36 * Math.sin(3 * phase) + 0.2 * Math.sin(4 * phase))
+        return [speaker + singing, speaker]
+      }
+    }
+    const frames = simulate('aec', render())
+    const raw = simulate('off', render())
+    expect(frames.filter(frame => frame.timestamp > 0.3 && frame.timestamp < 0.6)
+      .every(frame => frame.isLikelyReference && frame.frequency === 0)).toBe(true)
+    const nearUnison = raw.filter(frame => frame.timestamp > 0.9 && frame.timestamp < 1.4
+      && Math.abs(centsBetween(frame.frequency, speakerHz) - 15) < 5)
+    expect(nearUnison.length).toBeGreaterThan(5)
+    for (const frame of nearUnison) {
+      const filtered = frames.find(item => item.timestamp === frame.timestamp)
+      expect(filtered?.isLikelyReference).toBe(false)
+      expect(filtered?.frequency).toBeCloseTo(frame.frequency, 4)
     }
   })
 

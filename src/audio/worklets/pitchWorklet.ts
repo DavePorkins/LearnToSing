@@ -1,4 +1,4 @@
-import { ContinuousPitchDetector, SpikeProtector, VoiceTelemetry } from '../mpm'
+import { ContinuousPitchDetector, SpikeProtector, vocalFryThreshold, VoiceTelemetry } from '../mpm'
 import { ReferenceCanceller } from '../nlms'
 import { referenceFrequency, VoiceDiscriminator } from '../voiceDiscriminator'
 import type { ReferenceFilter } from '../micOptions'
@@ -134,7 +134,7 @@ class PitchWorklet extends AudioWorkletProcessor {
           const samples = recovered ? this.discriminator.filteredPitch : this.pitchWindow
           const pulses = !recovered && this.analysisCount === this.analysis.length ? this.ordered : samples
           this.telemetry.update(samples, frame, pulses)
-          if (frame.vocalFry >= 0.55) this.spikeProtector.reset()
+          if (frame.vocalFry >= vocalFryThreshold) this.spikeProtector.reset()
         }
         frame.rms = Math.sqrt(this.nativeEnergy / this.hop)
         frame.peak = this.nativePeak

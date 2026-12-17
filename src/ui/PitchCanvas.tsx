@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { vocalFryThreshold } from '../audio/mpm'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
@@ -6,6 +7,7 @@ import { CanvasControls } from './CanvasControls'
 import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import type { AnalysisLayer } from './VoiceAnalysisOverlay'
 import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
+import { LiveSpectrogram } from './spectrogram'
 import type { Studio } from './useStudio'
 
 const bridgeMs = 110
@@ -25,6 +27,14 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
   const { zoom } = studio
   const [layers, setLayers] = useState(loadAnalysisLayers)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const spectrogram = useRef<LiveSpectrogram>(null)
+  const { engine } = studio
+  useEffect(() => {
+    if (!visible || !layers.spectrogram) return
+    spectrogram.current = new LiveSpectrogram(engine)
+    return () => { spectrogram.current = null }
+  }, [engine, layers.spectrogram, visible])
+
   function toggleLayer(layer: AnalysisLayer) {
     setLayers(current => {
       const next = { ...current, [layer]: !current[layer] }
@@ -44,21 +54,22 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     const tip = width - 57
     const top = 50
     const bottom = height - (trainerStatus ? 30 : 14)
+    if (tip <= left || bottom <= top) return
     const period = beatPeriod(settings.bpm)
     const duration = pitchWindowMs(period)
     const xFor = (time: number) => Math.min(tip, tip + (time - now) * (tip - left) / duration)
     let first = history.length
     let lastVoice: ReturnType<typeof history.at>
-    let referenceBreak = false
+    let traceBreak = false
     let low = Infinity
     let high = -Infinity
     for (let i = history.length - 1; i >= 0; i--) {
       const frame = history.at(i)
       if (!frame || frame.time < now - duration - bridgeMs) break
       first = i
-      if (frame.isLikelyReference) referenceBreak = true
+      if (frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold) traceBreak = true
       if (!frame.isLikelyReference && frame.frequency > 0) {
-        if (!referenceBreak) lastVoice ??= frame
+        if (!traceBreak) lastVoice ??= frame
         if (now - frame.time < 700) {
           low = Math.min(low, frame.visualMidi)
           high = Math.max(high, frame.visualMidi)
@@ -67,7 +78,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     }
 
     const latest = history.latest
-    const liveFry = latest?.frequency === 0 && !latest.isLikelyReference && latest.vocalFry >= 0.55 && now - latest.time < bridgeMs
+    const liveFry = latest && !latest.isLikelyReference && latest.vocalFry >= vocalFryThreshold && now - latest.time < bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < bridgeMs ? lastVoice : undefined
     const recentPitch = now - (lastVoice?.time ?? -Infinity) < 700 ? lastVoice?.visualMidi : undefined
     const range = view.current
@@ -93,6 +104,16 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     range.last = now
     const step = (bottom - top) / (range.max - range.min)
     const yFor = (midi: number) => bottom - (midi - range.min) * step
+
+    if (layers.spectrogram) spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration, resolvedMode)
+    if (liveFry) {
+      const bandTop = Math.max(top, bottom - 28)
+      const glow = context.createLinearGradient(0, bandTop, 0, bottom)
+      glow.addColorStop(0, theme.trace + '00')
+      glow.addColorStop(1, theme.trace + '66')
+      context.fillStyle = glow
+      context.fillRect(left, bandTop, tip - left, bottom - bandTop)
+    }
 
     context.lineWidth = 1
     context.font = '600 11px system-ui, sans-serif'
@@ -174,12 +195,26 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     context.lineCap = 'round'
     context.lineJoin = 'round'
     let previous: ReturnType<typeof history.at>
+    let previousFry: ReturnType<typeof history.at>
+    let fryPath: Path2D | undefined
     let stroke = ''
     for (let i = first; i < history.length; i++) {
       const frame = history.at(i)
       if (!frame) continue
-      if (frame.isLikelyReference || frame.frequency <= 0) {
-        if (frame.isLikelyReference || frame.vocalFry >= 0.55) {
+      const fry = !frame.isLikelyReference && frame.vocalFry >= vocalFryThreshold
+      if (fry) {
+        fryPath ??= new Path2D()
+        const x = xFor(frame.time)
+        const y = Math.max(top + 2, bottom - 4 - 8 * frame.vocalFry)
+        if (previousFry && frame.time - previousFry.time < bridgeMs) fryPath.lineTo(x, y)
+        else {
+          fryPath.moveTo(x - 2, y)
+          fryPath.lineTo(x, y)
+        }
+      }
+      previousFry = fry ? frame : undefined
+      if (frame.isLikelyReference || fry || frame.frequency <= 0) {
+        if (frame.isLikelyReference || fry) {
           if (stroke) context.stroke()
           stroke = ''
           previous = undefined
@@ -202,6 +237,15 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
       previous = frame
     }
     if (stroke) context.stroke()
+    if (fryPath) {
+      context.save()
+      context.strokeStyle = theme.trace
+      context.globalAlpha = 0.78
+      context.lineWidth = 2
+      context.setLineDash([3, 3])
+      context.stroke(fryPath)
+      context.restore()
+    }
     if (live && pitch !== undefined) {
       const y = yFor(pitch)
       context.beginPath()
@@ -225,15 +269,11 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         theme, range.progress, completion?.midi === reference ? pulse : 0)
     }
     if (liveFry) {
-      const glow = context.createLinearGradient(0, bottom - 16, 0, bottom)
-      glow.addColorStop(0, theme.trace + '00')
-      glow.addColorStop(1, theme.trace + '44')
-      context.fillStyle = glow
-      context.fillRect(left, bottom - 16, tip - left, 16)
       const badgeWidth = context.measureText(t.vocalFry).width + 16
-      pill(context, tip - badgeWidth - 8, bottom - 23, badgeWidth, 18, theme.lilac)
+      const badgeY = Math.max(top, bottom - 33)
+      pill(context, tip - badgeWidth - 8, badgeY, badgeWidth, 18, theme.lilac)
       context.fillStyle = theme.text
-      context.fillText(t.vocalFry, tip - badgeWidth / 2 - 8, bottom - 14)
+      context.fillText(t.vocalFry, tip - badgeWidth / 2 - 8, badgeY + 9)
     }
 
     if (live && pitch !== undefined) {

@@ -1,4 +1,4 @@
-import { MpmDetector, SpikeProtector, VoiceTelemetry } from './mpm'
+import { MpmDetector, SpikeProtector, vocalFryThreshold, VoiceTelemetry } from './mpm'
 import type { PitchEstimate, VoiceFeatures } from './mpm'
 
 export type VibratoStatus = 'none' | 'healthy' | 'slow-wobble' | 'fast-tremolo'
@@ -667,11 +667,11 @@ export function analyzePcmClip(samples: Float32Array, sampleRate: number): ClipA
     detector.detect(pitchWindow, pitch)
     pitch.frequency = spikeProtector.update(pitch.frequency)
     telemetry.update(pitchWindow, pitch, fryWindow)
-    if (pitch.vocalFry >= 0.55) spikeProtector.reset()
+    if (pitch.vocalFry >= vocalFryThreshold) spikeProtector.reset()
     frame = analyzer.analyze(samples.subarray(Math.max(0, end - fftSize), end), pitch.frequency, pitch.clarity,
       end / sampleRate, frame)
     framesCount++
-    if (pitch.vocalFry >= 0.55) fryFrames++
+    if (pitch.vocalFry >= vocalFryThreshold) fryFrames++
     if (!frame.voiced) continue
     frequencies.push(pitch.frequency)
     brightness.push(frame.brightness)

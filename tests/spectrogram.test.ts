@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { micFftSize } from '../src/audio/audioEngine'
+import { midiToHz } from '../src/audio/pitchMath'
+import { loadAnalysisLayers, saveAnalysisLayers } from '../src/ui/VoiceAnalysisOverlay'
+import { LiveSpectrogram } from '../src/ui/spectrogram'
+
+const plot = { left: 10, tip: 650, top: 50, bottom: 450 }
+const full = { min: 35.5, max: 86.5 }
+const rate = 48000
+
+function setup(fillBins: (bins: Float32Array) => void = () => {}) {
+  const painted = new Map<number, Uint8ClampedArray>()
+  const textureContext = {
+    createImageData: vi.fn((width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) })),
+    putImageData: vi.fn((image: ImageData, x: number) => painted.set(x, image.data.slice())),
+  }
+  const texture = { getContext: vi.fn(() => textureContext) }
+  vi.stubGlobal('document', { createElement: vi.fn(() => texture) })
+  const drawImage = vi.fn((_texture: unknown, ..._rectangles: number[]) => {})
+  const context = { save: vi.fn(), restore: vi.fn(), drawImage } as unknown as CanvasRenderingContext2D
+  let time: number | undefined = 0
+  const readSpectrum = vi.fn((bins: Float32Array) => {
+    if (time === undefined) return
+    bins.fill(-Infinity)
+    fillBins(bins)
+    return { sampleRate: rate, time }
+  })
+  const spectrogram = new LiveSpectrogram({ readSpectrum })
+  return {
+    drawImage, painted, readSpectrum,
+    draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true) {
+      time = micOn ? now : undefined
+      spectrogram.draw(context, plot, range, now, duration, mode)
+    },
+  }
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('live spectrogram', () => {
+  it('maps the fundamental and harmonic bins to the same MIDI and time coordinates as the note grid', () => {
+    const harmonics = [48, 60, 67, 72, 76]
+    const view = setup(bins => {
+      for (const midi of harmonics) {
+        const bin = Math.floor(midiToHz(midi) * micFftSize / rate)
+        bins[bin] = -18
+        bins[bin + 1] = -18
+      }
+    })
+    view.draw(1010)
+    const pixels = view.painted.get(50)
+    const alphaAt = (midi: number) => pixels?.[(108 - midi) * 2 * 4 + 3]
+    for (const midi of harmonics) expect(alphaAt(midi)).toBeCloseTo(255 * 0.78, 0)
+    expect(alphaAt(70)).toBe(0)
+
+    for (const [range, duration] of [[full, 5400], [{ min: 42.3, max: 68.7 }, 3400]] as const) {
+      view.draw(1060, range, duration, 'dark', false)
+      const call = view.drawImage.mock.lastCall
+      expect(call).toBeDefined()
+      if (!call) throw new Error('Expected rendered history')
+      const [, sx, sy, sw, sh, dx, dy, dw, dh] = call
+      expect(dx + (50.5 - sx) * dw / sw).toBeCloseTo(plot.tip - (1060 - 1010) * (plot.tip - plot.left) / duration)
+      for (const midi of harmonics.filter(note => note >= range.min && note <= range.max)) {
+        const sourceY = (108 - midi) * 2 + 0.5
+        expect(dy + (sourceY - sy) * dh / sh).toBeCloseTo(
+          plot.bottom - (midi - range.min) * (plot.bottom - plot.top) / (range.max - range.min),
+        )
+      }
+    }
+  })
+
+  it('interpolates dB between bins, clears the noise floor, and recolors history without a capture', () => {
+    const bin = midiToHz(60) * micFftSize / rate
+    const lower = Math.floor(bin)
+    const view = setup(bins => {
+      bins.fill(-82)
+      bins[lower] = -76
+      bins[lower + 1] = -30
+    })
+    const pixel = (108 - 60) * 2 * 4
+    view.draw(110)
+    const dark = view.painted.get(5)
+    const db = -76 + 46 * (bin - lower)
+    const level = Math.round(255 * ((db + 82) / 64) ** 0.85)
+    expect(dark?.[pixel + 3]).toBe(Math.round(255 * 0.78 * (level / 255) ** 1.3))
+    expect(dark?.[3]).toBe(0)
+    view.draw(115, full, 5400, 'light')
+    const light = view.painted.get(5)
+    expect(light?.[pixel + 3]).toBe(Math.round(255 * 0.58 * (level / 255) ** 1.3))
+    expect(light?.slice(pixel, pixel + 3)).not.toEqual(dark?.slice(pixel, pixel + 3))
+    expect(view.readSpectrum).toHaveBeenCalledTimes(1)
+  })
+
+  it('scrolls across the ring seam, leaves inactive gaps transparent, and drops expired history', () => {
+    const view = setup(bins => bins.fill(-18))
+    view.draw(6370)
+    view.draw(6410)
+    expect(view.painted.get(319)?.[3]).toBeGreaterThan(0)
+    expect(view.painted.get(320)).toEqual(view.painted.get(0))
+    const wrapped = view.drawImage.mock.lastCall
+    expect(wrapped?.[1]).toBe(318)
+    expect(wrapped?.[3]).toBe(2.5)
+    view.draw(6570)
+    expect(view.painted.get(2)?.[3]).toBe(0)
+    view.draw(13000, full, 5400, 'dark', false)
+    expect(view.drawImage).toHaveBeenCalledTimes(3)
+
+    view.draw(13010)
+    const reset = view.drawImage.mock.lastCall
+    expect(reset?.[1]).toBe(10)
+    expect(reset?.[3]).toBe(0.5)
+  })
+
+  it('defaults the new layer to off in older saved settings and persists its toggle', () => {
+    let saved = '{"spectrum":true}'
+    const localStorage = {
+      getItem: vi.fn(() => saved),
+      setItem: vi.fn((_key: string, value: string) => { saved = value }),
+    }
+    vi.stubGlobal('window', { localStorage })
+    const layers = loadAnalysisLayers()
+    expect(layers).toMatchObject({ spectrum: true, spectrogram: false })
+    saveAnalysisLayers({ ...layers, spectrogram: true })
+    expect(localStorage.setItem).toHaveBeenCalledWith('learn2sing.analysisLayers', expect.any(String))
+    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: true })
+  })
+})

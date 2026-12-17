@@ -14,8 +14,9 @@ const en = {
   tempo: 'Grid tempo', bpm: (value: number) => value + ' BPM',
   slowerTempo: 'Decrease tempo', fasterTempo: 'Increase tempo', vocalFry: 'M0 · Fry',
   analysisLab: 'Lab', analysisLabTitle: 'Voice analysis overlays',
-  analysisHint: 'Best with headphones. Dark = warm/yawning, Bright = open/smiling. Vowel formants are experimental.',
+  analysisHint: 'See the fundamental, overtones and vocal fry for any voice right on the note grid. Best with headphones.',
   analysisLayers: {
+    spectrogram: 'Live Spectrogram',
     color: 'Dark ↔ Bright', clarity: 'Clarity & Tone', vibrato: 'Vibrato',
     spectrum: 'Spectrum & Overtones', vowels: 'Vowel Formants (Lab)',
   },
@@ -109,8 +110,9 @@ const de: Copy = {
   tempo: 'Rastertempo', bpm: value => value + ' BPM',
   slowerTempo: 'Tempo senken', fasterTempo: 'Tempo erhöhen', vocalFry: 'M0 · Fry',
   analysisLab: 'Analyse', analysisLabTitle: 'Stimm-Analyse-Overlays',
-  analysisHint: 'Am besten mit Kopfhörern. Dunkel = warm/gähnend, Hell = offen/lächelnd. Vokal-Formanten sind experimentell.',
+  analysisHint: 'Grundton, Obertöne und Vocal Fry jeder Stimme direkt im Notenraster sehen. Am besten mit Kopfhörern.',
   analysisLayers: {
+    spectrogram: 'Live-Spektrogramm',
     color: 'Hell ↔ Dunkel', clarity: 'Klarheit & Klang', vibrato: 'Vibrato',
     spectrum: 'Spektrum & Obertöne', vowels: 'Vokal-Formanten (Labor)',
   },

@@ -3,6 +3,7 @@ import { centsBetween } from './pitchMath'
 import type { PitchFrame, ReferenceTone } from './pitchProtocol'
 
 const referenceTolerance = 8
+const nearUnisonTolerance = 22
 const minRms = 0.0012
 const notchQ = 16
 
@@ -87,6 +88,9 @@ export class VoiceDiscriminator {
     // At unison the notch would remove both fundamentals. Keep the unfiltered
     // pitch whenever the mic signal plausibly contains a voice, even a steady one.
     if (matches && !gliding && (richer || strongStepUp || (stepUp && spread >= 1.5))) return false
+    // Near unison, require both harmonic evidence and a level above the speaker baseline.
+    if (!gliding && Math.abs(offset) <= nearUnisonTolerance && richer
+      && frame.rms > Math.max(this.baselineRms * 1.08, minRms * 3)) return false
 
     // A mixed window can yield a subharmonic or no MPM candidate at all. Look
     // for the reference's energy as well as a direct fundamental match.

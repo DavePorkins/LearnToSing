@@ -18,6 +18,8 @@ export interface VoiceFeatures {
   stability: number
 }
 
+export const vocalFryThreshold = 0.55
+
 /** Perceptual proxies for live visuals from the same buffer used for pitch. */
 export class VoiceTelemetry {
   private readonly binSize: number
@@ -69,7 +71,7 @@ export class VoiceTelemetry {
     }
     result.vocalFry = this.fryConfidence
 
-    if (result.vocalFry >= 0.55) result.frequency = 0
+    if (result.vocalFry >= vocalFryThreshold) result.frequency = 0
     if (result.frequency > 0) {
       const motion = Math.abs(1200 * Math.log2(result.frequency / this.previousFrequency))
       const steady = Math.max(0, 1 - motion / 30)

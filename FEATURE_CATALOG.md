@@ -24,6 +24,7 @@
 | `AUD-11` | **Mikrofon Auto-Reconnect, Wake Lock & Gerätewahl** | 2.2 | `done` | Wake Lock im Vordergrund, automatischer Mic-Neustart nach Multitasking bei erteilter Berechtigung und Audio-Gerätewahl in `⚙` mit Browser-Unterstützung für die Lautsprecherwahl. Schreibgeschützte Live-Telemetrie über `window.__learn2singDebug`. |
 | `AUD-12` | **Studio mit Klavier und Trainer** | 2.7 | `done` | Die Trainer-Zeile gruppiert Übungswahl und Optionen links sowie Start/Stopp und Tonschritte rechts. Dur, Moll und Pent sowie der zuletzt gespielte Klavierton ändern Raster und Übung sofort. Die Oktavwahl aktualisiert auch den Tonleiter-Grundton. Der Hinweis zur Tonauswahl steht direkt über dem Trainer- und Klavierbereich. |
 | `AUD-13` | **Gemeinsame Haltestimme für Piano und Trainer** | 2.5 | `done` | Piano und Trainer teilen eine Haltestimme. Bei gleicher Tonhöhe und Klangfarbe läuft der Oszillator bei der Übergabe weiter. Ton- und Klangwechsel blenden weich über, und Oszillatoren stoppen nach der Ausblendung. |
+| `AUD-14` | **Lautsprecher-Modus: Resonanz nahe dem Einklang** | 2.9 | `done` | Bis ±22 Cent bleibt die erkannte Tonhöhe sichtbar, wenn H2–H4 und der Mikrofonpegel deutlich über der Referenzmessung liegen und der Referenzton nicht gleitet. Tests decken reine und leicht verzerrte Lautsprecherwiedergabe ab. |
 
 ---
 
@@ -31,12 +32,13 @@
 
 | ID | Feature | Phase | Status | Beschreibung & Hinweise |
 | :--- | :--- | :---: | :---: | :--- |
-| `ANA-01` | **Umschaltbares Stimm-Analyse-Labor (Hell/Dunkel, Spektrum, Obertöne, Formanten)** | 2.8 | `done` | Über den `Analyse`/`Lab`-Button am Canvas lassen sich 5 Live-Overlays einzeln ein-/ausblenden (Standard: aus, 0 CPU-Last wenn aus): Hell ↔ Dunkel (Centroid/Tilt + Sängerformant „Ring“), Klarheit (HNR + ehrliche H1–H2-Klangtendenz + Onset), Vibrato (Hz & ±ct), Spektrum & Obertöne (32 Bänder + H1–H8) sowie Vokal-Dreieck (LPC F1/F2). |
+| `ANA-01` | **Umschaltbares Stimm-Analyse-Labor (Hell/Dunkel, Spektrum, Obertöne, Formanten)** | 2.9 | `done` | Sechs einzeln zuschaltbare Ebenen im `Analyse`/`Lab`-Menü. Die Einstellungen bleiben gespeichert. Live-Spektrogramm, Hell ↔ Dunkel, Klarheit (HNR/H1–H2), Vibrato (Hz/±ct), Spektrum & Obertöne (32 Bänder/H1–H8) und Vokal-Dreieck (LPC F1/F2) sind standardmäßig aus. |
 | `ANA-02` | **Clip-Bookmarks & Sequenz-Looping** | 2 | `planned` | Während/nach einer Aufnahme einzelne Stellen oder Einzeltöne markieren und im A-B-Loop direkt wieder anhören. |
 | `ANA-03` | **Vibrato-, Stabilitäts- & Offline-Clip-Evaluator** | 2.8 | `done` | Echtzeit-Vibrato-Erkennung (Rate in Hz, Auslenkung ±ct, Regelmäßigkeit) inkl. vibratofreundlichem Trainer-Halten sowie `analyzePcmClip()` zur späteren Kalibrierung an echten Stimmaufnahmen. |
 | `ANA-04` | **Automatisches Stimmumfang- & Tages-Tracking** | 2 | `done` | Routine zeigt Gesangszeit, Tonumfang, Übungstage, Balken für stabile Haltetöne und Tageshistorie. Wechsel zu Routine speichert ausstehende Daten sofort. Bis zu 160 ms zwischen aufeinanderfolgenden Frames zählen für Haltetöne. |
 | `ANA-05` | **Register- & Nasalitäts-A/B-Labor** | 3 | `backlog` | Kein Fake-Auto-Labeling (EGG/Nasalance-Grenzen beachten!), stattdessen visuelle Sprung-/Spektrum-Anzeige + A/B-Hörvergleich & eigene Notizen. |
 | `ANA-06` | **Voice-Analysis-Moonshot (WASM `SwiftF0`, Vocal Fry M0, HNR, Spectral Tilt, Formanten)** | 3+ | `experiment` | Client-seitiges neuronales Pitch-Tracking (`SwiftF0` via `onnxruntime-web`/WASM) + Vocal-Fry-Pulsdetektor (20–70 Hz) + HNR/Spectral-Tilt/Formanten für maximale Stimm-Analyse rein per Software. |
+| `ANA-07` | **Scrollendes Live-Spektrogramm und Vocal-Fry-Spur** | 2.9 | `done` | Farbiges Spektrogramm mit 4096-Punkt-FFT hinter dem MIDI- und BPM-Raster in Auto und Voll. Nur bei sichtbarer, aktiver Ebene werden FFT-Daten abgefragt. Erkannter Vocal Fry bleibt als gestrichelte Spur am unteren Rand sichtbar. Die M0-Markierung liegt unterhalb des Analyse-Docks. |
 
 ---
 
