@@ -22,6 +22,9 @@ export interface VoiceFeatures {
 export class VoiceTelemetry {
   private readonly binSize: number
   private readonly brightnessScale: number
+  private readonly envCapacity: number
+  private env: Float32Array
+  private peaks: Int32Array
   private previousFrequency = 0
   private steadiness = 0
   private fryFrames = 0
@@ -30,6 +33,10 @@ export class VoiceTelemetry {
   constructor(private readonly sampleRate: number) {
     this.binSize = Math.max(1, Math.round(sampleRate * 0.002))
     this.brightnessScale = sampleRate / (2 * Math.PI * 1600)
+    // Pre-allocate for up to 250 ms of 2 ms envelope bins so process() stays allocation-free.
+    this.envCapacity = Math.max(128, Math.ceil((sampleRate * 0.25) / this.binSize))
+    this.env = new Float32Array(this.envCapacity)
+    this.peaks = new Int32Array(this.envCapacity)
   }
 
   update(samples: Float32Array, result: PitchEstimate & VoiceFeatures,
@@ -58,7 +65,7 @@ export class VoiceTelemetry {
       if (++this.fryFrames >= 5) this.fryConfidence += (pulseStrength - this.fryConfidence) * 0.55
     } else {
       this.fryFrames = 0
-      this.fryConfidence = 0
+      this.fryConfidence = this.fryConfidence > 0.12 && audible ? this.fryConfidence * 0.78 : 0
     }
     result.vocalFry = this.fryConfidence
 
@@ -94,42 +101,88 @@ export class VoiceTelemetry {
     const rms = Math.sqrt(Math.max(0, energy / samples.length - mean * mean))
     if (!(rms >= 0.003)) return 0
 
-    const minPeriod = this.sampleRate / 65 - this.binSize
-    const maxPeriod = this.sampleRate / 20 + this.binSize
-    let older = 0
-    let previous = 0
-    let lastPeak = -Infinity
-    let lastPeriod = 0
-    let runStart = 0
-    let intervals = 0
-    let prominence = 0
-    for (let start = 0; start + this.binSize <= samples.length; start += this.binSize) {
+    const nb = Math.min(this.envCapacity, Math.floor(samples.length / this.binSize))
+    if (nb < 16) return 0
+    const env = this.env
+    const peaks = this.peaks
+    for (let b = 0; b < nb; b++) {
       let peak = 0
-      for (let i = start; i < start + this.binSize; i++) peak = Math.max(peak, Math.abs(samples[i] - mean))
-      // Require sparse, prominent pulses so low hum and room rumble score poorly.
-      if (previous > 2.5 * rms && previous >= older && previous > peak) {
-        const period = start - lastPeak
-        if (period >= minPeriod && period <= maxPeriod) {
-          if (!intervals || Math.abs(period - lastPeriod) > Math.max(period, lastPeriod) * 0.35 + this.binSize) {
-            runStart = lastPeak
+      const base = b * this.binSize
+      for (let i = 0; i < this.binSize; i++) peak = Math.max(peak, Math.abs(samples[base + i] - mean))
+      env[b] = peak
+    }
+
+    // Group vocal-tract ringing within an 8 ms refractory window so damped real-voice
+    // glottal bursts count as one pulse without aliasing 80-130 Hz modal singing.
+    const refBins = Math.max(2, Math.round((this.sampleRate * 0.008) / this.binSize))
+    let peakCount = 0
+    for (let b = 1; b < nb - 1; b++) {
+      if (env[b] > 1.85 * rms && env[b] >= env[b - 1] && env[b] > env[b + 1]) {
+        if (peakCount > 0 && b - peaks[peakCount - 1] < refBins) {
+          if (env[b] > env[peaks[peakCount - 1]]) peaks[peakCount - 1] = b
+        } else {
+          peaks[peakCount++] = b
+        }
+      }
+    }
+    if (peakCount < 3) return 0
+
+    const minBins = Math.max(5, Math.floor((this.sampleRate / 68) / this.binSize))
+    const maxBins = Math.ceil((this.sampleRate / 16) / this.binSize)
+    const minSpanSamples = this.sampleRate * 0.06
+    let intervals = 0
+    let runStart = 0
+    let lastPeak = 0
+    let lastPeriod = 0
+    let promSum = 0
+    let quietSum = 0
+    let best = 0
+    for (let k = 1; k < peakCount; k++) {
+      const b0 = peaks[k - 1]
+      const b1 = peaks[k]
+      const period = b1 - b0
+      if (period >= minBins && period <= maxBins) {
+        // Require a damped closed phase between pulses so regular modal singing scores 0.
+        const refPeak = Math.min(env[b0], env[b1])
+        const tailStart = b0 + Math.max(3, Math.floor(period * 0.38))
+        const tailEnd = b1 - 2
+        let quietBins = 0
+        let maxTail = 0
+        for (let b = tailStart; b <= tailEnd; b++) {
+          if (env[b] < 0.45 * refPeak) quietBins++
+          if (env[b] > maxTail) maxTail = env[b]
+        }
+        const span = Math.max(1, tailEnd - tailStart + 1)
+        const quietFrac = quietBins / span
+        if (quietFrac >= 0.4 && maxTail < 0.7 * refPeak) {
+          if (intervals && Math.abs(period - lastPeriod) > Math.max(period, lastPeriod) * 0.34 + 0.5) {
+            runStart = b0
             intervals = 0
-            prominence = 0
+            promSum = 0
+            quietSum = 0
           }
+          if (!intervals) runStart = b0
           intervals++
           lastPeriod = period
-          prominence += previous / rms
+          lastPeak = b1
+          promSum += env[b1] / rms
+          quietSum += quietFrac
+          if (intervals >= 2 && (lastPeak - runStart) * this.binSize >= minSpanSamples && (nb - lastPeak) <= maxBins) {
+            const score = Math.min(1, 0.62 + (promSum / intervals - 1.85) * 0.14 + (quietSum / intervals - 0.4) * 0.35)
+            if (score > best) best = score
+          }
         } else {
           intervals = 0
+          promSum = 0
+          quietSum = 0
         }
-        lastPeak = start
+      } else {
+        intervals = 0
+        promSum = 0
+        quietSum = 0
       }
-      older = previous
-      previous = peak
     }
-    // Overlapping hops can see the same burst repeatedly. Require a pulse train
-    // spanning at least 60 ms whose last pulse is recent enough to be ongoing.
-    if (intervals < 2 || lastPeak - runStart < this.sampleRate * 0.06 || samples.length - lastPeak > maxPeriod) return 0
-    return Math.min(1, 0.7 + (prominence / intervals - 2.5) * 0.15)
+    return best
   }
 }
 

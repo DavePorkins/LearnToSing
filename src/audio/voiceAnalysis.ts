@@ -58,11 +58,11 @@ const maxFrameGapSec = 0.12
 const lpcOrder = 12
 const formantStepHz = 10
 const vowelCenters = [
-  { zone: 'a', f1: 730, f2: 1100 },
-  { zone: 'e', f1: 480, f2: 1950 },
-  { zone: 'i', f1: 280, f2: 2250 },
-  { zone: 'o', f1: 500, f2: 950 },
-  { zone: 'u', f1: 310, f2: 850 },
+  { zone: 'a', f1: 640, f2: 1100 },
+  { zone: 'e', f1: 390, f2: 2150 },
+  { zone: 'i', f1: 260, f2: 2250 },
+  { zone: 'o', f1: 430, f2: 820 },
+  { zone: 'u', f1: 310, f2: 740 },
 ] as const
 
 export class VoiceAnalyzer {
@@ -78,6 +78,7 @@ export class VoiceAnalyzer {
   private readonly bandEdges = new Float64Array(33)
   private readonly octavePower = new Float64Array(5)
   private readonly octaveBins = new Uint32Array(5)
+  private highFormantPowerRatio = 0
 
   private readonly decimation: number
   private readonly lpcRate: number
@@ -254,6 +255,7 @@ export class VoiceAnalyzer {
     octavePower.fill(0)
     let voicePower = 0
     let ringPower = 0
+    let highFormantPower = 0
     let totalMagnitude = 0
     let weightedMagnitude = 0
     for (let i = Math.max(1, Math.ceil(80 / binHz)); i < magnitudes.length && i * binHz <= 6000; i++) {
@@ -263,13 +265,15 @@ export class VoiceAnalyzer {
       totalMagnitude += magnitude
       weightedMagnitude += hz * magnitude
       if (hz >= 150 && hz <= 4500) voicePower += power
+      if (hz >= 1500 && hz <= 2800) highFormantPower += power
       if (hz >= 2500 && hz <= 3500) ringPower += power
       const octave = Math.floor(Math.log2(hz / 150))
       if (octave >= 0 && octave < octavePower.length) octavePower[octave] += power
     }
     frame.centroidHz = totalMagnitude > 0 ? weightedMagnitude / totalMagnitude : 0
-    frame.brightness = frame.centroidHz > 0 ? clamp(Math.log2(frame.centroidHz / 250) / 4.3, 0, 1) : 0
+    frame.brightness = frame.centroidHz > 0 ? clamp(Math.log2(frame.centroidHz / 320) / 2.6, 0, 1) : 0
     frame.singerFormantRatio = voicePower > 0 ? ringPower / voicePower : 0
+    this.highFormantPowerRatio = voicePower > 0 ? highFormantPower / voicePower : 0
 
     // Regress mean power per FFT bin across five octaves, with a relative
     // floor to keep empty bands from dominating the fit.
@@ -506,7 +510,7 @@ export class VoiceAnalyzer {
     const cosAmplitude = yc / cc
     const extent = Math.hypot(sinAmplitude, cosAmplitude)
     const regularity = clamp(Math.min(peak, (sinAmplitude * ys + cosAmplitude * yc) / yy), 0, 1)
-    if (extent < 18 || regularity < 0.45) return
+    if (extent < 18 || extent > 115 || regularity < 0.45) return
     frame.vibratoRateHz = rate
     frame.vibratoExtentCents = extent
     frame.vibratoRegularity = regularity
@@ -525,7 +529,7 @@ export class VoiceAnalyzer {
     for (let i = start; i + lowPass.length <= samples.length; i += decimation) {
       let sample = 0
       for (let tap = 0; tap < lowPass.length; tap++) sample += samples[i + tap] * lowPass[tap]
-      if (i > start) lpcSignal[count++] = sample - 0.85 * previous
+      if (i > start) lpcSignal[count++] = sample - 0.92 * previous
       previous = sample
     }
     if (count < Math.max(3 * lpcOrder, this.lpcRate * 0.018)) return
@@ -584,7 +588,9 @@ export class VoiceAnalyzer {
       while (high < Math.min(envelope.length - 1, bin + 18) && envelope[high] < halfPower) high++
       if (high - low < 4 || envelope[low] < halfPower || envelope[high] < halfPower) continue
       if (f1 === 0 && hz >= 220 && hz <= 1050) f1 = hz
-      else if (f1 > 0 && hz >= 700 && hz <= 2700 && hz > f1 + 150) {
+      else if (f1 > 0 && hz >= 580 && hz <= 2700 && hz > f1 + 150) {
+        // Avoid mislabeling negligible noise at F3 as F2 on dark back vowels (/o/, /u/).
+        if (hz > 1550 && this.highFormantPowerRatio < 0.00015) continue
         f2 = hz
         break
       }
@@ -603,7 +609,7 @@ export class VoiceAnalyzer {
         closest = vowel.zone
       } else nextDistance = Math.min(nextDistance, d)
     }
-    frame.vowelConfidence = clamp(1 - distance / 0.45, 0, 1) * clamp((nextDistance - distance) / 0.2, 0, 1)
+    frame.vowelConfidence = clamp(1 - distance / 0.48, 0, 1) * clamp((nextDistance - distance) / 0.12, 0, 1)
     frame.vowelZone = frame.vowelConfidence >= 0.25 ? closest : 'neutral'
   }
 }

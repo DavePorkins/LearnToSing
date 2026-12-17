@@ -84,11 +84,11 @@ const idleSnapshot: HudSnapshot = {
 }
 
 const vowelAnchors = [
-  { label: 'I', f1: 280, f2: 2250 },
-  { label: 'E', f1: 480, f2: 1950 },
-  { label: 'A', f1: 730, f2: 1100 },
-  { label: 'O', f1: 500, f2: 950 },
-  { label: 'U', f1: 310, f2: 850 },
+  { label: 'I', f1: 260, f2: 2250 },
+  { label: 'E', f1: 390, f2: 2150 },
+  { label: 'A', f1: 640, f2: 1100 },
+  { label: 'O', f1: 430, f2: 820 },
+  { label: 'U', f1: 310, f2: 740 },
 ] as const
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -165,8 +165,8 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
   const hasVoice = snapshot.voiced
   const hasReading = snapshot.centroidHz > 0
   const clarityWord = !hasReading ? t.emptyValue
-    : snapshot.hnrDb >= 15 ? t.analysisClear
-      : snapshot.hnrDb >= 9 ? t.analysisBalanced : t.analysisAiry
+    : snapshot.hnrDb >= 19 ? t.analysisClear
+      : snapshot.hnrDb >= 12 ? t.analysisBalanced : t.analysisAiry
   const toneWord = !hasReading || !Number.isFinite(snapshot.h1MinusH2Db) ? t.emptyValue
     : snapshot.h1MinusH2Db <= 1.5 ? t.analysisToneCore
       : snapshot.h1MinusH2Db >= 7.5 ? t.analysisToneLight : t.analysisBalanced
