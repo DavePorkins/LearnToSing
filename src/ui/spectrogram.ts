@@ -12,7 +12,7 @@ const rows = (maxMidi - minMidi) * rowsPerSemitone + 1
 const floorDb = -82
 const peakDb = -18
 
-function makePalette(stops: number[][], maxAlpha: number) {
+function makePalette(stops: number[][], maxAlpha: number, alphaGamma = 1.3) {
   const rgba = new Uint8ClampedArray(256 * 4)
   for (let i = 0; i < 256; i++) {
     const level = i / 255
@@ -22,7 +22,7 @@ function makePalette(stops: number[][], maxAlpha: number) {
       rgba[i * 4 + channel] = stops[first][channel]
         + (stops[first + 1][channel] - stops[first][channel]) * (position - first)
     }
-    rgba[i * 4 + 3] = 255 * maxAlpha * level ** 1.3
+    rgba[i * 4 + 3] = 255 * maxAlpha * level ** alphaGamma
   }
   return rgba
 }
@@ -31,11 +31,11 @@ const makePalettes = () => ({
   dark: makePalette([
     [35, 18, 83], [67, 45, 193], [22, 111, 247], [38, 224, 240],
     [35, 213, 144], [255, 206, 93], [255, 109, 112], [251, 91, 198],
-  ], 0.78),
+  ], 0.78, 1.3),
   light: makePalette([
-    [168, 152, 238], [98, 126, 234], [24, 154, 214], [14, 168, 134],
-    [224, 146, 28], [202, 34, 124],
-  ], 0.72),
+    [82, 56, 188], [26, 98, 216], [0, 148, 148], [220, 128, 12],
+    [206, 26, 106], [122, 0, 74],
+  ], 0.84, 0.92),
 })
 let cachedPalettes: ReturnType<typeof makePalettes> | undefined
 

@@ -72,7 +72,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
       autoZoomed.current = true
       studio.setZoom('auto')
     }
-    if (referenceFilter === 'off' && !config.sustain) {
+    if ((referenceFilter === 'off' || referenceFilter === 'speaker') && !config.sustain) {
       setConfig(current => ({ ...current, sustain: true }))
     }
     setStarting(true)

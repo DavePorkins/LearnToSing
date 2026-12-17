@@ -13,8 +13,7 @@ export function Studio({ studio, blocked, visible, trainer }: {
   const { t } = studio.copy
   const { mode, customNotes } = trainer.config
   let trainerStatus: string | undefined
-  if (target !== undefined && !trainer.canAutoAdvance) trainerStatus = t.manualTrainerAdvance
-  else if (mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes
+  if (mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes
   else if (mode === 'custom' && target === undefined) {
     trainerStatus = customNotes.length ? t.customNoteCount(customNotes.length) : t.pickTrainingNotes
   }

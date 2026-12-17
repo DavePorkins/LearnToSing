@@ -204,6 +204,10 @@ export class ClipRepository {
     })
   }
 
+  clearProgress() {
+    return this.write('progress', store => { store.clear() })
+  }
+
   async exportMetadata(): Promise<Blob> {
     const [clips, settings] = await Promise.all([this.listClips(), this.loadSettings()])
     const metadata = clips.map(({ blob, ...clip }) => ({ ...clip, sizeBytes: blob.size }))

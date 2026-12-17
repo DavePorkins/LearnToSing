@@ -69,6 +69,13 @@ function rangeText(copy: Studio['copy'], low?: number, high?: number) {
 function DailySummary({ studio, day }: { studio: Studio; day: string }) {
   const { copy, progress } = studio
   const { t } = copy
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!confirmReset) return
+    const timer = window.setTimeout(() => setConfirmReset(false), 3500)
+    return () => window.clearTimeout(timer)
+  }, [confirmReset])
   const today = progress.find(entry => entry.day === day)
   const entries = Object.entries(today?.notes ?? {}).filter(([, note]) => note.holdMs > 0).sort(([, a], [, b]) =>
     b.bestStreakMs / (1 + b.avgAbsCents / 25) - a.bestStreakMs / (1 + a.avgAbsCents / 25)).slice(0, 6)
@@ -97,6 +104,17 @@ function DailySummary({ studio, day }: { studio: Studio; day: string }) {
           })}
         </ul>
       </>}
+      {progress.length > 0 && <button type="button" className={'warmup-reset danger delete-button' + (confirmReset ? ' is-armed' : '')}
+        disabled={busy} onBlur={() => setConfirmReset(false)} onClick={async () => {
+          if (!confirmReset) {
+            setConfirmReset(true)
+            return
+          }
+          setBusy(true)
+          await studio.resetProgress()
+          setBusy(false)
+          setConfirmReset(false)
+        }}>{confirmReset ? t.resetProgressConfirm : t.resetProgress}</button>}
     </section>
     {progress.length > 0 ? <section className="panel" aria-labelledby="history-title">
       <h2 id="history-title">{t.history}</h2>

@@ -99,14 +99,14 @@ export class ReferenceSynth {
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(5),
       new Float32Array([0, 0, 0.52, 0.43, 0.2]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
-    limiter.threshold.value = -3
-    limiter.knee.value = 18
-    limiter.ratio.value = 6
-    limiter.attack.value = 0.006
+    limiter.threshold.value = -2
+    limiter.knee.value = 14
+    limiter.ratio.value = 8
+    limiter.attack.value = 0.005
     limiter.release.value = 0.14
     const headroom = context.createGain()
-    // Keep single notes below limiter threshold to avoid cold-start compressor thumps.
-    headroom.gain.value = 0.72
+    // Keep single notes clean and loud while preventing chord clipping.
+    headroom.gain.value = 0.94
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
   }
 

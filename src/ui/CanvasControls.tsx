@@ -91,6 +91,9 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
   const pickDevice = (id: string) => studio.pickInput(id)
   const nextZoom = studio.zoom === 'auto' ? 'full' : 'auto'
   const zoomLabel = t.zoomToggle(t.zooms[studio.zoom], t.zooms[nextZoom])
+  const speakerMode = settings.mic.referenceFilter !== 'off'
+  const nextFilter = speakerMode ? 'off' : 'speaker'
+  const filterLabel = t.audioOutputToggle(t.quickFilters[speakerMode ? 'speaker' : 'off'], t.quickFilters[nextFilter])
 
   return <>
     <div className="canvas-controls">
@@ -145,6 +148,22 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
         </div>}
       </div>
       <div className="capture-controls">
+        <button type="button" className="studio-pill output-mode-pill" disabled={starting}
+          aria-pressed={speakerMode} aria-label={filterLabel} title={filterLabel}
+          onClick={() => studio.updateMic({ ...settings.mic, referenceFilter: nextFilter })}>
+          {speakerMode
+            ? <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z" />
+              <path d="M16 9a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11" />
+            </svg>
+            : <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 13a8 8 0 0 1 16 0" />
+              <rect x="3" y="13" width="4" height="7" rx="2" />
+              <rect x="17" y="13" width="4" height="7" rx="2" />
+            </svg>}
+        </button>
         <div className="mic-picker" ref={micPicker}>
           <button ref={micToggle} className={'mic-button' + (micOn ? '' : ' mic-muted')} type="button"
             aria-label={t.inputDevice} title={micOn ? activeName : t.inputDevice}

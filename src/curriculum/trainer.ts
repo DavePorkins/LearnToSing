@@ -18,7 +18,7 @@ export type TrainerPlayback = 'silent' | 'hold' | 'cue' | 'manual'
 type TrainerSynth = Pick<ReferenceSynth, 'playCue' | 'startDrone' | 'stopDrone' | 'glideTo'>
 
 export function trainerPlaybackMode(referenceFilter: ReferenceFilter, sustain: boolean): TrainerPlayback {
-  if (referenceFilter === 'off') return sustain ? 'hold' : 'silent'
+  if (referenceFilter === 'off' || referenceFilter === 'speaker') return sustain ? 'hold' : 'silent'
   return sustain ? 'manual' : 'cue'
 }
 

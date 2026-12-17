@@ -464,6 +464,19 @@ export function useStudio(tab: Tab, checking: boolean) {
     }
   }
 
+  async function resetProgress() {
+    try {
+      tracker.breakStreak()
+      tracker.drain()
+      await repository.clearProgress()
+      setProgress([])
+      return true
+    } catch {
+      setNotice('storageFailed')
+      return false
+    }
+  }
+
   async function exportMetadata() {
     try {
       const blob = await repository.exportMetadata()
@@ -489,7 +502,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
     recording, recordedAt, clipSaved, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
-    progress, trackedRange, flushProgress,
+    progress, trackedRange, flushProgress, resetProgress,
   }
 }
 
