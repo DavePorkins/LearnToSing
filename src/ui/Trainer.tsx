@@ -4,7 +4,8 @@ import type { ScaleKind } from '../audio/pitchMath'
 import type { PitchFrame } from '../audio/pitchProtocol'
 import type { ReferenceSynth } from '../audio/synth'
 import {
-  defaultTrainerConfig, holdTimes, trainerModes, trainerNotes, trainerPlaybackMode, WaitForMeTrainer,
+  defaultTrainerConfig, holdTimes, trainerMaxMidi, trainerMinMidi, trainerModes, trainerNotes, trainerPlaybackMode,
+  WaitForMeTrainer,
 } from '../curriculum/trainer'
 import type { TrainerConfig } from '../curriculum/trainer'
 import type { Studio } from './useStudio'
@@ -166,10 +167,18 @@ export function ScaleSelect({ studio, value, onChange, allowOff = true, rootMidi
 }
 
 export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnType<typeof useTrainer> }) {
-  const { t, pitchClass } = studio.copy
+  const { t, pitchClass, note } = studio.copy
   const { config, target } = trainer
   const running = target !== undefined
   const needsScale = !trainer.hasNotes && config.mode === 'tonleiter'
+  const rangeNotes = scaleNotesInRange(trainerMinMidi, trainerMaxMidi, 60, 'off')
+  function updateRange(bound: 'minMidi' | 'maxMidi', midi: number) {
+    trainer.stop()
+    const current = studio.settings.vocalRange
+    const minMidi = bound === 'minMidi' ? Math.min(midi, current.maxMidi) : current.minMidi
+    const maxMidi = bound === 'maxMidi' ? Math.max(midi, current.minMidi) : current.maxMidi
+    studio.updateSettings({ vocalRange: { ...current, tracked: false, minMidi, maxMidi } })
+  }
   return <section className="trainer" aria-label={t.trainer}>
     <div className="trainer-controls">
       <div className="studio-select exercise-select">
@@ -184,6 +193,19 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
           title={t.scales[kind]} aria-pressed={kind === config.scale} onClick={() => trainer.setScale(kind)}>
           {t.shortScales[kind]}
         </button>)}
+      </div>}
+      {config.mode === 'spruenge' && <div className="trainer-range" role="group" aria-label={t.vocalRange}>
+        <div className="studio-select range-select">
+          <select aria-label={t.rangeLow} value={config.minMidi} onChange={event => updateRange('minMidi', Number(event.currentTarget.value))}>
+            {rangeNotes.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
+          </select>
+        </div>
+        <span className="range-dash" aria-hidden="true">–</span>
+        <div className="studio-select range-select">
+          <select aria-label={t.rangeHigh} value={config.maxMidi} onChange={event => updateRange('maxMidi', Number(event.currentTarget.value))}>
+            {rangeNotes.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
+          </select>
+        </div>
       </div>}
       {running || trainer.starting
         ? <button type="button" className="studio-pill" onClick={trainer.stop}>{t.stop}</button>

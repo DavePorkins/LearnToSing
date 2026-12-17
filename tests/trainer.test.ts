@@ -200,4 +200,15 @@ describe('Wait-for-Me trainer', () => {
       expect(trainer.target).not.toBe(target)
     }
   })
+
+  it('uses a forgiving 42-cent tolerance while still rejecting clearly off-pitch notes', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs: 200 })
+    const target = trainer.target!
+    expect(trainer.observe(frame(target + 0.35, 0))).toBe(false)
+    expect(trainer.observe(frame(target + 0.35, 100))).toBe(false)
+    expect(trainer.observe(frame(target + 0.35, 200))).toBe(true)
+    const next = trainer.target!
+    expect(trainer.observe(frame(next + 0.60, 300))).toBe(false)
+    expect(trainer.heldMs).toBe(0)
+  })
 })

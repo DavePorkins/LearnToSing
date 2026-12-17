@@ -1,4 +1,4 @@
-import { centsBetween, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS, scaleNotesInRange } from '../audio/pitchMath'
+import { centsBetween, midiToHz, octaveEquivalentCents, scaleNotesInRange } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { speakerReferenceGuardSec } from '../audio/pitchProtocol'
 import type { PitchFrame } from '../audio/pitchProtocol'
@@ -10,6 +10,7 @@ export const holdTimes = [1500, 2000, 2500, 4000] as const
 export const trainerMinMidi = 36
 export const trainerMaxMidi = 86
 export const trainerCueDurationSec = 1.2
+export const TRAINER_TOLERANCE_CENTS = 42
 
 export type TrainerPlayback = 'silent' | 'hold' | 'cue' | 'manual'
 type TrainerSynth = Pick<ReferenceSynth, 'playCue' | 'startDrone' | 'stopDrone' | 'glideTo'>
@@ -123,7 +124,7 @@ export class WaitForMeTrainer {
     const hz = midiToHz(target)
     const match = this.config.octaveAware ? octaveEquivalentCents(frequency, hz)
       : { cents: centsBetween(frequency, hz), octaveOffset: 0 }
-    if (Math.abs(match.cents) > PITCH_TOLERANCE_CENTS) {
+    if (Math.abs(match.cents) > TRAINER_TOLERANCE_CENTS) {
       this.resetHold()
       return false
     }

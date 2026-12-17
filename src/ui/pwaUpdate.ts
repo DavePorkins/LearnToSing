@@ -1,6 +1,7 @@
 const listeners = new Set<(ready: boolean) => void>()
 let registration: ServiceWorkerRegistration | null = null
 let updateReady = false
+let lastCheckAt = 0
 
 function notify(ready: boolean) {
   if (updateReady === ready) return
@@ -24,6 +25,51 @@ function trackRegistration(reg: ServiceWorkerRegistration) {
   })
 }
 
+function waitForInstalled(worker: ServiceWorker, timeoutMs: number): Promise<ServiceWorker | null> {
+  if (worker.state === 'installed') return Promise.resolve(worker)
+  if (worker.state === 'redundant' || worker.state === 'activated') return Promise.resolve(null)
+  return new Promise(resolve => {
+    let settled = false
+    const done = (result: ServiceWorker | null) => {
+      if (settled) return
+      settled = true
+      worker.removeEventListener('statechange', onState)
+      window.clearTimeout(timer)
+      resolve(result)
+    }
+    const onState = () => {
+      if (worker.state === 'installed') done(worker)
+      else if (worker.state === 'redundant' || worker.state === 'activated') done(null)
+    }
+    const timer = window.setTimeout(() => done(worker.state === 'installed' ? worker : null), timeoutMs)
+    worker.addEventListener('statechange', onState)
+  })
+}
+
+async function resolveWaitingWorker(reg: ServiceWorkerRegistration): Promise<ServiceWorker | null> {
+  if (reg.waiting) return reg.waiting
+  if (reg.installing) return waitForInstalled(reg.installing, 4000)
+
+  const found = await new Promise<ServiceWorker | null>(resolve => {
+    let settled = false
+    const finish = (worker: ServiceWorker | null) => {
+      if (settled) return
+      settled = true
+      reg.removeEventListener('updatefound', onFound)
+      window.clearTimeout(timer)
+      resolve(worker)
+    }
+    const onFound = () => finish(reg.installing)
+    const timer = window.setTimeout(() => finish(reg.waiting ?? reg.installing), 450)
+    reg.addEventListener('updatefound', onFound, { once: true })
+    reg.update().then(() => {
+      if (reg.waiting || reg.installing) finish(reg.waiting ?? reg.installing)
+    }, () => finish(null))
+  })
+  if (!found) return reg.waiting
+  return waitForInstalled(found, 4000)
+}
+
 export function initPwaServiceWorker() {
   const { hostname, protocol } = window.location
   const local = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '[::1]'
@@ -32,7 +78,15 @@ export function initPwaServiceWorker() {
   }
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js', { updateViaCache: 'none' })
-      .then(trackRegistration)
+      .then(reg => {
+        trackRegistration(reg)
+        lastCheckAt = Date.now()
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden || Date.now() - lastCheckAt < 60_000) return
+          lastCheckAt = Date.now()
+          void reg.update().catch(() => undefined)
+        })
+      })
       .catch(error => console.error('LearnToSing service worker registration failed', error))
   }, { once: true })
 }
@@ -51,11 +105,7 @@ export async function refreshPwaApp() {
       const reg = registration ?? (await navigator.serviceWorker.getRegistration()) ?? null
       if (reg) {
         registration = reg
-        await Promise.race([
-          reg.update().catch(() => undefined),
-          new Promise<void>(resolve => window.setTimeout(resolve, 1800)),
-        ])
-        const waiting = reg.waiting ?? (reg.installing && reg.installing.state === 'installed' ? reg.installing : null)
+        const waiting = await resolveWaitingWorker(reg)
         if (waiting) {
           let reloaded = false
           const reloadOnce = () => {
@@ -65,7 +115,7 @@ export async function refreshPwaApp() {
           }
           navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true })
           waiting.postMessage({ type: 'SKIP_WAITING' })
-          window.setTimeout(reloadOnce, 1200)
+          window.setTimeout(reloadOnce, 1500)
           return
         }
       }

@@ -116,3 +116,10 @@
 
 - **Vereintes Studio (Codex C1):** Kein `Klavier/Trainer`-Split mehr — nur noch **`Studio` · `Routine` · `Aufnahmen`** mit dauerhaft sichtbarer Trainings-Leiste. Direkte **`Dur | Moll | Pent`**-Buttons aktualisieren Pitch-Grid & Trainer live ab dem zuletzt gespielten Grundton.
 - **Kapsel, Audio & Info:** Schmalere **`‹ C3 ›`**-Oktav-Kapsel (`98 px` optisch bei 44-px-Touch-Zielen + `0–6`-Schnellwahl); Standard-Takt **`200 BPM`**; knackfreies Volume-Ramping (`setTargetAtTime`) sowie verstärkte Bass-Obertöne und gezähmte Höhen über alle 4 Instrumente; ehrlicher Kopfhörer-/Lautsprecher-Hinweis im Mikro-Popover; bereinigtes Info-Modal (ohne Tip-Jar, ohne Handle-Nennung) und präziser Pentatonik-Eintrag im Glossar.
+
+---
+
+## Abschluss-Feinschliff & Open-Source-Veröffentlichung v2.6.1 (17.12.2026)
+
+- **Feinschliff:** Großzügigere Einsteiger-Toleranz im Trainer (`±42 Cents` statt `±25 Cents`), inline Umfangs-Wahl (`min – max`) im *Sprünge*-Modus, zentrierte Trainer- & Klavier-Steuerleisten, `Hold` → `Halten` im Deutschen korrigiert, und **1-Tipp-PWA-Update** (`pwaUpdate.ts` wartet sauber auf den installierenden Service Worker + proaktiver Update-Check bei App-Rückkehr).
+- **Open-Source-Launch:** Repository `https://github.com/DavePorkins/LearnToSing` mit `README.md` & MIT-`LICENSE` öffentlich geschaltet (persönliches `MANIFESTO_NOTES.md` bleibt lokal in `.gitignore`).

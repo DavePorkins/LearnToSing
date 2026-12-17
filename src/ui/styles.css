@@ -230,7 +230,7 @@ button.studio-pill.primary::before { border-color: var(--accent); background: va
 }
 
 .piano-bar { display: grid; gap: 2px; min-width: 0; }
-.piano-controls { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.piano-controls { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; }
 .octave-picker { position: relative; flex: none; }
 .octave-island { display: flex; flex: none; }
 .octave-island::before { inset: 7px 17px; }
@@ -253,8 +253,8 @@ button.studio-pill.primary::before { border-color: var(--accent); background: va
 .hold-short { display: none; }
 .timbre-select { flex: 0 0 75px; }
 .piano-volume {
-  display: flex; flex: 1 1 180px; align-items: center; gap: 3px; min-width: 91px;
-  max-width: 240px; color: var(--muted); margin-left: auto;
+  display: flex; flex: 1 1 150px; align-items: center; gap: 3px; min-width: 91px;
+  max-width: 220px; color: var(--muted);
 }
 .piano-volume input { min-height: 44px; min-width: 44px; width: 100%; margin: 0; accent-color: var(--accent); }
 .piano-volume.is-muted input { opacity: .4; }
@@ -309,10 +309,14 @@ kbd { font: inherit; opacity: .77; font-size: .71em; }
 .warmup-list details p { padding: .2rem .55rem .65rem; color: var(--muted); }
 .warmup-reset { margin-top: .5rem; }
 .trainer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
-.trainer-controls { display: flex; gap: 3px; align-items: center; }
-.exercise-select { flex: 0 1 105px; min-width: 44px; }
+.trainer-controls { display: flex; justify-content: center; gap: 3px; align-items: center; min-width: 0; }
+.exercise-select { flex: 0 1 100px; min-width: 44px; }
 .trainer-scales { flex: none; }
 .trainer-scales .studio-pill { width: 44px; padding-inline: 0; }
+.trainer-range { display: flex; align-items: center; gap: 1px; flex: none; }
+.range-select { width: 58px; }
+.range-select select { padding-inline: 7px 14px; }
+.range-dash { color: var(--muted); font-size: .75rem; }
 .trainer-controls > .studio-pill { flex: none; padding-inline: .32rem; }
 .step-pill { padding-inline: 0; }
 .step-pill span { font-size: 1.3rem; line-height: 1; }

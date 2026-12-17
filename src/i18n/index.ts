@@ -98,7 +98,7 @@ const de: Copy = {
   inputDevice: 'Mikrofon', outputDevice: 'Lautsprecher', systemDevice: 'Systemstandard',
   inputDeviceOption: n => 'Mikrofon ' + n, outputDeviceOption: n => 'Lautsprecher ' + n,
   outputFailed: 'Der gewählte Lautsprecher konnte nicht aktiviert werden.',
-  holdNote: 'Halten', holdShort: 'Hold', instruments: { warmPiano: 'Piano', softPad: 'Pad', organ: 'Orgel', sine: 'Sinus' },
+  holdNote: 'Halten', holdShort: 'Halten', instruments: { warmPiano: 'Piano', softPad: 'Pad', organ: 'Orgel', sine: 'Sinus' },
   quickFilters: { off: 'Kopfhörer', aec: 'Lautsprecher' },
   micModeHint: 'Kopfhörer (auch mit einem Ohr frei) halten den Referenzton vom Mikro fern. Lautsprecher (AEC) nutzt unter Android die Anruflautstärke.',
   filters: { nlms: 'Smart NLMS (Experimentell)', aec: 'Handy-Lautsprecher (AEC)', off: 'Kopfhörer (Aus)' },
