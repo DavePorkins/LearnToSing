@@ -87,8 +87,8 @@ const vowelAnchors = [
   { label: 'I', f1: 260, f2: 2250 },
   { label: 'E', f1: 390, f2: 2150 },
   { label: 'A', f1: 640, f2: 1100 },
-  { label: 'O', f1: 430, f2: 820 },
-  { label: 'U', f1: 310, f2: 740 },
+  { label: 'O', f1: 450, f2: 840 },
+  { label: 'U', f1: 310, f2: 750 },
 ] as const
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -111,18 +111,22 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
   const [snapshot, setSnapshot] = useState<HudSnapshot>(idleSnapshot)
   const lastPublish = useRef(0)
   const lastVoiced = useRef(0)
+  const lastFormant = useRef(0)
   const lastOnset = useRef<OnsetKind>('none')
 
   useEffect(() => {
     if (!active) {
       setSnapshot(idleSnapshot)
       lastOnset.current = 'none'
+      lastFormant.current = 0
       return
     }
     const handle = (frame: VoiceAnalysisFrame) => {
       const now = performance.now()
       if (frame.onsetKind !== 'none') lastOnset.current = frame.onsetKind
       if (frame.voiced) lastVoiced.current = now
+      const hasRawFormants = frame.voiced && frame.f1Hz > 0 && frame.f2Hz > 0
+      if (hasRawFormants) lastFormant.current = now
       if (now - lastPublish.current < 75) return
       lastPublish.current = now
       const freshVoice = frame.voiced || now - lastVoiced.current < 1600
@@ -134,6 +138,7 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
         setSnapshot(current => ({ ...current, voiced: false }))
         return
       }
+      const holdFormants = now - lastFormant.current < 450
       setSnapshot(current => ({
         voiced: true,
         brightness: current.voiced ? current.brightness * 0.65 + frame.brightness * 0.35 : frame.brightness,
@@ -147,10 +152,10 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
         vibratoExtentCents: frame.vibratoExtentCents,
         vibratoKind: frame.vibratoKind,
         onsetKind: lastOnset.current,
-        f1Hz: frame.f1Hz,
-        f2Hz: frame.f2Hz,
-        vowelZone: frame.vowelZone,
-        vowelConfidence: frame.vowelConfidence,
+        f1Hz: hasRawFormants ? (current.f1Hz > 0 && holdFormants ? current.f1Hz * 0.6 + frame.f1Hz * 0.4 : frame.f1Hz) : (holdFormants ? current.f1Hz : 0),
+        f2Hz: hasRawFormants ? (current.f2Hz > 0 && holdFormants ? current.f2Hz * 0.6 + frame.f2Hz * 0.4 : frame.f2Hz) : (holdFormants ? current.f2Hz : 0),
+        vowelZone: hasRawFormants ? frame.vowelZone : (holdFormants ? current.vowelZone : 'none'),
+        vowelConfidence: hasRawFormants ? frame.vowelConfidence : (holdFormants ? current.vowelConfidence : 0),
         spectrum: Array.from(frame.spectrumBands),
         harmonics: Array.from(frame.harmonics),
       }))
@@ -170,7 +175,8 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
   const toneWord = !hasReading || !Number.isFinite(snapshot.h1MinusH2Db) ? t.emptyValue
     : snapshot.h1MinusH2Db <= 1.5 ? t.analysisToneCore
       : snapshot.h1MinusH2Db >= 7.5 ? t.analysisToneLight : t.analysisBalanced
-  const hasFormants = hasVoice && snapshot.f1Hz > 0 && snapshot.f2Hz > 0 && snapshot.vowelConfidence >= 0.25
+  const hasFormants = hasVoice && snapshot.f1Hz > 0 && snapshot.f2Hz > 0
+  const confidentVowel = hasFormants && snapshot.vowelZone !== 'none' && snapshot.vowelZone !== 'neutral' && snapshot.vowelConfidence >= 0.25
   const liveVowel = hasFormants ? vowelPoint(snapshot.f1Hz, snapshot.f2Hz) : undefined
 
   return <div className="analysis-overlay" aria-hidden="true">
@@ -198,9 +204,9 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
 
       {layers.vibrato && <div className={'analysis-chip vibrato-chip' + (hasVoice ? '' : ' is-idle')}>
         <span>{hasVoice ? t.analysisVibratoKind[snapshot.vibratoKind] : t.analysisLayers.vibrato}</span>
-        <output>{hasVoice && snapshot.vibratoKind !== 'none'
-          ? `${copy.number(snapshot.vibratoRateHz, 1)} Hz · ±${Math.round(snapshot.vibratoExtentCents)} ct`
-          : t.emptyValue}</output>
+        {hasVoice && snapshot.vibratoKind !== 'none' && <output>
+          {copy.number(snapshot.vibratoRateHz, 1)} Hz · ±{Math.round(snapshot.vibratoExtentCents)} ct
+        </output>}
       </div>}
     </div>}
 
@@ -208,7 +214,7 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
       {layers.vowels && <div className={'analysis-card vowel-card' + (hasFormants ? '' : ' is-idle')}>
         <div className="analysis-card-title">
           <span>{t.analysisVowelsTitle}</span>
-          <output>{hasFormants && snapshot.vowelZone !== 'none' ? snapshot.vowelZone.toUpperCase() : t.emptyValue}</output>
+          <output>{confidentVowel ? snapshot.vowelZone.toUpperCase() : t.emptyValue}</output>
         </div>
         <svg viewBox="0 0 120 84" className="vowel-svg">
           <polygon points="22,17 97,20 79,68" className="vowel-triangle" />

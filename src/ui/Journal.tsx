@@ -19,6 +19,11 @@ function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
+    if (!confirm) return
+    const timer = window.setTimeout(() => setConfirm(false), 3500)
+    return () => window.clearTimeout(timer)
+  }, [confirm])
+  useEffect(() => {
     let active = true
     let objectUrl: string | undefined
     const show = (blob: Blob) => {
@@ -55,15 +60,20 @@ function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
     {url && <audio src={url} controls preload="metadata" aria-label={t.clipPlayer(clip.label)} />}
     <div className="clip-actions">
       {url && <a className="button" href={url} download={'learn-to-sing-' + clip.createdAt + '.' + extension(clip.mimeType)}>{t.download}</a>}
-      {!confirm && <button type="button" className="danger" onClick={() => setConfirm(true)}>{t.delete}</button>}
-      {confirm && <div className="clip-confirm">
-        <p>{t.deleteConfirm}</p>
-        <button type="button" disabled={busy} onClick={() => setConfirm(false)}>{t.cancel}</button>
-        <button type="button" className="danger" disabled={busy} onClick={async () => {
+      <button type="button" className={'danger delete-button' + (confirm ? ' is-armed' : '')} disabled={busy}
+        aria-label={confirm ? t.deleteConfirm : t.delete}
+        onBlur={() => setConfirm(false)}
+        onClick={async () => {
+          if (!confirm) {
+            setConfirm(true)
+            return
+          }
           setBusy(true)
-          if (!(await studio.deleteClip(clip.id))) setBusy(false)
-        }}>{t.delete}</button>
-      </div>}
+          if (!(await studio.deleteClip(clip.id))) {
+            setBusy(false)
+            setConfirm(false)
+          }
+        }}>{confirm ? t.deleteConfirm : t.delete}</button>
     </div>
   </article>
 }

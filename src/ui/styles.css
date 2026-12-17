@@ -198,7 +198,6 @@ button.studio-pill.stop-pill::before {
 .analysis-chip output { color: var(--muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
 .color-chip output { min-width: 48px; text-align: right; }
 .clarity-chip output { min-width: 34px; text-align: right; }
-.vibrato-chip output { min-width: 92px; text-align: right; }
 .chip-sep { opacity: .45; }
 .brightness-track {
   position: relative; width: 54px; height: 6px; border-radius: 999px;
@@ -420,6 +419,8 @@ progress::-moz-progress-bar, meter::-moz-meter-bar { background: var(--accent); 
 .clip-confirm { display: flex; flex-wrap: wrap; gap: .45rem; }
 .clip-confirm p { flex-basis: 100%; }
 .danger { color: var(--accent); }
+.delete-button { min-width: 96px; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+.delete-button.is-armed { background: var(--record); border-color: var(--record); color: #fff; }
 
 .notice {
   display: flex; align-items: center; justify-content: space-between; gap: .5rem;
@@ -482,6 +483,24 @@ main > .notice {
   .clip-row { grid-template-columns: minmax(140px, 1fr) minmax(160px, 1fr) auto; align-items: center; }
   .held-notes li { grid-template-columns: 38px minmax(50px, 1fr) 70px 155px; }
   .held-notes small { grid-column: auto; }
+}
+@media (min-width: 900px) {
+  .studio-deck {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+  .piano-bar { display: contents; }
+  .trainer { grid-column: 1; grid-row: 1; margin-top: 0; }
+  .trainer-controls { justify-content: flex-start; gap: 10px; }
+  .piano-controls {
+    grid-column: 2; grid-row: 1; margin-block: 0;
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--border);
+  }
+  .octave-popover { left: auto; right: 0; }
+  .keyboard { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-width: 410px) {
   .brand { font-size: .8rem; gap: .15rem; }

@@ -61,8 +61,8 @@ const vowelCenters = [
   { zone: 'a', f1: 640, f2: 1100 },
   { zone: 'e', f1: 390, f2: 2150 },
   { zone: 'i', f1: 260, f2: 2250 },
-  { zone: 'o', f1: 430, f2: 820 },
-  { zone: 'u', f1: 310, f2: 740 },
+  { zone: 'o', f1: 450, f2: 840 },
+  { zone: 'u', f1: 310, f2: 750 },
 ] as const
 
 export class VoiceAnalyzer {
@@ -581,12 +581,12 @@ export class VoiceAnalyzer {
       const hz = (bin + offset) * formantStepHz
       // Reject very narrow peaks typical of individual harmonics. Require
       // prominence beyond the peak on both sides within 180 Hz.
-      const halfPower = 2 * middle
+      const halfPower = 1.45 * middle
       let low = bin
       let high = bin
-      while (low > Math.max(0, bin - 18) && envelope[low] < halfPower) low--
-      while (high < Math.min(envelope.length - 1, bin + 18) && envelope[high] < halfPower) high++
-      if (high - low < 4 || envelope[low] < halfPower || envelope[high] < halfPower) continue
+      while (low > Math.max(0, bin - 30) && envelope[low] < halfPower) low--
+      while (high < Math.min(envelope.length - 1, bin + 30) && envelope[high] < halfPower) high++
+      if (high - low < 2 || (envelope[low] < halfPower && envelope[high] < halfPower)) continue
       if (f1 === 0 && hz >= 220 && hz <= 1050) f1 = hz
       else if (f1 > 0 && hz >= 580 && hz <= 2700 && hz > f1 + 150) {
         // Avoid mislabeling negligible noise at F3 as F2 on dark back vowels (/o/, /u/).
