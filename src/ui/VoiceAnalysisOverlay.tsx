@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from 'react'
+import type { OnsetKind, VibratoStatus, VoiceAnalysisFrame, VowelZone } from '../audio/voiceAnalysis'
+import type { Studio } from './useStudio'
+
+export const analysisLayers = ['color', 'clarity', 'vibrato', 'spectrum', 'vowels'] as const
+export type AnalysisLayer = (typeof analysisLayers)[number]
+export type AnalysisLayersState = Record<AnalysisLayer, boolean>
+
+const storageKey = 'learn2sing.analysisLayers'
+
+export const defaultAnalysisLayers: AnalysisLayersState = {
+  color: false,
+  clarity: false,
+  vibrato: false,
+  spectrum: false,
+  vowels: false,
+}
+
+export function loadAnalysisLayers(): AnalysisLayersState {
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return { ...defaultAnalysisLayers }
+    const parsed = JSON.parse(raw) as Partial<Record<AnalysisLayer, unknown>>
+    return {
+      color: Boolean(parsed.color),
+      clarity: Boolean(parsed.clarity),
+      vibrato: Boolean(parsed.vibrato),
+      spectrum: Boolean(parsed.spectrum),
+      vowels: Boolean(parsed.vowels),
+    }
+  } catch {
+    return { ...defaultAnalysisLayers }
+  }
+}
+
+export function saveAnalysisLayers(state: AnalysisLayersState) {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(state))
+  } catch {
+    // Ignore storage quota or privacy-mode failures.
+  }
+}
+
+export function hasActiveAnalysisLayer(layers: AnalysisLayersState) {
+  return analysisLayers.some(layer => layers[layer])
+}
+
+interface HudSnapshot {
+  voiced: boolean
+  brightness: number
+  centroidHz: number
+  singerFormantRatio: number
+  hnrDb: number
+  h1MinusH2Db: number
+  vibratoRateHz: number
+  vibratoExtentCents: number
+  vibratoKind: VibratoStatus
+  onsetKind: OnsetKind
+  f1Hz: number
+  f2Hz: number
+  vowelZone: VowelZone
+  vowelConfidence: number
+  spectrum: number[]
+  harmonics: number[]
+}
+
+const idleSnapshot: HudSnapshot = {
+  voiced: false,
+  brightness: 0.5,
+  centroidHz: 0,
+  singerFormantRatio: 0,
+  hnrDb: 0,
+  h1MinusH2Db: 0,
+  vibratoRateHz: 0,
+  vibratoExtentCents: 0,
+  vibratoKind: 'none',
+  onsetKind: 'none',
+  f1Hz: 0,
+  f2Hz: 0,
+  vowelZone: 'none',
+  vowelConfidence: 0,
+  spectrum: Array.from({ length: 32 }, () => 0),
+  harmonics: Array.from({ length: 8 }, () => 0),
+}
+
+const vowelAnchors = [
+  { label: 'I', f1: 280, f2: 2250 },
+  { label: 'E', f1: 480, f2: 1950 },
+  { label: 'A', f1: 730, f2: 1100 },
+  { label: 'O', f1: 500, f2: 950 },
+  { label: 'U', f1: 310, f2: 850 },
+] as const
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+
+// Acoustic vowel space: high F2 on the left, high F1 toward the bottom.
+function vowelPoint(f1Hz: number, f2Hz: number) {
+  const x = 12 + (1 - clamp((f2Hz - 700) / 1800, 0, 1)) * 96
+  const y = 12 + clamp((f1Hz - 220) / 700, 0, 1) * 62
+  return { x, y }
+}
+
+export function VoiceAnalysisOverlay({ studio, layers, visible }: {
+  studio: Studio
+  layers: AnalysisLayersState
+  visible: boolean
+}) {
+  const { copy, engine } = studio
+  const { t } = copy
+  const active = visible && hasActiveAnalysisLayer(layers)
+  const [snapshot, setSnapshot] = useState<HudSnapshot>(idleSnapshot)
+  const lastPublish = useRef(0)
+  const lastVoiced = useRef(0)
+  const lastOnset = useRef<OnsetKind>('none')
+
+  useEffect(() => {
+    if (!active) {
+      setSnapshot(idleSnapshot)
+      lastOnset.current = 'none'
+      return
+    }
+    const handle = (frame: VoiceAnalysisFrame) => {
+      const now = performance.now()
+      if (frame.onsetKind !== 'none') lastOnset.current = frame.onsetKind
+      if (frame.voiced) lastVoiced.current = now
+      if (now - lastPublish.current < 48) return
+      lastPublish.current = now
+      const freshVoice = frame.voiced || now - lastVoiced.current < 450
+      if (!freshVoice) {
+        setSnapshot(current => current.voiced ? { ...idleSnapshot, onsetKind: lastOnset.current } : current)
+        return
+      }
+      setSnapshot({
+        voiced: frame.voiced,
+        brightness: frame.brightness,
+        centroidHz: frame.centroidHz,
+        singerFormantRatio: frame.singerFormantRatio,
+        hnrDb: frame.hnrDb,
+        h1MinusH2Db: frame.h1MinusH2Db,
+        vibratoRateHz: frame.vibratoRateHz,
+        vibratoExtentCents: frame.vibratoExtentCents,
+        vibratoKind: frame.vibratoKind,
+        onsetKind: lastOnset.current,
+        f1Hz: frame.f1Hz,
+        f2Hz: frame.f2Hz,
+        vowelZone: frame.vowelZone,
+        vowelConfidence: frame.vowelConfidence,
+        spectrum: Array.from(frame.spectrumBands),
+        harmonics: Array.from(frame.harmonics),
+      })
+    }
+    return engine.onAnalysis(handle)
+  }, [active, engine])
+
+  if (!active) return null
+
+  const showTopStrip = layers.color || layers.clarity || layers.vibrato
+  const showBottomDeck = layers.spectrum || layers.vowels
+  const hasVoice = snapshot.voiced
+  const clarityWord = !hasVoice ? t.emptyValue
+    : snapshot.hnrDb >= 15 ? t.analysisClear
+      : snapshot.hnrDb >= 9 ? t.analysisBalanced : t.analysisAiry
+  const toneWord = !hasVoice || !Number.isFinite(snapshot.h1MinusH2Db) ? t.emptyValue
+    : snapshot.h1MinusH2Db <= 1.5 ? t.analysisToneCore
+      : snapshot.h1MinusH2Db >= 7.5 ? t.analysisToneLight : t.analysisBalanced
+  const hasFormants = hasVoice && snapshot.f1Hz > 0 && snapshot.f2Hz > 0 && snapshot.vowelConfidence >= 0.25
+  const liveVowel = hasFormants ? vowelPoint(snapshot.f1Hz, snapshot.f2Hz) : undefined
+
+  return <div className="analysis-overlay" aria-hidden="true">
+    {showTopStrip && <div className="analysis-strip">
+      {layers.color && <div className={'analysis-chip color-chip' + (hasVoice ? '' : ' is-idle')}>
+        <span>{t.analysisDark}</span>
+        <span className="brightness-track">
+          <span className="brightness-dot" style={{ left: `${Math.round(clamp(snapshot.brightness, 0, 1) * 100)}%` }} />
+        </span>
+        <span>{t.analysisBright}</span>
+        {hasVoice && snapshot.centroidHz > 0 && <output>{Math.round(snapshot.centroidHz)} Hz</output>}
+        {hasVoice && snapshot.singerFormantRatio >= 0.14 && <strong className="analysis-ring">{t.analysisRing}</strong>}
+      </div>}
+
+      {layers.clarity && <div className={'analysis-chip' + (hasVoice ? '' : ' is-idle')}>
+        <span>{clarityWord}</span>
+        {hasVoice && <output>{copy.number(snapshot.hnrDb, 0)} dB</output>}
+        <span className="chip-sep">·</span>
+        <span>{t.analysisToneLabel}: {toneWord}</span>
+        {snapshot.onsetKind !== 'none' && <>
+          <span className="chip-sep">·</span>
+          <span>{t.analysisOnsetKind[snapshot.onsetKind]}</span>
+        </>}
+      </div>}
+
+      {layers.vibrato && <div className={'analysis-chip' + (hasVoice ? '' : ' is-idle')}>
+        <span>{hasVoice ? t.analysisVibratoKind[snapshot.vibratoKind] : t.analysisLayers.vibrato}</span>
+        {hasVoice && snapshot.vibratoKind !== 'none' && <output>
+          {copy.number(snapshot.vibratoRateHz, 1)} Hz · ±{Math.round(snapshot.vibratoExtentCents)} ct
+        </output>}
+      </div>}
+    </div>}
+
+    {showBottomDeck && <div className="analysis-dock">
+      {layers.vowels && <div className={'analysis-card vowel-card' + (hasFormants ? '' : ' is-idle')}>
+        <div className="analysis-card-title">
+          <span>{t.analysisVowelsTitle}</span>
+          <output>{hasFormants && snapshot.vowelZone !== 'none' ? snapshot.vowelZone.toUpperCase() : t.emptyValue}</output>
+        </div>
+        <svg viewBox="0 0 120 84" className="vowel-svg">
+          <polygon points="22,17 97,20 79,68" className="vowel-triangle" />
+          {vowelAnchors.map(anchor => {
+            const point = vowelPoint(anchor.f1, anchor.f2)
+            return <g key={anchor.label} transform={`translate(${point.x},${point.y})`}>
+              <circle r="2" className="vowel-anchor-dot" />
+              <text y="-4" textAnchor="middle" className="vowel-anchor-label">{anchor.label}</text>
+            </g>
+          })}
+          {liveVowel && <g transform={`translate(${liveVowel.x},${liveVowel.y})`}>
+            <circle r="6" className="vowel-live-halo" />
+            <circle r="3.2" className="vowel-live-dot" />
+          </g>}
+        </svg>
+      </div>}
+
+      {layers.spectrum && <div className={'analysis-card spectrum-card' + (hasVoice ? '' : ' is-idle')}>
+        <div className="analysis-card-title">
+          <span>{t.analysisOvertonesTitle}</span>
+          {hasVoice && snapshot.singerFormantRatio >= 0.14 && <strong className="analysis-ring">{t.analysisRing}</strong>}
+        </div>
+        <div className="spectrum-layout">
+          <div className="spectrum-bars">
+            {snapshot.spectrum.map((value, index) => <span key={index} className="spectrum-bar"
+              style={{ height: `${Math.max(4, Math.round(clamp(value, 0, 1) * 100))}%` }} />)}
+          </div>
+          <div className="harmonic-bars">
+            {snapshot.harmonics.map((value, index) => <div key={index} className="harmonic-col">
+              <span className="harmonic-bar" style={{ height: `${Math.max(5, Math.round(clamp(value, 0, 1) * 100))}%` }} />
+              <small>{index + 1}</small>
+            </div>)}
+          </div>
+        </div>
+      </div>}
+    </div>}
+  </div>
+}

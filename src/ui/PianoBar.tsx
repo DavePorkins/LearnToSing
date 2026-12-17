@@ -18,8 +18,8 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked, target, custom, hold, onToggleHold, trainerActive, onRootChange }: {
-  studio: Studio; blocked: boolean; target?: number
+export function PianoBar({ studio, blocked, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange }: {
+  studio: Studio; blocked: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
 }) {
@@ -101,8 +101,9 @@ export function PianoBar({ studio, blocked, target, custom, hold, onToggleHold, 
 
   function changeOctave(value: number) {
     if (value < minPianoOctave || value > maxPianoOctave || value === octave) return
-    const nextNote = pianoNoteInOctave(selected, value)
-    const delta = nextNote - selected
+    const nextReference = pianoNoteInOctave(selected, value)
+    const nextNote = scaleRoot === undefined ? nextReference : pianoNoteInOctave(scaleRoot, value)
+    const delta = nextReference - selected
     const fits = (midi: number) => {
       const shifted = pianoOctave(midi + delta)
       return shifted >= minPianoOctave && shifted <= maxPianoOctave
@@ -118,7 +119,8 @@ export function PianoBar({ studio, blocked, target, custom, hold, onToggleHold, 
     for (const reference of references) reference?.shiftHeldOctave(delta)
     for (const key of carried) key.midi += delta
     if (heldRef.current) heldRef.current.midi += delta
-    studio.setReference(nextNote)
+    studio.setReference(nextReference)
+    onRootChange?.(nextNote)
     setHeld(heldRef.current?.midi)
     setPressed(Array.from(keys.current.values()).filter(key => !key.ended).map(key => key.midi))
     setOctave(value)
@@ -260,7 +262,7 @@ export function PianoBar({ studio, blocked, target, custom, hold, onToggleHold, 
   return <section className="piano-bar" aria-label={t.piano}>
     <div className="piano-controls">
       <div className="octave-picker" ref={octavePicker}>
-        <div className="octave-island" role="group" aria-label={t.octave}>
+        <div className="octave-island segmented-control" role="group" aria-label={t.octave}>
           <button type="button" className="step-pill" aria-label={t.lowerOctave}
             disabled={octave === minPianoOctave} onClick={() => changeOctave(octave - 1)}><span aria-hidden="true">‹</span></button>
           <button type="button" className="current-octave" ref={octaveToggle}
@@ -277,30 +279,24 @@ export function PianoBar({ studio, blocked, target, custom, hold, onToggleHold, 
       <button type="button" className="studio-pill hold-button" aria-label={t.holdNote} aria-pressed={hold} onClick={() => {
         releaseKeys()
         onToggleHold()
-      }}><span className="hold-full">{t.holdNote}</span><span className="hold-short">{t.holdShort}</span></button>
+      }}>{t.holdShort}</button>
       <div className="studio-select timbre-select">
         <select aria-label={t.timbre} title={t.timbre} value={settings.timbre}
           onChange={event => studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })}>
           {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
         </select>
       </div>
-      <div className={'piano-volume' + (settings.referenceMuted ? ' is-muted' : '')}>
-        <button type="button" className="studio-pill speaker-pill" aria-pressed={settings.referenceMuted}
-          aria-label={settings.referenceMuted ? t.unmuteReference : t.muteReference}
-          title={settings.referenceMuted ? t.unmuteReference : t.muteReference}
-          onClick={() => studio.updateSettings({ referenceMuted: !settings.referenceMuted })}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 9h4l5-4v14l-5-4H3z" />
-            {settings.referenceMuted ? <path d="m3 3 18 18" />
-              : <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />}
-          </svg>
-        </button>
-        <input type="range" min={0} max={100} aria-label={t.referenceVolume}
-          value={Math.round(settings.referenceVolume * 100)}
-          aria-valuetext={t.percent(Math.round(settings.referenceVolume * 100))}
-          onChange={event => studio.updateSettings({ referenceVolume: Number(event.currentTarget.value) / 100 })} />
-      </div>
+      <button type="button" className="studio-pill speaker-pill" aria-pressed={settings.referenceMuted}
+        aria-label={settings.referenceMuted ? t.unmuteReference : t.muteReference}
+        title={settings.referenceMuted ? t.unmuteReference : t.muteReference}
+        onClick={() => studio.updateSettings({ referenceMuted: !settings.referenceMuted })}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z" />
+          {settings.referenceMuted ? <path d="m16 9 5 6m0-6-5 6" />
+            : <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />}
+        </svg>
+      </button>
     </div>
     <div className="keyboard" style={{ '--white-keys': octaveCount * white.length } as CSSProperties}>
       {Array.from({ length: octaveCount }, (_, index) =>

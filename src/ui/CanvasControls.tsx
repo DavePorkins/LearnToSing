@@ -1,23 +1,33 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { maxBpm, minBpm, normalizeBpm } from '../storage/db'
+import { analysisLayers, hasActiveAnalysisLayer } from './VoiceAnalysisOverlay'
+import type { AnalysisLayer, AnalysisLayersState } from './VoiceAnalysisOverlay'
 import type { Studio } from './useStudio'
 
-const zoomModes = ['auto', 'full'] as const
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 const quickFilters = ['off', 'aec'] as const
 
-export function CanvasControls({ studio, visible }: { studio: Studio; visible: boolean }) {
+export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
+  studio: Studio
+  visible: boolean
+  layers: AnalysisLayersState
+  onToggleLayer: (layer: AnalysisLayer) => void
+}) {
   const { t } = studio.copy
   const { mic, engine, settings } = studio
-  const [panel, setPanel] = useState<'mic' | 'bpm'>()
+  const [panel, setPanel] = useState<'mic' | 'bpm' | 'lab'>()
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const micPicker = useRef<HTMLDivElement>(null)
   const bpmPicker = useRef<HTMLDivElement>(null)
+  const labPicker = useRef<HTMLDivElement>(null)
   const micToggle = useRef<HTMLButtonElement>(null)
   const bpmToggle = useRef<HTMLButtonElement>(null)
+  const labToggle = useRef<HTMLButtonElement>(null)
   const discardDraft = useRef(false)
   const micId = useId()
   const bpmId = useId()
+  const labId = useId()
+  const labActive = hasActiveAnalysisLayer(layers)
   const micOn = mic === 'on'
   const starting = mic === 'starting'
   const bpm = settings.bpm
@@ -34,8 +44,8 @@ export function CanvasControls({ studio, visible }: { studio: Studio; visible: b
 
   useEffect(() => {
     if (!panel) return
-    const picker = panel === 'mic' ? micPicker : bpmPicker
-    const toggle = panel === 'mic' ? micToggle : bpmToggle
+    const picker = panel === 'mic' ? micPicker : panel === 'bpm' ? bpmPicker : labPicker
+    const toggle = panel === 'mic' ? micToggle : panel === 'bpm' ? bpmToggle : labToggle
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !picker.current?.contains(event.target)) {
         if (panel === 'bpm') bpmPicker.current?.querySelector('input')?.blur()
@@ -79,51 +89,13 @@ export function CanvasControls({ studio, visible }: { studio: Studio; visible: b
   const selectedDevice = settings.mic.inputDeviceId ?? ''
   const activeName = engine.activeMicLabel || devices.find(device => device.deviceId === currentDevice)?.label || t.inputDevice
   const pickDevice = (id: string) => studio.pickInput(id)
+  const nextZoom = studio.zoom === 'auto' ? 'full' : 'auto'
+  const zoomLabel = t.zoomToggle(t.zooms[studio.zoom], t.zooms[nextZoom])
 
   return <>
     <div className="canvas-controls">
-      <div className="canvas-picker" ref={micPicker}>
-        <button ref={micToggle} className={'mic-button' + (micOn ? '' : ' mic-muted')} type="button"
-          aria-label={t.inputDevice} title={micOn ? activeName : t.inputDevice}
-          aria-expanded={panel === 'mic'} aria-controls={panel === 'mic' ? micId : undefined}
-          onClick={() => setPanel(panel === 'mic' ? undefined : 'mic')}>
-          <span className="mic-symbol" aria-hidden="true" />
-          {!micOn && <span className="mute-slash" aria-hidden="true" />}
-        </button>
-        {panel === 'mic' && <div className="canvas-popover mic-popover" id={micId} role="group" aria-label={t.inputDevice}>
-          <div className="active-mic">
-            <span>{t.activeMic}</span>
-            <strong title={micOn ? activeName : undefined}>{micOn ? activeName : starting ? t.micStarting : t.micOff}</strong>
-          </div>
-          <button type="button" disabled={starting} onClick={micOn ? studio.stopMic : () => void studio.beginMic()}>
-            {micOn ? t.muteMic : t.unmuteMic}
-          </button>
-          <div className="pills mic-filter-pills" role="group" aria-label={t.referenceFilter}
-            aria-describedby={micId + '-mode-hint'}>
-            {quickFilters.map(referenceFilter => <button key={referenceFilter} type="button" disabled={starting}
-              aria-pressed={settings.mic.referenceFilter === referenceFilter}
-              onClick={() => studio.updateMic({ ...settings.mic, referenceFilter })}>
-              {t.quickFilters[referenceFilter]}
-            </button>)}
-          </div>
-          <p className="secondary mic-mode-hint" id={micId + '-mode-hint'}>{t.micModeHint}</p>
-          {settings.mic.referenceFilter === 'nlms' && <small className="secondary">{t.filters.nlms}</small>}
-          <div className="mic-device-list">
-            <button type="button" disabled={starting} aria-pressed={micOn && !selectedDevice}
-              onClick={() => pickDevice('')}>{t.systemDevice}</button>
-            {devices.filter(device => device.deviceId && device.deviceId !== 'default').map((device, index) =>
-              <button type="button" key={device.deviceId} disabled={starting}
-                title={device.label || undefined}
-                aria-pressed={micOn && (device.deviceId === currentDevice
-                  || (!currentDevice && device.deviceId === selectedDevice))}
-                onClick={() => pickDevice(device.deviceId)}>{device.label || t.inputDeviceOption(index + 1)}</button>)}
-          </div>
-        </div>}
-      </div>
-      <div className="zoom-pills pills" role="group" aria-label={t.zoom}>
-        {zoomModes.map(mode => <button key={mode} type="button" aria-pressed={mode === studio.zoom}
-          onClick={() => studio.setZoom(mode)}>{t.zooms[mode]}</button>)}
-      </div>
+      <button type="button" className="studio-pill zoom-pill" aria-label={zoomLabel} title={zoomLabel}
+        onClick={() => studio.setZoom(nextZoom)}>{t.zooms[studio.zoom]}</button>
       <div className="canvas-picker" ref={bpmPicker}>
         <button ref={bpmToggle} type="button" className="bpm-pill" title={t.tempo}
           aria-label={t.tempo + ' · ' + t.bpm(bpm)} aria-expanded={panel === 'bpm'}
@@ -149,7 +121,70 @@ export function CanvasControls({ studio, visible }: { studio: Studio; visible: b
             aria-pressed={bpm === value} onClick={() => changeBpm(value)}>{value}</button>)}</div>
         </div>}
       </div>
-      <RecordButton studio={studio} />
+      <div className="canvas-picker" ref={labPicker}>
+        <button ref={labToggle} type="button" className="studio-pill lab-pill"
+          aria-pressed={labActive} aria-label={t.analysisLabTitle} title={t.analysisLabTitle}
+          aria-expanded={panel === 'lab'} aria-controls={panel === 'lab' ? labId : undefined}
+          onClick={() => setPanel(panel === 'lab' ? undefined : 'lab')}>
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 13h3l2.5-6 3.5 11 3-8 2.5 3H21" />
+          </svg>
+          <span className="lab-label">{t.analysisLab}</span>
+        </button>
+        {panel === 'lab' && <div className="canvas-popover lab-popover" id={labId} role="group" aria-label={t.analysisLabTitle}>
+          <p className="secondary mic-mode-hint">{t.analysisHint}</p>
+          <div className="lab-layer-list">
+            {analysisLayers.map(layer => <button key={layer} type="button" aria-pressed={layers[layer]}
+              onClick={() => onToggleLayer(layer)}>
+              <span>{t.analysisLayers[layer]}</span>
+              <span aria-hidden="true">{layers[layer] ? '✓' : ''}</span>
+            </button>)}
+          </div>
+        </div>}
+      </div>
+      <div className="capture-controls">
+        <div className="mic-picker" ref={micPicker}>
+          <button ref={micToggle} className={'mic-button' + (micOn ? '' : ' mic-muted')} type="button"
+            aria-label={t.inputDevice} title={micOn ? activeName : t.inputDevice}
+            aria-expanded={panel === 'mic'} aria-controls={panel === 'mic' ? micId : undefined}
+            onClick={() => setPanel(panel === 'mic' ? undefined : 'mic')}>
+            <span className="mic-symbol" aria-hidden="true" />
+            {!micOn && <span className="mute-slash" aria-hidden="true" />}
+          </button>
+          {panel === 'mic' && <div className="canvas-popover mic-popover" id={micId} role="group" aria-label={t.inputDevice}>
+            <div className="active-mic">
+              <span>{t.activeMic}</span>
+              <strong title={micOn ? activeName : undefined}>{micOn ? activeName : starting ? t.micStarting : t.micOff}</strong>
+            </div>
+            <button type="button" disabled={starting} onClick={micOn ? studio.stopMic : () => void studio.beginMic()}>
+              {micOn ? t.muteMic : t.unmuteMic}
+            </button>
+            <div className="pills mic-filter-pills" role="group" aria-label={t.referenceFilter}
+              aria-describedby={micId + '-mode-hint'}>
+              {quickFilters.map(referenceFilter => <button key={referenceFilter} type="button" disabled={starting}
+                aria-pressed={settings.mic.referenceFilter === referenceFilter}
+                onClick={() => studio.updateMic({ ...settings.mic, referenceFilter })}>
+                {t.quickFilters[referenceFilter]}
+              </button>)}
+            </div>
+            <p className="secondary mic-mode-hint" id={micId + '-mode-hint'}>{t.micModeHint}</p>
+            <p className="secondary mic-mode-hint">{t.androidMicVolumeHint}</p>
+            {settings.mic.referenceFilter === 'nlms' && <small className="secondary">{t.filters.nlms}</small>}
+            <div className="mic-device-list">
+              <button type="button" disabled={starting} aria-pressed={micOn && !selectedDevice}
+                onClick={() => pickDevice('')}>{t.systemDevice}</button>
+              {devices.filter(device => device.deviceId && device.deviceId !== 'default').map((device, index) =>
+                <button type="button" key={device.deviceId} disabled={starting}
+                  title={device.label || undefined}
+                  aria-pressed={micOn && (device.deviceId === currentDevice
+                    || (!currentDevice && device.deviceId === selectedDevice))}
+                  onClick={() => pickDevice(device.deviceId)}>{device.label || t.inputDeviceOption(index + 1)}</button>)}
+            </div>
+          </div>}
+        </div>
+        <RecordButton studio={studio} />
+      </div>
     </div>
     {!studio.micUsed && !micOn && !panel && <button type="button" className="start-mic" disabled={starting}
       onClick={() => void studio.beginMic()}>
@@ -172,7 +207,7 @@ function RecordButton({ studio }: { studio: Studio }) {
     return () => window.clearInterval(timer)
   }, [active, studio.recordedAt])
   const label = active ? t.recordTime(clock(seconds)) : saving ? t.saving : t.record
-  return <div className="record-controls">
+  return <>
     {active && <output className="record-timer" aria-live="off">{clock(seconds)}</output>}
     <span className="sr-only" role="status">{studio.clipSaved && t.clipSaved}</span>
     <button type="button" className="record-button" disabled={saving || (!active && studio.mic !== 'on')}
@@ -180,5 +215,5 @@ function RecordButton({ studio }: { studio: Studio }) {
       {studio.clipSaved ? <span className="record-check" aria-hidden="true">✓</span>
         : <span className={active || saving ? 'record-square' : 'record-dot'} aria-hidden="true" />}
     </button>
-  </div>
+  </>
 }

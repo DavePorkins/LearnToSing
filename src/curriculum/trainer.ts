@@ -11,6 +11,8 @@ export const trainerMinMidi = 36
 export const trainerMaxMidi = 86
 export const trainerCueDurationSec = 1.2
 export const TRAINER_TOLERANCE_CENTS = 42
+const vibratoWindowSec = 0.22
+const vibratoToleranceCents = 85
 
 export type TrainerPlayback = 'silent' | 'hold' | 'cue' | 'manual'
 type TrainerSynth = Pick<ReferenceSynth, 'playCue' | 'startDrone' | 'stopDrone' | 'glideTo'>
@@ -42,8 +44,13 @@ export function trainerNotes(config: TrainerConfig) {
   if (config.mode === 'custom') {
     return [...new Set(config.customNotes.filter(midi => Number.isInteger(midi) && midi >= 0 && midi <= 127))]
   }
-  const scale = config.mode === 'tonleiter' ? config.scale : 'off'
-  return scaleNotesInRange(config.minMidi, config.maxMidi, config.rootMidi, scale)
+  if (config.mode === 'tonleiter') {
+    const minMidi = Math.max(0, Math.min(config.minMidi, config.rootMidi))
+    // Keep higher roots playable too, while capping the added octave at the trainer limit.
+    const maxMidi = Math.min(127, Math.max(config.maxMidi, config.rootMidi, Math.min(trainerMaxMidi, config.rootMidi + 12)))
+    return scaleNotesInRange(minMidi, maxMidi, config.rootMidi, config.scale)
+  }
+  return scaleNotesInRange(config.minMidi, config.maxMidi, config.rootMidi, 'off')
 }
 
 export class WaitForMeTrainer {
@@ -57,16 +64,14 @@ export class WaitForMeTrainer {
   private scoreAfter = 0
   private previousAt?: number
   private previousOctave?: number
+  private previousMatched = false
+  private readonly recentPitch: { timestamp: number; cents: number }[] = []
   heldMs = 0
 
   constructor(readonly config: TrainerConfig, private readonly random = Math.random) {
     this.notes = trainerNotes(config)
     if (config.mode === 'tonleiter') {
-      // Start on the chosen root, transposed into the comfortable range if needed.
-      const roots = this.notes.filter(note => (note - config.rootMidi) % 12 === 0)
-      const nearest = roots.reduce<number | undefined>((best, note) =>
-        best === undefined || Math.abs(note - config.rootMidi) < Math.abs(best - config.rootMidi) ? note : best, undefined)
-      this.index = nearest === undefined ? 0 : this.notes.indexOf(nearest)
+      this.index = Math.max(0, this.notes.indexOf(config.rootMidi))
     } else if (config.mode === 'custom') {
       this.index = 0
     } else {
@@ -109,6 +114,8 @@ export class WaitForMeTrainer {
   resetHold() {
     this.previousAt = undefined
     this.previousOctave = undefined
+    this.previousMatched = false
+    this.recentPitch.length = 0
     this.heldMs = 0
   }
 
@@ -116,7 +123,7 @@ export class WaitForMeTrainer {
   observe({ frequency, timestamp, isLikelyReference, referenceActive }: Pick<PitchFrame, 'frequency' | 'timestamp'>
     & Partial<Pick<PitchFrame, 'isLikelyReference' | 'referenceActive'>>) {
     const target = this.target
-    if (!this.canAutoAdvance || timestamp < this.scoreAfter || (this.playback === 'cue' && referenceActive)
+    if (!this.canAutoAdvance || !Number.isFinite(timestamp) || timestamp < this.scoreAfter || (this.playback === 'cue' && referenceActive)
       || target === undefined || isLikelyReference || !(frequency > 0) || !Number.isFinite(frequency)) {
       this.resetHold()
       return false
@@ -124,16 +131,23 @@ export class WaitForMeTrainer {
     const hz = midiToHz(target)
     const match = this.config.octaveAware ? octaveEquivalentCents(frequency, hz)
       : { cents: centsBetween(frequency, hz), octaveOffset: 0 }
-    if (Math.abs(match.cents) > TRAINER_TOLERANCE_CENTS) {
-      this.resetHold()
-      return false
-    }
     const elapsed = this.previousAt === undefined ? 0 : (timestamp - this.previousAt) * 1000
-    this.heldMs = match.octaveOffset === this.previousOctave && elapsed > 0 && elapsed <= 160.001
-      ? this.heldMs + elapsed : 0
+    if (match.octaveOffset !== this.previousOctave || elapsed <= 0 || elapsed > 160.001) {
+      this.resetHold()
+    }
+    while (this.recentPitch.length && this.recentPitch[0].timestamp < timestamp - vibratoWindowSec) {
+      this.recentPitch.shift()
+    }
+    this.recentPitch.push({ timestamp, cents: match.cents })
+    const deviation = Math.abs(match.cents)
+    const matches = deviation <= TRAINER_TOLERANCE_CENTS || (deviation <= vibratoToleranceCents
+      && Math.abs(this.recentPitch.reduce((sum, pitch) => sum + pitch.cents, 0) / this.recentPitch.length)
+        <= TRAINER_TOLERANCE_CENTS)
+    this.heldMs = matches && this.previousMatched ? this.heldMs + elapsed : 0
     this.previousAt = timestamp
     this.previousOctave = match.octaveOffset
-    if (this.heldMs + 0.001 < this.config.holdMs) return false
+    this.previousMatched = matches
+    if (!matches || this.heldMs + 0.001 < this.config.holdMs) return false
     this.successes++
     this.skip()
     return true

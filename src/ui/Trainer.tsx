@@ -63,6 +63,9 @@ export function useTrainer(studio: Studio, enabled: boolean) {
   async function start() {
     if (!enabled || !hasNotes) return
     const request = ++generation.current
+    if (referenceFilter === 'off' && !config.sustain) {
+      setConfig(current => ({ ...current, sustain: true }))
+    }
     setStarting(true)
     const [synth, mic] = await Promise.all([studio.getSynth(), studio.beginMic()])
     if (request !== generation.current) return
@@ -183,40 +186,46 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
   }
   return <section className="trainer" aria-label={t.trainer}>
     <div className="trainer-controls">
-      <div className="studio-select exercise-select">
-        <select aria-label={t.exercise} title={needsScale ? t.noScaleNotes : undefined} value={config.mode} onChange={event =>
-          trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })}>
-          {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
-        </select>
+      <div className="trainer-mode">
+        <div className="studio-select exercise-select">
+          <select aria-label={t.exercise} title={needsScale ? t.noScaleNotes : t.trainerModes[config.mode]}
+            value={config.mode} onChange={event => trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })}>
+            {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
+          </select>
+        </div>
+        {config.mode === 'tonleiter' && <div className="segmented-control trainer-scales" role="group"
+          aria-label={t.scale + ' · ' + pitchClass(config.rootMidi)}>
+          {scaleKinds.filter(kind => kind !== 'off').map(kind => <button key={kind} type="button"
+            title={t.scales[kind]} aria-pressed={kind === config.scale} onClick={() => trainer.setScale(kind)}>
+            {t.shortScales[kind]}
+          </button>)}
+        </div>}
+        {config.mode === 'spruenge' && <div className="segmented-control trainer-range" role="group" aria-label={t.vocalRange}>
+          <div className="studio-select range-select">
+            <select aria-label={t.rangeLow} value={config.minMidi} onChange={event => updateRange('minMidi', Number(event.currentTarget.value))}>
+              {lowOptions.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
+            </select>
+          </div>
+          <span className="range-dash" aria-hidden="true">–</span>
+          <div className="studio-select range-select">
+            <select aria-label={t.rangeHigh} value={config.maxMidi} onChange={event => updateRange('maxMidi', Number(event.currentTarget.value))}>
+              {highOptions.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
+            </select>
+          </div>
+        </div>}
       </div>
-      {config.mode === 'tonleiter' && <div className="pills trainer-scales" role="group"
-        aria-label={t.scale + ' · ' + pitchClass(config.rootMidi)}>
-        {scaleKinds.filter(kind => kind !== 'off').map(kind => <button key={kind} type="button" className="studio-pill"
-          title={t.scales[kind]} aria-pressed={kind === config.scale} onClick={() => trainer.setScale(kind)}>
-          {t.shortScales[kind]}
-        </button>)}
-      </div>}
-      {config.mode === 'spruenge' && <div className="trainer-range" role="group" aria-label={t.vocalRange}>
-        <div className="studio-select range-select">
-          <select aria-label={t.rangeLow} value={config.minMidi} onChange={event => updateRange('minMidi', Number(event.currentTarget.value))}>
-            {lowOptions.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
-          </select>
+      <div className="trainer-actions">
+        {running || trainer.starting
+          ? <button type="button" className="studio-pill stop-pill" onClick={trainer.stop}>{t.stop}</button>
+          : <button type="button" className="studio-pill primary" disabled={!trainer.hasNotes}
+            onClick={() => void trainer.start()}>{t.start}</button>}
+        <div className="segmented-control trainer-steps">
+          <button type="button" className="step-pill" disabled={!running} aria-label={t.previous} title={t.previous}
+            onClick={trainer.previous}><span aria-hidden="true">‹</span></button>
+          <button type="button" className="step-pill" disabled={!running} aria-label={t.nextNote} title={t.nextNote}
+            onClick={trainer.skip}><span aria-hidden="true">›</span></button>
         </div>
-        <span className="range-dash" aria-hidden="true">–</span>
-        <div className="studio-select range-select">
-          <select aria-label={t.rangeHigh} value={config.maxMidi} onChange={event => updateRange('maxMidi', Number(event.currentTarget.value))}>
-            {highOptions.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
-          </select>
-        </div>
-      </div>}
-      {running || trainer.starting
-        ? <button type="button" className="studio-pill" onClick={trainer.stop}>{t.stop}</button>
-        : <button type="button" className="studio-pill primary" disabled={!trainer.hasNotes}
-          onClick={() => void trainer.start()}>{t.start}</button>}
-      <button type="button" className="studio-pill step-pill" disabled={!running} aria-label={t.previous} title={t.previous}
-        onClick={trainer.previous}><span aria-hidden="true">‹</span></button>
-      <button type="button" className="studio-pill step-pill" disabled={!running} aria-label={t.nextNote} title={t.nextNote}
-        onClick={trainer.skip}><span aria-hidden="true">›</span></button>
+      </div>
     </div>
   </section>
 }
@@ -225,7 +234,8 @@ export function TrainerOptions({ studio, trainer }: { studio: Studio; trainer: R
   const { copy } = studio
   const { t } = copy
   const { config } = trainer
-  const rootNotes = scaleNotesInRange(60, 71, 60, 'off')
+  const rootOctave = Math.floor(config.rootMidi / 12) * 12
+  const rootNotes = scaleNotesInRange(0, 11, 0, 'off')
   return <fieldset className="vocal-range">
       <legend>{t.trainerOptions}</legend>
       <div className="trainer-fields">
@@ -240,8 +250,8 @@ export function TrainerOptions({ studio, trainer }: { studio: Studio; trainer: R
           </select>
         </label>
         {config.mode === 'tonleiter' && <>
-          <label>{t.rootNote}<select value={60 + ((config.rootMidi % 12) + 12) % 12}
-            onChange={event => trainer.setRoot(Number(event.currentTarget.value))}>
+          <label>{t.rootNote}<select value={config.rootMidi - rootOctave}
+            onChange={event => trainer.setRoot(rootOctave + Number(event.currentTarget.value))}>
             {rootNotes.map(midi => <option key={midi} value={midi}>{copy.pitchClass(midi)}</option>)}
           </select></label>
           <label>{t.scale}<ScaleSelect studio={studio} value={config.scale} rootMidi={config.rootMidi} allowOff={false}

@@ -27,6 +27,7 @@ export function Studio({ studio, blocked, visible, trainer }: {
     <div className="studio-deck">
       <Trainer studio={studio} trainer={trainer} />
       <PianoBar studio={studio} blocked={blocked || !visible} target={target}
+        scaleRoot={mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
         hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
         trainerActive={target !== undefined}
         onRootChange={trainer.setRoot}

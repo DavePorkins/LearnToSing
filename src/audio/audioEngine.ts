@@ -4,6 +4,8 @@ import type { PcmSnapshot, PitchCommand, PitchFrame, PitchMessage, ReferenceAuto
 
 import { dbFromGain, defaultMicOptions, gainFromDb } from './micOptions'
 import type { MicOptions } from './micOptions'
+import { VoiceAnalyzer } from './voiceAnalysis'
+import type { VoiceAnalysisFrame } from './voiceAnalysis'
 
 export interface RecordingInput {
   stream: MediaStream
@@ -20,6 +22,9 @@ interface MicSession extends RecordingInput {
   limiter: DynamicsCompressorNode
   worklet: AudioWorkletNode
   recorder: AudioWorkletNode
+  analyser: AnalyserNode
+  analysisBuffer: Float32Array<ArrayBuffer>
+  analyzer: VoiceAnalyzer
   sink: GainNode
 }
 
@@ -44,7 +49,9 @@ export class AudioEngine {
   private requestId = 0
   private readonly snapshots = new Map<number, (snapshot?: PcmSnapshot) => void>()
   private readonly frameListeners = new Set<(frame: PitchFrame) => void>()
+  private readonly analysisListeners = new Set<(frame: VoiceAnalysisFrame) => void>()
   private readonly stateListeners = new Set<(state: MicState) => void>()
+  private lastAnalysisAt = -Infinity
   private readonly referenceTones = new Map<number, ReferenceTone>()
   private options = { ...defaultMicOptions }
   private state: MicState = 'off'
@@ -81,6 +88,11 @@ export class AudioEngine {
   onFrame(listener: (frame: PitchFrame) => void) {
     this.frameListeners.add(listener)
     return () => { this.frameListeners.delete(listener) }
+  }
+
+  onAnalysis(listener: (frame: VoiceAnalysisFrame) => void) {
+    this.analysisListeners.add(listener)
+    return () => { this.analysisListeners.delete(listener) }
   }
 
   onMicState(listener: (state: MicState) => void) {
@@ -250,8 +262,11 @@ export class AudioEngine {
       this.referenceBus?.disconnect(session.worklet)
       session.worklet.disconnect()
       session.recorder.disconnect()
+      session.analyser.disconnect()
+      session.analyzer.reset()
       session.sink.disconnect()
     }
+    this.lastAnalysisAt = -Infinity
     for (const resolve of this.snapshots.values()) resolve()
   }
 
@@ -301,9 +316,15 @@ export class AudioEngine {
       channelCount: 1,
       channelCountMode: 'explicit',
     })
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 2048
+    analyser.smoothingTimeConstant = 0
+    const analysisBuffer = new Float32Array(new ArrayBuffer(analyser.fftSize * Float32Array.BYTES_PER_ELEMENT))
+    const analyzer = new VoiceAnalyzer(context.sampleRate, analyser.fftSize)
     sink.gain.value = 0
     source.connect(input)
     input.connect(worklet, 0, 0)
+    input.connect(analyser)
     input.connect(leveler).connect(gate).connect(limiter)
     limiter.connect(destination)
     limiter.connect(recorder).connect(sink)
@@ -318,8 +339,9 @@ export class AudioEngine {
 
     this.boostDb = 0
     this.previousFrame = 0
-    const session = { stream: destination.stream, track, source, input, leveler, gate, limiter, worklet, recorder, sink,
-      sampleRate: context.sampleRate, port: recorder.port }
+    this.lastAnalysisAt = -Infinity
+    const session = { stream: destination.stream, track, source, input, leveler, gate, limiter, worklet, recorder,
+      analyser, analysisBuffer, analyzer, sink, sampleRate: context.sampleRate, port: recorder.port }
     this.session = session
     track.addEventListener('ended', () => {
       if (this.session === session) this.stopMic('interrupted')
@@ -333,6 +355,13 @@ export class AudioEngine {
       if (data.type === 'frame') {
         this.updateDynamics(session, data.frame)
         for (const listener of this.frameListeners) listener(data.frame)
+        if (this.analysisListeners.size > 0 && data.frame.timestamp - this.lastAnalysisAt >= 0.032) {
+          this.lastAnalysisAt = data.frame.timestamp
+          session.analyser.getFloatTimeDomainData(session.analysisBuffer)
+          const frequency = data.frame.isLikelyReference ? 0 : data.frame.frequency
+          const analysis = session.analyzer.analyze(session.analysisBuffer, frequency, data.frame.clarity, data.frame.timestamp)
+          for (const listener of this.analysisListeners) listener(analysis)
+        }
       }
     }
   }

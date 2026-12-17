@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Journal } from './Journal'
 import { InfoModal } from './InfoModal'
 import { MicCheck } from './MicCheck'
@@ -16,7 +17,18 @@ import type { ColorMode, Palette } from '../storage/db'
 const tabs: Tab[] = ['studio', 'progress', 'journal']
 const palettes = Object.keys(themes) as Palette[]
 const modes = ['auto', 'light', 'dark'] as const satisfies readonly ColorMode[]
-const modeIcons = { auto: '◐', light: '☀', dark: '☾' }
+const modeIcons = {
+  auto: <><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" /></>,
+  light: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" /></>,
+  dark: <path d="M20.7 14.5A9 9 0 1 1 9.5 3.3a7 7 0 0 0 11.2 11.2Z" />,
+}
+
+function HeaderIcon({ children, className }: { children: ReactNode; className?: string }) {
+  return <svg aria-hidden="true" className={className} width="20" height="20" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    {children}
+  </svg>
+}
 
 export function App() {
   const [tab, setTab] = useState<Tab>('studio')
@@ -63,7 +75,9 @@ export function App() {
     aria-label={refreshLabel} title={refreshLabel} disabled={refreshing} onClick={() => {
       setRefreshing(true)
       void studio.prepareRefresh().then(refreshPwaApp)
-    }}><span aria-hidden="true" className={refreshing ? 'spin' : undefined}>↻</span></button>
+    }}><HeaderIcon className={refreshing ? 'spin' : undefined}>
+      <path d="M19.79 7.5A9 9 0 1 0 21 12M19.79 2.5v5h-5" />
+    </HeaderIcon></button>
   function languageToggle(className: string) {
     return <button type="button" className={'language-toggle ' + className}
       aria-label={t.language + ' · ' + t[settings.language]} title={t.language}
@@ -94,22 +108,21 @@ export function App() {
                 }}><Swatch palette={palette} mode={studio.resolvedMode} /><span>{t.palettes[palette]}</span></button>)}
             </div>}
           </div>
-          <button type="button" className="icon-button mode-toggle" data-mode={settings.colorMode} aria-label={modeLabel} title={modeLabel}
+          <button type="button" className="icon-button" aria-label={modeLabel} title={modeLabel}
             onClick={() => studio.updateSettings({ colorMode: nextMode })}>
-            <span aria-hidden="true">{modeIcons[settings.colorMode]}</span>
+            <HeaderIcon>{modeIcons[settings.colorMode]}</HeaderIcon>
           </button>
           {languageToggle('header-preference')}
-          <button type="button" className="icon-button info-button" aria-label={copy.about.info}
+          <button type="button" className="icon-button" aria-label={copy.about.info}
             title={copy.about.info} aria-haspopup="dialog" onClick={() => setDialog('info')}>
-            <span aria-hidden="true">i</span>
+            <HeaderIcon><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></HeaderIcon>
           </button>
           <button type="button" className="icon-button settings-button" aria-label={t.audioSettings} title={t.audioSettings}
             onClick={() => { studio.silence(); setCheckOpen(true) }}>
-            <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <HeaderIcon>
               <path d="M10 3h4l.6 2.5 2 .9 2.3-1.3 2 3.5-1.9 1.8v2.3l1.9 1.8-2 3.5-2.3-1.3-2 .9-.6 2.4h-4l-.6-2.4-2-.9-2.3 1.3-2-3.5L5 12.7v-2.3L3.1 8.6l2-3.5 2.3 1.3 2-.9z" />
               <circle cx="12" cy="11.5" r="3" />
-            </svg>
+            </HeaderIcon>
           </button>
           {refresh}
         </div>

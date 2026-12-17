@@ -94,7 +94,7 @@ describe('Wait-for-Me trainer', () => {
   it.each([
     ['wandern', [41, 42, 43, 42, 41]],
     ['spruenge', [41, 40, 43, 40, 43]],
-    ['tonleiter', [41, 43, 41, 40, 41]],
+    ['tonleiter', [41, 43, 45, 46, 48]],
     ['custom', [43, 40, 42, 43, 40]],
   ] as const)('retraces targets and replays them with skip in %s mode', (mode, expected) => {
     let draws = 0
@@ -190,15 +190,49 @@ describe('Wait-for-Me trainer', () => {
 
   it.each(['major', 'minor', 'pentatonic'] as const)('starts on the root and stays in the %s scale', scale => {
     const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'tonleiter', scale, rootMidi: 73, minMidi: 48, maxMidi: 71 })
-    expect(trainer.target).toBe(61)
+    expect(trainer.target).toBe(73)
     for (let i = 0; i < 30; i++) {
       const target = trainer.target!
       expect(target).toBeGreaterThanOrEqual(48)
-      expect(target).toBeLessThanOrEqual(71)
+      expect(target).toBeLessThanOrEqual(85)
       expect(isNoteInScale(target, 73, scale)).toBe(true)
       trainer.skip()
       expect(trainer.target).not.toBe(target)
     }
+  })
+
+  it('starts on C2 even when the configured range starts on E2', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'tonleiter', rootMidi: 36 })
+    expect(trainer.target).toBe(36)
+    trainer.skip()
+    expect(trainer.target).toBe(38)
+  })
+
+  it('starts on B6 when the added scale octave is capped below it', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'tonleiter', rootMidi: 95 })
+    expect(trainer.target).toBe(95)
+    trainer.skip()
+    expect(trainer.target).toBe(94)
+  })
+
+  it('completes a hold with centered 6 Hz vibrato at ±60 cents', () => {
+    const trainer = new WaitForMeTrainer(defaultTrainerConfig)
+    const target = trainer.target!
+    for (let ms = 0; ms <= 2200; ms += 10) {
+      const vibrato = 0.6 * Math.sin(2 * Math.PI * 6 * ms / 1000)
+      if (trainer.observe(frame(target + vibrato, ms))) break
+    }
+    expect(trainer.target).toBe(target + 1)
+  })
+
+  it('rejects a sustained note 60 cents sharp', () => {
+    const trainer = new WaitForMeTrainer(defaultTrainerConfig)
+    const target = trainer.target!
+    for (let ms = 0; ms <= defaultTrainerConfig.holdMs + 220; ms += 10) {
+      expect(trainer.observe(frame(target + 0.6, ms))).toBe(false)
+    }
+    expect(trainer.heldMs).toBe(0)
+    expect(trainer.target).toBe(target)
   })
 
   it('uses a forgiving 42-cent tolerance while still rejecting clearly off-pitch notes', () => {

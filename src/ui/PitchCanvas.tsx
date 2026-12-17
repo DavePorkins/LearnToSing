@@ -1,8 +1,10 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
+import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
+import type { AnalysisLayer } from './VoiceAnalysisOverlay'
 import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
 import type { Studio } from './useStudio'
 
@@ -21,7 +23,15 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 }) {
   const { t } = studio.copy
   const { zoom } = studio
+  const [layers, setLayers] = useState(loadAnalysisLayers)
   const canvas = useRef<HTMLCanvasElement>(null)
+  function toggleLayer(layer: AnalysisLayer) {
+    setLayers(current => {
+      const next = { ...current, [layer]: !current[layer] }
+      saveAnalysisLayers(next)
+      return next
+    })
+  }
   const view = useRef({ min: 39, max: 65, center: 52, last: 0, progress: 0, target: reference })
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -32,8 +42,8 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 
     const left = 9
     const tip = width - 57
-    const top = trainerStatus ? 76 : 50
-    const bottom = height - 14
+    const top = 50
+    const bottom = height - (trainerStatus ? 30 : 14)
     const period = beatPeriod(settings.bpm)
     const duration = pitchWindowMs(period)
     const xFor = (time: number) => Math.min(tip, tip + (time - now) * (tip - left) / duration)
@@ -277,8 +287,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 
   return <section className="pitch-canvas" aria-label={t.pitchTrace}>
     <canvas ref={canvas} aria-hidden="true" />
-    <CanvasControls studio={studio} visible={visible} />
+    <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />
     {trainerStatus && <p className="canvas-status" role="status">{trainerStatus}</p>}
+    <CanvasControls studio={studio} visible={visible} layers={layers} onToggleLayer={toggleLayer} />
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />
