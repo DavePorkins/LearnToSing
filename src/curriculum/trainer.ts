@@ -36,7 +36,7 @@ export interface TrainerConfig {
 }
 
 export const defaultTrainerConfig: TrainerConfig = {
-  mode: 'wandern', minMidi: 40, maxMidi: 76, rootMidi: 60,
+  mode: 'wandern', minMidi: 40, maxMidi: 76, rootMidi: 48,
   scale: 'major', holdMs: 2000, octaveAware: true, smooth: false, sustain: true, customNotes: [],
 }
 

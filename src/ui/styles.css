@@ -64,6 +64,10 @@ output, time, .daily-stats dd { font-variant-numeric: tabular-nums; }
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   background: radial-gradient(ellipse at 18% 0%, var(--panel), transparent 68%), var(--bg);
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+input, textarea, .share-link {
+  user-select: text; -webkit-user-select: text;
 }
 .app-header { background: var(--surface); padding-top: env(safe-area-inset-top); z-index: 4; }
 .header-inner, .tabs, .view {

@@ -48,7 +48,7 @@ export interface UserSettings {
 export const defaultSettings: UserSettings = {
   language: 'de',
   notation: 'international',
-  targetMidi: 57,
+  targetMidi: 48,
   palette: 'berry',
   colorMode: 'dark',
   referenceVolume: 0.85,
