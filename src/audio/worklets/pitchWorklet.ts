@@ -2,6 +2,7 @@ import { ContinuousPitchDetector, SpikeProtector, VoiceTelemetry } from '../mpm'
 import { ReferenceCanceller } from '../nlms'
 import { referenceFrequency, VoiceDiscriminator } from '../voiceDiscriminator'
 import type { ReferenceFilter } from '../micOptions'
+import { speakerReferenceGuardSec } from '../pitchProtocol'
 import type { PitchCommand, PitchMessage, ReferenceTone } from '../pitchProtocol'
 
 declare const sampleRate: number
@@ -27,13 +28,13 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly tones: ReferenceTone[] = []
   private readonly hop = Math.round(sampleRate * 0.016)
   private readonly pcm = new Float32Array(Math.round(sampleRate * 5))
-  private readonly message = {
+  private readonly message: Extract<PitchMessage, { type: 'frame' }> = {
     type: 'frame',
     frame: {
       frequency: 0, clarity: 0, rms: 0, peak: 0, timestamp: 0, brightness: 0, vocalFry: 0, stability: 0,
-      isLikelyReference: false,
+      isLikelyReference: false, referenceActive: false,
     },
-  } satisfies PitchMessage
+  }
   private analysisWrite = 0
   private analysisCount = 0
   private pcmWrite = 0
@@ -61,7 +62,7 @@ class PitchWorklet extends AudioWorkletProcessor {
       } else if (data.type === 'reference-tone') {
         const now = currentFrame / sampleRate
         for (let i = this.tones.length - 1; i >= 0; i--) {
-          if (this.tones[i].id === data.id || this.tones[i].stopAt + 0.064 <= now) this.tones.splice(i, 1)
+          if (this.tones[i].id === data.id || this.tones[i].stopAt + speakerReferenceGuardSec <= now) this.tones.splice(i, 1)
         }
         if (data.referenceHz > 0) this.tones.push(data)
       } else if (data.type === 'reference-filter' && (data.reset || data.mode !== this.referenceFilter)) {
@@ -112,6 +113,8 @@ class PitchWorklet extends AudioWorkletProcessor {
       if (++this.hopCount === this.hop) {
         const frame = this.message.frame
         frame.timestamp = (currentFrame + index + 1) / sampleRate
+        frame.referenceActive = this.referenceFilter !== 'off'
+          && this.findReference(frame.timestamp, 0, speakerReferenceGuardSec) !== undefined
         if (this.analysisCount >= this.pitchWindow.length) {
           for (let i = this.ordered.length - this.analysisCount; i < this.ordered.length; i++) {
             this.ordered[i] = this.analysis[(this.analysisWrite + i) % this.analysis.length]
@@ -144,13 +147,12 @@ class PitchWorklet extends AudioWorkletProcessor {
     return true
   }
 
-  private findReference(time: number, pitch: number) {
+  private findReference(time: number, pitch: number, tail = 0.064) {
     let best: ReferenceTone | undefined
     let distance = Infinity
     for (let i = this.tones.length - 1; i >= 0; i--) {
       const tone = this.tones[i]
-      // Include the end of the release while it remains in the analysis window.
-      if (time < tone.at || time >= tone.stopAt + 0.064) continue
+      if (time < tone.at || time >= tone.stopAt + tail) continue
       if (!(pitch > 0)) return tone
       const hz = referenceFrequency(tone, time - 0.032)
       const difference = Math.abs(Math.log2(pitch / hz))

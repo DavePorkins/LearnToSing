@@ -1,4 +1,5 @@
 import pitchWorkletUrl from './worklets/pitchWorklet.ts?worker&url'
+import { speakerReferenceGuardSec } from './pitchProtocol'
 import type { PcmSnapshot, PitchCommand, PitchFrame, PitchMessage, ReferenceAutomation, ReferenceTone } from './pitchProtocol'
 
 import { dbFromGain, defaultMicOptions, gainFromDb } from './micOptions'
@@ -60,7 +61,7 @@ export class AudioEngine {
     const referenceHz = Number.isFinite(hz) && hz > 0 ? hz : 0
     const tone = { referenceHz, ...(automation ?? { id: 0, at, targetHz: referenceHz, glideEnd: at, stopAt: Infinity }) }
     for (const [id, active] of this.referenceTones) {
-      if (active.stopAt + 0.064 <= at) this.referenceTones.delete(id)
+      if (active.stopAt + speakerReferenceGuardSec <= at) this.referenceTones.delete(id)
     }
     if (referenceHz > 0) this.referenceTones.set(tone.id, tone)
     else this.referenceTones.delete(tone.id)
@@ -310,7 +311,7 @@ export class AudioEngine {
     worklet.connect(sink).connect(context.destination)
     this.setReferenceFilter(worklet)
     for (const tone of this.referenceTones.values()) {
-      if (tone.stopAt + 0.064 > this.currentTime) {
+      if (tone.stopAt + speakerReferenceGuardSec > this.currentTime) {
         worklet.port.postMessage({ type: 'reference-tone', ...tone } satisfies PitchCommand)
       }
     }

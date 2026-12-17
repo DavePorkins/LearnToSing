@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { timbres } from '../audio/synth'
 import type { ReferenceSynth } from '../audio/synth'
@@ -18,15 +18,19 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked, target, custom }: {
+export function PianoBar({ studio, blocked, target, custom, hold, onToggleHold, trainerActive, onRootChange }: {
   studio: Studio; blocked: boolean; target?: number
+  hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
 }) {
   const { copy, settings } = studio
   const { t } = copy
   const [octave, setOctave] = useState(3)
   const [octaveCount, setOctaveCount] = useState(() => window.matchMedia('(min-width: 720px)').matches ? 2 : 1)
-  const [hold, setHold] = useState(false)
+  const [octavesOpen, setOctavesOpen] = useState(false)
+  const octavePicker = useRef<HTMLDivElement>(null)
+  const octaveToggle = useRef<HTMLButtonElement>(null)
+  const octaveId = useId()
   const [held, setHeld] = useState<number>()
   const [pressed, setPressed] = useState<number[]>([])
   const heldRef = useRef<{ midi: number; reference?: ReferenceSynth } | undefined>(undefined)
@@ -51,6 +55,27 @@ export function PianoBar({ studio, blocked, target, custom }: {
   useEffect(() => {
     if (!selectingNotes && target === undefined) setOctave(current => revealPianoTarget(current, octaveCount, selected))
   }, [target, octaveCount, selected, selectingNotes])
+
+  useEffect(() => {
+    if (!octavesOpen || blocked || octaveCount !== 1) return
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !octavePicker.current?.contains(event.target)) setOctavesOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOctavesOpen(false)
+        octaveToggle.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [octavesOpen, blocked, octaveCount])
+
+  useEffect(() => { if (blocked || octaveCount !== 1) setOctavesOpen(false) }, [blocked, octaveCount])
 
   function finish(id: string, cancel = false) {
     const key = keys.current.get(id)
@@ -107,7 +132,8 @@ export function PianoBar({ studio, blocked, target, custom }: {
     if (blocked || keys.current.has(id)) return
     if (studio.mic === 'off' || studio.mic === 'interrupted') void studio.beginMic()
     studio.setReference(midi)
-    if (hold) {
+    onRootChange?.(midi)
+    if (hold && (!trainerActive || onRootChange)) {
       const wasHeld = heldRef.current?.midi === midi
       stopHeld()
       if (wasHeld) return
@@ -179,6 +205,8 @@ export function PianoBar({ studio, blocked, target, custom }: {
   }, [])
 
   useEffect(() => { if (blocked || selectingNotes) release() }, [blocked, selectingNotes])
+  const releaseHeld = useEffectEvent(stopHeld)
+  useEffect(() => { if (trainerActive) releaseHeld() }, [trainerActive])
 
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
@@ -226,22 +254,47 @@ export function PianoBar({ studio, blocked, target, custom }: {
     </button>
   }
 
+  function octaveButtons(jump: boolean) {
+    return octaves.map(value => <button key={value} type="button" aria-pressed={octave === value}
+      aria-label={t.pianoOctave(value)} onClick={() => {
+        changeOctave(value)
+        if (jump) {
+          setOctavesOpen(false)
+          octaveToggle.current?.focus()
+        }
+      }}>{value}</button>)
+  }
+
   return <section className="piano-bar" aria-label={t.piano}>
     <div className="piano-controls">
-      <div className="pills octave-pills" role="group" aria-label={t.octave}>
-        {octaves.map(value => <button key={value} type="button" aria-pressed={octave === value}
-          aria-label={t.pianoOctave(value)} onClick={() => changeOctave(value)}>{value}</button>)}
-      </div>
-      {!custom && <button type="button" className="hold-button" aria-pressed={hold} onClick={() => {
+      {octaveCount === 1
+        ? <div className="octave-picker" ref={octavePicker}>
+          <div className="octave-island" role="group" aria-label={t.octave}>
+            <button type="button" className="step-pill" aria-label={t.lowerOctave}
+              disabled={octave === minPianoOctave} onClick={() => changeOctave(octave - 1)}><span aria-hidden="true">‹</span></button>
+            <button type="button" className="current-octave" ref={octaveToggle} aria-label={t.pianoOctave(octave)}
+              aria-expanded={octavesOpen} aria-controls={octavesOpen ? octaveId : undefined}
+              onClick={() => setOctavesOpen(value => !value)}>{octave}</button>
+            <button type="button" className="step-pill" aria-label={t.higherOctave}
+              disabled={octave === maxPianoOctave} onClick={() => changeOctave(octave + 1)}><span aria-hidden="true">›</span></button>
+          </div>
+          {octavesOpen && <div className="octave-popover" id={octaveId} role="group" aria-label={t.octave}>
+            {octaveButtons(true)}
+          </div>}
+        </div>
+        : <div className="octave-island" role="group" aria-label={t.octave}>{octaveButtons(false)}</div>}
+      <button type="button" className="studio-pill hold-button" aria-label={t.holdNote} aria-pressed={hold} onClick={() => {
         releaseKeys()
-        setHold(value => !value)
-      }}>{t.holdNote}</button>}
-      <select className="timbre-select" aria-label={t.timbre} title={t.timbre} value={settings.timbre}
-        onChange={event => studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })}>
-        {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
-      </select>
+        onToggleHold()
+      }}><span className="hold-full">{t.holdNote}</span><span className="hold-short">{t.holdShort}</span></button>
+      <div className="studio-select timbre-select">
+        <select aria-label={t.timbre} title={t.timbre} value={settings.timbre}
+          onChange={event => studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })}>
+          {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
+        </select>
+      </div>
       <div className={'piano-volume' + (settings.referenceMuted ? ' is-muted' : '')}>
-        <button type="button" className="icon-button speaker-pill" aria-pressed={settings.referenceMuted}
+        <button type="button" className="studio-pill speaker-pill" aria-pressed={settings.referenceMuted}
           aria-label={settings.referenceMuted ? t.unmuteReference : t.muteReference}
           title={settings.referenceMuted ? t.unmuteReference : t.muteReference}
           onClick={() => studio.updateSettings({ referenceMuted: !settings.referenceMuted })}>

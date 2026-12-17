@@ -8,7 +8,8 @@ import { pianoNoteInOctave } from '../src/ui/pianoRange'
 function fakeContext(nativeHold = true) {
   const param = () => ({
     value: 0, setTargetAtTime: vi.fn(), setValueAtTime: vi.fn(),
-    linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(),
+    linearRampToValueAtTime: vi.fn<(value: number, at: number) => void>(),
+    exponentialRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(),
     cancelAndHoldAtTime: nativeHold ? vi.fn() : undefined,
   })
   const node = () => ({ connect: <T>(destination: T) => destination, disconnect: vi.fn() })
@@ -30,25 +31,21 @@ function fakeContext(nativeHold = true) {
 }
 
 describe('reference synth octave carry', () => {
-  it('glides a piano Hold through octave 0 and 6 independently of the Trainer cue', () => {
+  it('glides a piano Hold through octave 0 and 6', () => {
     const { context, time, nodes } = fakeContext()
     const synth = new ReferenceSynth(context)
     synth.setTimbre('sine')
     synth.startDrone(53)
-    synth.startDrone(60, undefined, 'trainer')
     time.currentTime = 0.1
     const low = pianoNoteInOctave(53, 0)
     synth.shiftHeldOctave(low - 53)
     expect(synth.soundingMidi(low, 0.15)).toBe(17)
-    expect(synth.soundingMidi(60, 0.15)).toBe(60)
 
     time.currentTime = 0.2
     const high = pianoNoteInOctave(low, 6)
     synth.shiftHeldOctave(high - low)
-    synth.stopDrone('trainer')
     expect(synth.soundingMidi(high, 0.25)).toBe(89)
-    expect(synth.soundingMidi(60, 0.25)).toBe(89)
-    expect(nodes.createOscillator).toHaveBeenCalledTimes(4)
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(2)
   })
 
   it('glides a sustained and a pressed voice without retriggering or losing the held key ID', () => {
@@ -69,13 +66,61 @@ describe('reference synth octave carry', () => {
     time.currentTime = 0.2
     synth.noteOff(67, 'KeyG')
     expect(synth.soundingMidi(67, 0.21)).toBe(67)
-    expect(synth.soundingMidi(67, 0.23)).toBe(60)
+    expect(synth.soundingMidi(67, 0.24)).toBe(60)
     synth.stopAll()
-    expect(synth.soundingMidi(60, 0.24)).toBeUndefined()
+    expect(synth.soundingMidi(60, 0.26)).toBeUndefined()
   })
 })
 
 describe('reference synth transitions', () => {
+  it('hands a held D3 to the Trainer without starting another voice or letting the piano stop it', () => {
+    const { context, time, nodes } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.startDrone(50, undefined, 'piano')
+    time.currentTime = 0.2
+    synth.startDrone(50, undefined, 'trainer')
+    synth.stopDrone('piano')
+    expect(synth.glideTo(60, 0.2, undefined, 'piano')).toBe(false)
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(5)
+    for (const { value } of nodes.createOscillator.mock.results) expect(value.stop).not.toHaveBeenCalled()
+    expect(synth.soundingMidi(50, 0.3)).toBe(50)
+
+    synth.stopDrone('trainer')
+    expect(synth.soundingMidi(50, 0.24)).toBe(50)
+    expect(synth.soundingMidi(50, 0.26)).toBeUndefined()
+  })
+
+  it.each(timbres)('schedules a %s cue to fade to zero and stop on the audio clock', timbre => {
+    const { context, time, nodes } = fakeContext()
+    const publish = vi.fn<(hz: number, automation: ReferenceAutomation) => void>()
+    const synth = new ReferenceSynth(context, undefined, publish)
+    synth.setTimbre(timbre)
+    const start = 2
+    time.currentTime = start
+    synth.startDrone(50)
+    const previous = nodes.createOscillator.mock.results[0].value
+    const cueOscillator = nodes.createOscillator.mock.results.length
+    const cueGain = nodes.createGain.mock.results.length
+    time.currentTime = start + 0.3
+    const cueEnd = synth.playCue(55, 1.2, 'trainer')
+    const stopAt = publish.mock.lastCall![1].stopAt
+    expect(cueEnd).toBe(stopAt)
+    expect(stopAt).toBeCloseTo(3.5, 6)
+    expect(previous.stop.mock.lastCall![0]).toBeCloseTo(2.356, 6)
+    for (const { value } of nodes.createOscillator.mock.results.slice(cueOscillator)) {
+      expect(value.start).toHaveBeenCalledWith(time.currentTime)
+      expect(value.stop).toHaveBeenCalledWith(stopAt)
+      expect(value.disconnect).not.toHaveBeenCalled()
+    }
+    const release = nodes.createGain.mock.results[cueGain + 1].value.gain
+    const [level, end] = release.linearRampToValueAtTime.mock.lastCall!
+    expect(level).toBe(0)
+    expect(end - release.cancelAndHoldAtTime!.mock.lastCall![0]).toBeCloseTo(0.035, 6)
+    expect(end).toBeLessThan(stopAt)
+    expect(synth.soundingMidi(55, stopAt - 0.02)).toBe(55)
+    expect(synth.soundingMidi(55, stopAt + 0.001)).toBeUndefined()
+  })
+
   it('reports the playback clock, interrupted glides and release end to the engine', () => {
     const { context, time } = fakeContext()
     const publish = vi.fn<(hz: number, automation: ReferenceAutomation) => void>()
@@ -95,11 +140,11 @@ describe('reference synth transitions', () => {
     synth.glideTo(55, 0.2, 0.1)
     const [retargetHz, retarget] = publish.mock.lastCall!
     expect(retargetHz).toBeCloseTo(midiToHz(61))
-    expect(retarget.stopAt).toBeCloseTo(0.525)
+    expect(retarget.stopAt).toBeCloseTo(0.531, 6)
 
     time.currentTime = 0.3
     synth.stopDrone()
-    expect(publish.mock.lastCall?.[1].stopAt).toBeCloseTo(0.325)
+    expect(publish.mock.lastCall?.[1].stopAt).toBeCloseTo(0.356, 6)
   })
 
   it.each(timbres)('plays every C0 through B6 fundamental with %s and reinforces the bass', timbre => {
@@ -135,28 +180,49 @@ describe('reference synth transitions', () => {
     expect(synth.soundingMidi(18, 0.2)).toBeCloseTo(18)
 
     time.currentTime = 0.3
-    synth.startDrone(95)
+    synth.startDrone(95, undefined, 'trainer')
     const oldRelease = nodes.createGain.mock.results[3].value.gain
     const newEnvelope = nodes.createGain.mock.results[6].value.gain
     expect(oldRelease.cancelAndHoldAtTime).toHaveBeenCalledWith(0.3)
-    expect(oldRelease.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.325)
-    expect(first.stop).toHaveBeenCalledWith(0.325)
+    expect(oldRelease.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.355)
+    expect(first.stop).toHaveBeenCalledWith(0.356)
     expect(newEnvelope.setValueAtTime).toHaveBeenCalledWith(0, 0.3)
-    expect(newEnvelope.linearRampToValueAtTime).toHaveBeenCalledWith(expect.any(Number), 0.325)
+    expect(newEnvelope.linearRampToValueAtTime).toHaveBeenCalledWith(expect.any(Number), 0.355)
+    expect(synth.soundingMidi(12, 0.36)).toBe(95)
+  })
+
+  it('ramps the pad cutoff from its current value on interrupted glides', () => {
+    const { context, nodes, time } = fakeContext(false)
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('softPad')
+    synth.startDrone(69)
+    const cutoff = nodes.createBiquadFilter.mock.results[1].value.frequency
+    time.currentTime = 0.1
+    synth.glideTo(81, 0.2)
+    expect(cutoff.linearRampToValueAtTime.mock.lastCall![0]).toBeCloseTo(2112)
+    time.currentTime = 0.2
+    synth.glideTo(57, 0.2)
+    const [[held, at], [target, end]] = cutoff.linearRampToValueAtTime.mock.calls.slice(-2)
+    expect(held).toBeCloseTo(1584)
+    expect(at).toBeCloseTo(0.2)
+    expect(target).toBe(650)
+    expect(end).toBeCloseTo(0.4)
   })
 
   it('anchors an interrupted release to its current gain without cancelAndHoldAtTime', () => {
     const { context, nodes, time } = fakeContext(false)
     const synth = new ReferenceSynth(context)
-    synth.playNote(95, 0.2, 'sine')
-    time.currentTime = 0.17
+    synth.startDrone(95, 'sine')
+    time.currentTime = 0.1
+    synth.stopDrone()
+    time.currentTime = 0.11
     synth.stopAll()
     const gain = nodes.createGain.mock.results[3].value.gain
-    expect(gain.cancelScheduledValues).toHaveBeenLastCalledWith(0.17)
+    expect(gain.cancelScheduledValues).toHaveBeenLastCalledWith(0.11)
     const [[level, at], [endLevel, end]] = gain.linearRampToValueAtTime.mock.calls.slice(-2)
-    expect(level).toBeCloseTo(1 - 0.005 / 0.035)
-    expect(at).toBe(0.17)
+    expect(level).toBeCloseTo(1 - 0.01 / 0.055)
+    expect(at).toBe(0.11)
     expect(endLevel).toBe(0)
-    expect(end - at).toBeCloseTo(0.025)
+    expect(end - at).toBeCloseTo(0.03)
   })
 })

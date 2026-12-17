@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db'
+import { bpmPresets } from '../src/ui/CanvasControls'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
 import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from '../src/ui/pitchView'
@@ -7,9 +8,13 @@ import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from '../src/ui/pi
 afterEach(() => vi.unstubAllGlobals())
 
 describe('saved Studio tempo', () => {
+  it('offers 200 BPM as the highest preset', () => {
+    expect(bpmPresets).toEqual([40, 60, 80, 100, 120, 160, 200])
+  })
+
   it.each([
     [undefined, 60], [NaN, 60], [Infinity, 60], ['120', 60],
-    [29, 30], [201, 200], [79.7, 80], [120, 120],
+    [29, 30], [30, 30], [199, 199], [200, 200], [201, 200], [79.7, 80], [120, 120],
   ])('normalizes %s to %d BPM', (value, bpm) => expect(normalizeBpm(value)).toBe(bpm))
 
   it('loads legacy settings and round-trips the validated tempo through the settings store', async () => {

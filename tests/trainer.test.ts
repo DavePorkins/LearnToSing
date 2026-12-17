@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isNoteInScale, midiToHz } from '../src/audio/pitchMath'
-import { defaultTrainerConfig, holdTimes, WaitForMeTrainer } from '../src/curriculum/trainer'
+import { defaultTrainerConfig, holdTimes, trainerPlaybackMode, WaitForMeTrainer } from '../src/curriculum/trainer'
 
 function frame(midi: number, ms: number) {
   return { frequency: midiToHz(midi), timestamp: ms / 1000 }
@@ -89,6 +89,83 @@ describe('Wait-for-Me trainer', () => {
       return midi
     })
     expect(notes).toEqual([41, 42, 43, 42, 41, 40, 41, 42])
+  })
+
+  it.each([
+    ['wandern', [41, 42, 43, 42, 41]],
+    ['spruenge', [41, 40, 43, 40, 43]],
+    ['tonleiter', [41, 43, 41, 40, 41]],
+    ['custom', [43, 40, 42, 43, 40]],
+  ] as const)('retraces targets and replays them with skip in %s mode', (mode, expected) => {
+    let draws = 0
+    const trainer = new WaitForMeTrainer({
+      ...defaultTrainerConfig, mode, minMidi: 40, maxMidi: 43, rootMidi: 41, customNotes: [43, 40, 42],
+    }, () => draws++ % 2 === 0 ? 0 : 0.99)
+    for (const midi of expected) {
+      expect(trainer.target).toBe(midi)
+      trainer.skip()
+    }
+    for (const midi of [...expected].reverse()) {
+      trainer.previous()
+      expect(trainer.target).toBe(midi)
+    }
+    const drawsBeforeReplay = draws
+    for (const midi of expected.slice(1)) {
+      trainer.skip()
+      expect(trainer.target).toBe(midi)
+    }
+    expect(draws).toBe(drawsBeforeReplay)
+  })
+
+  it('resets hold when going back, wraps custom selections and bounds leap history at the start', () => {
+    const custom = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'custom', customNotes: [50, 67, 55] })
+    custom.observe(frame(50, 0))
+    custom.observe(frame(50, 100))
+    expect(custom.heldMs).toBeCloseTo(100)
+    custom.previous()
+    expect(custom.target).toBe(55)
+    expect(custom.heldMs).toBe(0)
+    custom.skip()
+    expect(custom.target).toBe(50)
+
+    const leaps = new WaitForMeTrainer({ ...defaultTrainerConfig, mode: 'spruenge', minMidi: 50, maxMidi: 54 })
+    leaps.previous()
+    expect(leaps.target).toBe(52)
+  })
+
+  it('keeps continuous speaker practice manual and enables simultaneous headphone scoring', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, minMidi: 49, maxMidi: 51, holdMs: 200 })
+    expect(trainerPlaybackMode('nlms', false)).toBe('cue')
+    expect(trainerPlaybackMode('off', false)).toBe('silent')
+    trainer.setPlayback(trainerPlaybackMode('aec', true))
+    expect(trainer.canAutoAdvance).toBe(false)
+    for (let ms = 0; ms <= 1000; ms += 16) expect(trainer.observe(frame(50, ms))).toBe(false)
+    expect(trainer.heldMs).toBe(0)
+    trainer.skip()
+    expect(trainer.target).toBe(51)
+    trainer.previous()
+    expect(trainer.target).toBe(50)
+
+    trainer.setPlayback(trainerPlaybackMode('off', true), 1.2)
+    expect(trainer.canAutoAdvance).toBe(true)
+    expect(trainer.observe(frame(50, 1100))).toBe(false)
+    expect(trainer.observe(frame(50, 1200))).toBe(false)
+    expect(trainer.observe(frame(50, 1300))).toBe(false)
+    expect(trainer.observe(frame(50, 1400))).toBe(true)
+  })
+
+  it('breaks a speaker-mode hold if a new reference plays during the scoring window', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs: 200 })
+    const target = trainer.target!
+    trainer.setPlayback('cue', 1.65)
+    trainer.observe(frame(target, 1700))
+    trainer.observe(frame(target, 1800))
+    expect(trainer.heldMs).toBeCloseTo(100)
+    expect(trainer.observe({ ...frame(target, 1900), referenceActive: true })).toBe(false)
+    expect(trainer.heldMs).toBe(0)
+    expect(trainer.observe(frame(target, 2000))).toBe(false)
+    expect(trainer.observe(frame(target, 2100))).toBe(false)
+    expect(trainer.observe(frame(target, 2200))).toBe(true)
   })
 
   it('widens leap intervals with successful holds while staying in range', () => {

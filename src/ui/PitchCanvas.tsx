@@ -10,13 +10,14 @@ const bridgeMs = 110
 const completionMs = 520
 const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 
-export function PitchCanvas({ studio, reference, scale, octaveAware, visible, trainer }: {
+export function PitchCanvas({ studio, reference, scale, octaveAware, visible, trainer, trainerStatus }: {
   studio: Studio
   reference?: number
   scale: { rootMidi: number; kind: ScaleKind }
   octaveAware: boolean
   visible: boolean
   trainer?: { target?: number; progress: number; completion?: { midi: number; time: number }; listening: boolean }
+  trainerStatus?: string
 }) {
   const { t } = studio.copy
   const { zoom } = studio
@@ -31,7 +32,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 
     const left = 9
     const tip = width - 57
-    const top = 50
+    const top = trainerStatus ? 76 : 50
     const bottom = height - 14
     const period = beatPeriod(settings.bpm)
     const duration = pitchWindowMs(period)
@@ -277,6 +278,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
   return <section className="pitch-canvas" aria-label={t.pitchTrace}>
     <canvas ref={canvas} aria-hidden="true" />
     <CanvasControls studio={studio} visible={visible} />
+    {trainerStatus && <p className="canvas-status" role="status">{trainerStatus}</p>}
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />

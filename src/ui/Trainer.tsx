@@ -3,12 +3,14 @@ import { scaleKinds, scaleNotesInRange } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import type { PitchFrame } from '../audio/pitchProtocol'
 import type { ReferenceSynth } from '../audio/synth'
-import { defaultTrainerConfig, holdTimes, trainerModes, trainerNotes, WaitForMeTrainer } from '../curriculum/trainer'
+import {
+  defaultTrainerConfig, holdTimes, trainerModes, trainerNotes, trainerPlaybackMode, WaitForMeTrainer,
+} from '../curriculum/trainer'
 import type { TrainerConfig } from '../curriculum/trainer'
 import type { Studio } from './useStudio'
 
 export function useTrainer(studio: Studio, enabled: boolean) {
-  const [config, setConfig] = useState(defaultTrainerConfig)
+  const [config, setConfig] = useState(() => ({ ...defaultTrainerConfig, sustain: false }))
   const [root, setRoot] = useState<number>()
   const [starting, setStarting] = useState(false)
   const [target, setTarget] = useState<number>()
@@ -27,6 +29,8 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     octaveAware,
   }
   const hasNotes = trainerNotes(effective).length > 0
+  const referenceFilter = studio.settings.mic.referenceFilter
+  const playback = trainerPlaybackMode(referenceFilter, config.sustain)
 
   function stop() {
     ++generation.current
@@ -40,21 +44,16 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     setListening(false)
   }
 
-  function cue(previous?: number, continuous = config.sustain, released = false) {
+  function cue(previous?: number, mode = playback) {
     const current = run.current
     const midi = current?.trainer.target
     if (!current || midi === undefined) return
-    current.trainer.resetHold()
-    const glide = continuous && previous !== undefined && previous !== midi && config.smooth
     const now = studio.engine.currentTime
-    if (glide) current.synth.glideTo(midi, 0.28, undefined, 'trainer')
-    else if (continuous) current.synth.startDrone(midi, undefined, 'trainer')
-    else current.synth.stopDrone('trainer')
-    current.cueUntil = now + (glide ? 0.43 : continuous || released ? 0.20 : 0)
-    studio.trackReferenceCue(midi, current.cueUntil)
+    current.cueUntil = current.trainer.playTarget(current.synth, mode, now, previous)
+    studio.trackReferenceCue(midi, current.trainer.canAutoAdvance ? current.cueUntil : Infinity)
     setTarget(midi)
     setProgress(0)
-    setListening(continuous || released)
+    setListening(current.cueUntil > now)
     lastPublish.current = 0
   }
 
@@ -70,13 +69,13 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     cue()
   }
 
-  function skip() {
+  function step(direction: 'previous' | 'skip') {
     const previous = run.current?.trainer.target
-    run.current?.trainer.skip()
+    run.current?.trainer[direction]()
     cue(previous)
   }
 
-  function update(patch: Partial<TrainerConfig>) {
+  function update(patch: Partial<Omit<TrainerConfig, 'sustain'>>) {
     stop()
     setConfig(current => ({ ...current, ...patch }))
   }
@@ -92,7 +91,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
 
   const observe = useEffectEvent((frame: PitchFrame) => {
     const current = run.current
-    if (!enabled || !current || frame.timestamp < current.cueUntil) return
+    if (!enabled || !current || frame.timestamp < current.cueUntil || current.trainer.playbackMode !== playback) return
     if (listening) setListening(false)
     const previous = current.trainer.target
     if (current.trainer.observe(frame)) {
@@ -103,6 +102,13 @@ export function useTrainer(studio: Studio, enabled: boolean) {
       setProgress(current.trainer.heldMs / current.trainer.config.holdMs)
     }
   })
+  const syncPlayback = useEffectEvent(() => {
+    if (run.current && run.current.trainer.playbackMode !== playback) cue()
+  })
+  useEffect(() => {
+    syncPlayback()
+  }, [playback, target])
+
   const interrupt = useEffectEvent(stop)
   useEffect(() => {
     if (!enabled) return
@@ -122,20 +128,22 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     toggleSustain: () => {
       const sustain = !config.sustain
       setConfig(current => ({ ...current, sustain }))
-      cue(undefined, sustain, !sustain)
+      cue(undefined, trainerPlaybackMode(referenceFilter, sustain))
     },
-    toggleNote, target, progress, completion, listening, starting, hasNotes, start, stop, skip,
+    toggleNote, target, progress, completion, listening, starting, hasNotes, start, stop,
+    canAutoAdvance: playback !== 'manual', previous: () => step('previous'), skip: () => step('skip'),
   }
 }
 
-export function ScaleSelect({ studio, value, onChange, allowOff = true, rootMidi }: {
-  studio: Studio; value: ScaleKind; onChange: (kind: ScaleKind) => void; allowOff?: boolean; rootMidi: number
+export function ScaleSelect({ studio, value, onChange, allowOff = true, inline = false, rootMidi }: {
+  studio: Studio; value: ScaleKind; onChange: (kind: ScaleKind) => void; allowOff?: boolean; inline?: boolean; rootMidi: number
 }) {
   const { t, pitchClass } = studio.copy
   return <select className="scale-select" aria-label={t.scale} value={value}
     onChange={event => onChange(event.currentTarget.value as ScaleKind)}>
     {scaleKinds.filter(kind => allowOff || kind !== 'off').map(kind => <option key={kind} value={kind}>
-      {allowOff ? t.scaleOption(kind === 'off' ? '' : pitchClass(rootMidi), t.scales[kind]) : t.scales[kind]}
+      {inline ? pitchClass(rootMidi) + ' ' + t.scales[kind]
+        : allowOff ? t.scaleOption(kind === 'off' ? '' : pitchClass(rootMidi), t.scales[kind]) : t.scales[kind]}
     </option>)}
   </select>
 }
@@ -147,23 +155,25 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
   const needsScale = !trainer.hasNotes && config.mode === 'tonleiter'
   return <section className="trainer" aria-label={t.trainer}>
     <div className="trainer-controls">
-      <select aria-label={t.exercise} title={needsScale ? t.noScaleNotes : undefined} value={config.mode} onChange={event =>
-        trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })}>
-        {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
-      </select>
+      <div className="studio-select exercise-select">
+        <select aria-label={t.exercise} title={needsScale ? t.noScaleNotes : undefined} value={config.mode} onChange={event =>
+          trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })}>
+          {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
+        </select>
+      </div>
+      {config.mode === 'tonleiter' && <div className="studio-select trainer-scale-select">
+        <ScaleSelect studio={studio} value={config.scale} rootMidi={config.rootMidi} allowOff={false} inline
+          onChange={scale => { if (scale !== 'off') trainer.update({ scale }) }} />
+      </div>}
       {running
-        ? <button type="button" onClick={trainer.stop}>{t.stop}</button>
-        : <button type="button" className="primary" disabled={!trainer.hasNotes || trainer.starting}
+        ? <button type="button" className="studio-pill" onClick={trainer.stop}>{t.stop}</button>
+        : <button type="button" className="studio-pill primary" disabled={!trainer.hasNotes || trainer.starting}
           onClick={() => void trainer.start()}>{t.start}</button>}
-      <button type="button" className="sustain-button" aria-pressed={config.sustain} disabled={trainer.starting}
-        onClick={trainer.toggleSustain}>{t.continuousTone}</button>
-      <button type="button" className="icon-button" disabled={!running} aria-label={t.skip} title={t.skip}
-        onClick={trainer.skip}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 5 10 7-10 7zM18 5v14" /></svg></button>
+      <button type="button" className="studio-pill step-pill" disabled={!running} aria-label={t.previous} title={t.previous}
+        onClick={trainer.previous}><span aria-hidden="true">‹</span></button>
+      <button type="button" className="studio-pill step-pill" disabled={!running} aria-label={t.nextNote} title={t.nextNote}
+        onClick={trainer.skip}><span aria-hidden="true">›</span></button>
     </div>
-    {needsScale && <p className="trainer-range-error" role="status">{t.noScaleNotes}</p>}
-    {config.mode === 'custom' && <p className="trainer-range-error" role="status">
-      {config.customNotes.length ? t.customNoteCount(config.customNotes.length) : t.pickTrainingNotes}
-    </p>}
   </section>
 }
 

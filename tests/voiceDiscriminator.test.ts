@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { centsBetween, midiToHz } from '../src/audio/pitchMath'
 import type { PitchCommand, PitchFrame, PitchMessage } from '../src/audio/pitchProtocol'
-import { defaultTrainerConfig, WaitForMeTrainer } from '../src/curriculum/trainer'
+import { defaultTrainerConfig, trainerCueDurationSec, trainerPlaybackMode, WaitForMeTrainer } from '../src/curriculum/trainer'
 import { ProgressTracker } from '../src/storage/progress'
 
 const rate = 48000
@@ -36,14 +36,14 @@ function command(worklet: WorkletHost, data: PitchCommand) {
 }
 
 function simulate(mode: 'off' | 'aec' | 'nlms', render: (time: number) => [number, number],
-  reference = { targetHz: speakerHz, glideEnd: 0, stopAt: Infinity }) {
+  reference = { targetHz: speakerHz, glideEnd: 0, stopAt: Infinity }, duration = 2) {
   vi.stubGlobal('currentFrame', 0)
   const worklet = new PitchWorklet()
   command(worklet, { type: 'reference-filter', mode })
   command(worklet, { type: 'reference-tone', id: 1, referenceHz: speakerHz, at: 0, ...reference })
   const mic = new Float32Array(128)
   const speaker = new Float32Array(128)
-  for (let start = 0; start + mic.length <= rate * 2; start += mic.length) {
+  for (let start = 0; start + mic.length <= rate * duration; start += mic.length) {
     vi.stubGlobal('currentFrame', start)
     for (let i = 0; i < mic.length; i++) [mic[i], speaker[i]] = render((start + i) / rate)
     worklet.process([[mic], [speaker]])
@@ -139,6 +139,60 @@ describe('speaker mode pitch worklet', () => {
     expect(day.notes[55].bestStreakMs).toBeGreaterThan(350)
     expect(day.minMidi).toBe(55)
     expect(frames.filter(frame => frame.timestamp > 1.65).every(frame => frame.isLikelyReference)).toBe(true)
+  })
+
+  it('keeps a steady sung unison with no pitch modulation visible over a continuous reference', () => {
+    const frames = simulate('aec', time => {
+      const phase = 2 * Math.PI * speakerHz * time
+      const singing = Math.max(0, Math.min(1, (time - 0.6) / 0.04))
+      return [0.08 * Math.sin(phase) + singing * 0.05 * (Math.sin(phase) + 0.8 * Math.sin(2 * phase)), 0]
+    })
+    expect(frames.filter(frame => frame.timestamp > 0.3 && frame.timestamp < 0.6)
+      .every(frame => frame.isLikelyReference)).toBe(true)
+    for (const frame of frames.filter(frame => frame.timestamp > 0.8)) {
+      expect(frame.isLikelyReference).toBe(false)
+      expect(frame.referenceActive).toBe(true)
+      expect(Math.abs(centsBetween(frame.frequency, speakerHz))).toBeLessThan(3)
+    }
+  })
+
+  it.each(['aec', 'nlms'] as const)('scores only after the %s cue and echo have ended', mode => {
+    const trainer = trainerForG3()
+    const playCue = vi.fn((_midi: number, duration: number) => duration)
+    const scoreAfter = trainer.playTarget({
+      playCue, glideTo: vi.fn(), stopDrone: vi.fn(), startDrone: vi.fn(),
+    }, trainerPlaybackMode(mode, false), 0)
+    expect(playCue).toHaveBeenCalledWith(55, 1.2, 'trainer')
+    const reference = { targetHz: speakerHz, glideEnd: 0, stopAt: trainerCueDurationSec }
+    const speaker = (time: number) => {
+      if (time < 0 || time >= reference.stopAt) return 0
+      const gain = Math.min(1, time / 0.03, (reference.stopAt - time) / 0.035)
+      const phase = 2 * Math.PI * speakerHz * time
+      return gain * (0.09 * Math.sin(phase) + 0.015 * Math.sin(phase * 2))
+    }
+    const bleed = (time: number) => speaker(time - 0.03)
+      + (0.5 + 0.4 * Math.sin(9 * time)) * speaker(time - 0.24)
+    const cueOnly = simulate(mode, time => [bleed(time), speaker(time)], reference, 2.5)
+    expect(cueOnly.some(frame => frame.referenceActive && frame.frequency > 0)).toBe(true)
+    for (const frame of cueOnly) expect(trainer.observe(frame)).toBe(false)
+    expect(trainer.heldMs).toBe(0)
+    expect(cueOnly.filter(frame => frame.timestamp > scoreAfter).every(frame => frame.frequency === 0)).toBe(true)
+
+    trainer.resetHold()
+    const unison = simulate(mode, time => {
+      const phase = 2 * Math.PI * speakerHz * time
+      const singing = time > 1.48 ? 0.09 * (Math.sin(phase) + 0.3 * Math.sin(2 * phase)) : 0
+      return [bleed(time) + singing, speaker(time)]
+    }, reference, 2.5)
+    const earlyVoice = unison.filter(frame => frame.timestamp > 1.59 && frame.timestamp < scoreAfter)
+    expect(earlyVoice.length).toBeGreaterThan(0)
+    for (const frame of earlyVoice) {
+      expect(Math.abs(centsBetween(frame.frequency, speakerHz))).toBeLessThan(5)
+      expect(frame.referenceActive).toBe(true)
+    }
+    const completion = unison.find(frame => trainer.observe(frame))
+    expect(completion?.timestamp).toBeGreaterThanOrEqual(scoreAfter + trainer.config.holdMs / 1000)
+    expect(trainer.target).toBe(56)
   })
 
   it('bypasses the discriminator with headphones and once the scheduled reference has stopped', () => {

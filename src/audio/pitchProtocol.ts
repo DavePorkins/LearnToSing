@@ -1,10 +1,15 @@
 import type { PitchEstimate, VoiceFeatures } from './mpm'
 import type { ReferenceFilter } from './micOptions'
 
+// Allow for speaker/output latency and the trailing pitch analysis window.
+export const speakerReferenceGuardSec = 0.45
+
 export interface PitchFrame extends PitchEstimate, VoiceFeatures {
   /** End of this analysis window, in AudioContext seconds. */
   timestamp: number
   isLikelyReference: boolean
+  /** An app reference can still be audible in speaker mode, regardless of pitch classification. */
+  referenceActive?: boolean
 }
 
 /** AudioContext times, with the same exponential Hz trajectory as linear detune. */

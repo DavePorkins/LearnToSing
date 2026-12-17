@@ -4,11 +4,10 @@ import { AppDialog } from './AppDialog'
 import type { Studio } from './useStudio'
 
 const sourceUrl = 'https://github.com/DavePorkins/LearnToSing'
-const securityUrl = 'https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html'
-const terminologyUrl = 'https://www.nats.org/_Library/Science_Informed_Voice_Pedagogy_Resource/Terminology_and_Definitions_1st_update_10-24-22_docx.pdf'
-const registerUrl = 'https://www.lam.jussieu.fr/Membres/Castellengo/publications/2009a-Vocal-Registers-revisited_Engl.pdf'
 
-export function InfoModal({ studio, onClose }: { studio: Studio; onClose: () => void }) {
+export function InfoModal({ studio, onClose }: {
+  studio: Pick<Studio, 'copy' | 'flushProgress' | 'progress'>; onClose: () => void
+}) {
   const { copy, flushProgress, progress } = studio
   const { t, about } = copy
   const [ready, setReady] = useState(false)
@@ -48,8 +47,7 @@ export function InfoModal({ studio, onClose }: { studio: Studio; onClose: () => 
     </details>
     <details name="about-sections">
       <summary>{about.privacy}</summary>
-      <ul><li>{about.localFirst}</li><li>{about.transparency}</li><li>{about.injection}</li></ul>
-      <a className="sheet-link" href={securityUrl} target="_blank" rel="noopener noreferrer">{about.injectionSource}</a>
+      <ul><li>{about.localFirst}</li><li>{about.injection}</li><li>{about.accountability}</li></ul>
     </details>
     <details name="about-sections">
       <summary>{about.glossary}</summary>
@@ -58,10 +56,6 @@ export function InfoModal({ studio, onClose }: { studio: Studio; onClose: () => 
           <summary>{term}</summary>
           <p>{definition}</p>
         </details>)}
-      </div>
-      <div className="sheet-actions">
-        <a className="sheet-link" href={terminologyUrl} target="_blank" rel="noopener noreferrer">{about.voiceSource}</a>
-        <a className="sheet-link" href={registerUrl} target="_blank" rel="noopener noreferrer">{about.registerSource}</a>
       </div>
     </details>
     <details name="about-sections">

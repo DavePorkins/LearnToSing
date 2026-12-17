@@ -3,7 +3,7 @@ import { maxBpm, minBpm, normalizeBpm } from '../storage/db'
 import type { Studio } from './useStudio'
 
 const zoomModes = ['auto', 'full'] as const
-const presets = [40, 60, 80, 100, 120, 160]
+export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 const quickFilters = ['off', 'aec'] as const
 
 export function CanvasControls({ studio, visible }: { studio: Studio; visible: boolean }) {
@@ -143,7 +143,7 @@ export function CanvasControls({ studio, visible }: { studio: Studio; visible: b
               }} />
             <button type="button" aria-label={t.fasterTempo} disabled={bpm >= maxBpm} onClick={() => changeBpm(bpm + 1)}>+</button>
           </div>
-          <div className="bpm-presets">{presets.map(value => <button key={value} type="button"
+          <div className="bpm-presets">{bpmPresets.map(value => <button key={value} type="button"
             aria-pressed={bpm === value} onClick={() => changeBpm(value)}>{value}</button>)}</div>
         </div>}
       </div>

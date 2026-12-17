@@ -95,7 +95,7 @@ export function App() {
                 }}><Swatch palette={palette} mode={studio.resolvedMode} /><span>{t.palettes[palette]}</span></button>)}
             </div>}
           </div>
-          <button type="button" className="icon-button mode-toggle" aria-label={modeLabel} title={modeLabel}
+          <button type="button" className="icon-button mode-toggle" data-mode={settings.colorMode} aria-label={modeLabel} title={modeLabel}
             onClick={() => studio.updateSettings({ colorMode: nextMode })}>
             <span aria-hidden="true">{modeIcons[settings.colorMode]}</span>
           </button>

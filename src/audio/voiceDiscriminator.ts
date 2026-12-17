@@ -50,7 +50,7 @@ export class VoiceDiscriminator {
     this.onset = this.baselineRms = this.baselineRatio = 0
   }
 
-  /** Returns true when the pitch was recovered from the notched window. */
+  /** Classify the raw/AEC pitch. Returns true only for recovery of a distinct pitch. */
   analyze(samples: Float32Array, pitch: Float32Array, frame: PitchFrame, tone: ReferenceTone,
     referenceHz: number, availableSamples: number, otherTones: readonly ReferenceTone[]) {
     if (tone.id !== this.referenceId || tone.at !== this.referenceAt) {
@@ -83,13 +83,22 @@ export class VoiceDiscriminator {
     const stepUp = this.baselineRms > 0 && frame.rms > Math.max(this.baselineRms * 1.22, this.baselineRms + minRms)
     const richer = ratio > Math.max(0.018, this.baselineRatio + 0.014, this.baselineRatio * 1.35)
       && overtones > minRms * minRms
-    if (matches && !gliding && spread >= 1.5 && (stepUp || richer)) return false
+    const strongStepUp = stepUp && frame.rms > 1.65 * this.baselineRms
+    // At unison the notch would remove both fundamentals. Keep the unfiltered
+    // pitch whenever the mic signal plausibly contains a voice, even a steady one.
+    if (matches && !gliding && (richer || strongStepUp || (stepUp && spread >= 1.5))) return false
 
     // A mixed window can yield a subharmonic or no MPM candidate at all. Look
     // for the reference's energy as well as a direct fundamental match.
     const highPartials = referenceHz < 65 && overtones >= 0.6 * frame.rms * frame.rms
     const hasEcho = fundamental > minRms * minRms && fundamental >= 0.18 * frame.rms * frame.rms
     if (!matches && !followsGlide && !hasEcho && !highPartials) return false
+
+    // Decide whether the original pitch is consistent with the playback before
+    // probing for a different note. A missing notch residual is not voice evidence.
+    frame.isLikelyReference = matches || followsGlide || frame.frequency <= 0
+      || this.matchesReference(frame.frequency, tone, referenceHz, time, otherTones)
+    if (followsGlide) return false
 
     this.notch(samples, availableSamples, referenceHz)
     this.detector.detect(this.filteredPitch, this.residual)
@@ -99,10 +108,10 @@ export class VoiceDiscriminator {
       && !this.matchesReference(residualHz, tone, referenceHz, time, otherTones)) {
       frame.frequency = residualHz
       frame.clarity = this.residual.clarity
+      frame.isLikelyReference = false
       return true
     }
 
-    frame.isLikelyReference = true
     return false
   }
 
