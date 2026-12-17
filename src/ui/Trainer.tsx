@@ -4,7 +4,7 @@ import type { ScaleKind } from '../audio/pitchMath'
 import type { PitchFrame } from '../audio/pitchProtocol'
 import type { ReferenceSynth } from '../audio/synth'
 import {
-  defaultTrainerConfig, holdTimes, trainerMaxMidi, trainerMinMidi, trainerModes, trainerNotes, trainerPlaybackMode,
+  defaultTrainerConfig, holdTimes, trainerModes, trainerNotes, trainerPlaybackMode,
   WaitForMeTrainer,
 } from '../curriculum/trainer'
 import type { TrainerConfig } from '../curriculum/trainer'
@@ -171,7 +171,9 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
   const { config, target } = trainer
   const running = target !== undefined
   const needsScale = !trainer.hasNotes && config.mode === 'tonleiter'
-  const rangeNotes = scaleNotesInRange(trainerMinMidi, trainerMaxMidi, 60, 'off')
+  const cOctaves = [24, 36, 48, 60, 72, 84]
+  const lowOptions = [...new Set([...cOctaves, config.minMidi])].sort((a, b) => a - b)
+  const highOptions = [...new Set([...cOctaves, config.maxMidi])].sort((a, b) => a - b)
   function updateRange(bound: 'minMidi' | 'maxMidi', midi: number) {
     trainer.stop()
     const current = studio.settings.vocalRange
@@ -197,13 +199,13 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
       {config.mode === 'spruenge' && <div className="trainer-range" role="group" aria-label={t.vocalRange}>
         <div className="studio-select range-select">
           <select aria-label={t.rangeLow} value={config.minMidi} onChange={event => updateRange('minMidi', Number(event.currentTarget.value))}>
-            {rangeNotes.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
+            {lowOptions.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
           </select>
         </div>
         <span className="range-dash" aria-hidden="true">–</span>
         <div className="studio-select range-select">
           <select aria-label={t.rangeHigh} value={config.maxMidi} onChange={event => updateRange('maxMidi', Number(event.currentTarget.value))}>
-            {rangeNotes.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
+            {highOptions.map(midi => <option key={midi} value={midi}>{note(midi)}</option>)}
           </select>
         </div>
       </div>}
