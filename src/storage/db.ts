@@ -59,7 +59,7 @@ export const defaultSettings: UserSettings = {
   },
   timbre: 'warmPiano',
   pianoScale: 'off',
-  bpm: 60,
+  bpm: 200,
   volumeMode: 'apartment',
   mic: { ...defaultMicOptions },
 }

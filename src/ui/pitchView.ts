@@ -1,3 +1,11 @@
+import type { ScaleKind } from '../audio/pitchMath'
+import type { TrainerConfig } from '../curriculum/trainer'
+
+export function studioScale(config: Pick<TrainerConfig, 'mode' | 'rootMidi' | 'scale'>,
+  piano: { rootMidi: number; kind: ScaleKind }) {
+  return config.mode === 'tonleiter' ? { rootMidi: config.rootMidi, kind: config.scale } : piano
+}
+
 export function beatPeriod(bpm: number) {
   return 60_000 / bpm
 }

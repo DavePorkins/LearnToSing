@@ -43,6 +43,7 @@ const harmonics = {
 
 const voiceLevels = { sine: 0.72, warmPiano: 0.64, softPad: 0.69, organ: 0.56 } satisfies Record<Timbre, number>
 const masterGain = 1.08
+const volumeSmoothing = 0.015
 const minRamp = 0.025
 const minRelease = 0.03
 const cueRelease = 0.035
@@ -64,8 +65,15 @@ function holdAutomation(param: AudioParam, at: number, value: number, ramping: b
   param.setValueAtTime(value, at)
 }
 
-function bassLevel(frequency: number) {
-  return 0.6 * Math.max(0, Math.min(1, (135 - frequency) / 95))
+function bassLevel(midi: number) {
+  // Fade the second and third harmonics out through octave 2, reaching zero at C3.
+  return 0.6 * Math.sqrt(Math.max(0, Math.min(1, (48 - midi) / 12)))
+}
+
+function registerLevel(midi: number) {
+  // Roll off 3.4 dB per octave above C4, with a ceiling of 8.5 dB of attenuation.
+  const attenuation = Math.min(8.5, Math.max(0, (midi - 60) * 3.4 / 12))
+  return 10 ** (-attenuation / 20)
 }
 
 export class ReferenceSynth {
@@ -77,18 +85,19 @@ export class ReferenceSynth {
   private timbre: Timbre = 'warmPiano'
   private nextReferenceId = 0
   private audible = true
+  private volume = 0.85
 
   constructor(private readonly context: AudioContext, destination: AudioNode = context.destination,
     private readonly setReferenceFrequency?: (hz: number, automation: ReferenceAutomation) => void) {
     this.output = context.createGain()
-    this.output.gain.value = 0.85 * masterGain
+    this.output.gain.value = this.volume * masterGain
     const rumbleFilter = context.createBiquadFilter()
     rumbleFilter.type = 'highpass'
     rumbleFilter.frequency.value = 48
     rumbleFilter.Q.value = 1 / Math.SQRT2
-    // Octave 0 stays audible on small speakers through its second to fourth harmonics.
+    // The added harmonics keep low notes audible on small speakers.
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(5),
-      new Float32Array([0, 0, 0.44, 0.38, 0.28]), { disableNormalization: true })
+      new Float32Array([0, 0, 0.52, 0.43, 0.2]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
     limiter.threshold.value = -9
     limiter.knee.value = 12
@@ -102,11 +111,14 @@ export class ReferenceSynth {
   }
 
   setVolume(volume: number) {
+    const target = Math.max(0, Math.min(1, volume))
+    if (target === this.volume) return
+    this.volume = target
     const now = this.context.currentTime
-    this.output.gain.setTargetAtTime(Math.max(0, Math.min(1, volume)) * masterGain, now, minRamp)
-    if (this.audible === (volume > 0)) return
-    this.audible = volume > 0
-    const silenceAt = this.audible ? undefined : now + 5 * minRamp
+    this.output.gain.setTargetAtTime(target * masterGain, now, volumeSmoothing)
+    if (this.audible === (target > 0)) return
+    this.audible = target > 0
+    const silenceAt = this.audible ? undefined : now + 5 * volumeSmoothing
     for (const { voice } of this.voices.values()) voice.reportReference(silenceAt)
     this.drone?.voice.reportReference(silenceAt)
     for (const voice of this.transient) voice.reportReference(silenceAt)
@@ -249,8 +261,7 @@ export class ReferenceSynth {
     const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)
     const attackTime = attack ?? (timbre === 'softPad' ? 0.085 : minRamp)
-    const lowNoteBoost = Math.min(1.12, Math.max(0.85, (440 / frequency) ** 0.15))
-    const amplitude = voiceLevels[timbre] * lowNoteBoost
+    const amplitude = voiceLevels[timbre]
     const piano = timbre === 'warmPiano'
     const floor = sustained ? amplitude * 0.64 : 0.018
     const decayTime = sustained ? 0.65 : 1.65
@@ -267,7 +278,11 @@ export class ReferenceSynth {
     }
     const releaseGate = this.context.createGain()
     releaseGate.gain.value = 1
-    envelope.connect(releaseGate).connect(this.output)
+    const registerGain = this.context.createGain()
+    let registerFrom = registerLevel(midi)
+    let registerTarget = registerFrom
+    registerGain.gain.setValueAtTime(registerFrom, now)
+    envelope.connect(releaseGate).connect(registerGain).connect(this.output)
 
     const partials = harmonics[timbre].map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
@@ -283,7 +298,7 @@ export class ReferenceSynth {
     bass.frequency.value = frequency
     bass.setPeriodicWave(this.bassHarmonics)
     bass.connect(bassMix).connect(envelope)
-    let bassFrom = bassLevel(frequency)
+    let bassFrom = bassLevel(midi)
     let bassTarget = bassFrom
     let cutoffFrom = Math.max(650, frequency * 2.4)
     let cutoffTarget = cutoffFrom
@@ -322,7 +337,9 @@ export class ReferenceSynth {
         const progress = glideProgress(at)
         const targetHz = midiToHz(target)
         bassFrom += (bassTarget - bassFrom) * progress
-        bassTarget = bassLevel(targetHz)
+        bassTarget = bassLevel(target)
+        registerFrom += (registerTarget - registerFrom) * progress
+        registerTarget = registerLevel(target)
         cutoffFrom += (cutoffTarget - cutoffFrom) * progress
         cutoffTarget = Math.max(650, targetHz * 2.4)
         glideFrom = detuneAt(at)
@@ -331,6 +348,8 @@ export class ReferenceSynth {
         glideEnd = at + Math.max(minRamp, durationSec)
         holdAutomation(bassMix.gain, at, bassFrom, ramping)
         bassMix.gain.linearRampToValueAtTime(bassTarget, glideEnd)
+        holdAutomation(registerGain.gain, at, registerFrom, ramping)
+        registerGain.gain.linearRampToValueAtTime(registerTarget, glideEnd)
         if (filter) {
           holdAutomation(filter.frequency, at, cutoffFrom, ramping)
           filter.frequency.linearRampToValueAtTime(cutoffTarget, glideEnd)
@@ -362,6 +381,7 @@ export class ReferenceSynth {
       bassMix.disconnect()
       envelope.disconnect()
       releaseGate.disconnect()
+      registerGain.disconnect()
       filter?.disconnect()
       this.transient.delete(voice)
       if (this.drone?.voice === voice) this.drone = undefined

@@ -42,7 +42,7 @@ export function InfoModal({ studio, onClose }: {
     <details name="about-sections" open>
       <summary>{about.manifest}</summary>
       <p className="ai-badge">{about.builtWithAi}</p>
-      <ul><li>{about.manifestText}</li><li>{about.tipJar}</li></ul>
+      <p>{about.manifestText}</p>
       <a className="sheet-link" href={sourceUrl} target="_blank" rel="noopener noreferrer">{about.source}</a>
     </details>
     <details name="about-sections">

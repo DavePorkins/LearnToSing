@@ -19,7 +19,7 @@ function fakeContext(nativeHold = true) {
     destination: node(),
     createGain: vi.fn(() => ({ ...node(), gain: param() })),
     createBiquadFilter: vi.fn(() => ({ ...node(), type: '', frequency: param(), Q: param() })),
-    createPeriodicWave: vi.fn(() => ({})),
+    createPeriodicWave: vi.fn<(real: Float32Array, imaginary: Float32Array, options: PeriodicWaveConstraints) => object>(() => ({})),
     createDynamicsCompressor: () => ({
       ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
     }),
@@ -73,6 +73,25 @@ describe('reference synth octave carry', () => {
 })
 
 describe('reference synth transitions', () => {
+  it('smooths rapid slider changes and mute on the audio clock without snapping the gain', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    const master = nodes.createGain.mock.results[0].value.gain
+    const initial = master.value
+
+    time.currentTime = 0.1
+    synth.setVolume(0.5)
+    time.currentTime = 0.105
+    synth.setVolume(1.2)
+    time.currentTime = 0.11
+    synth.setVolume(0)
+    expect(master.setTargetAtTime.mock.calls).toEqual([
+      [0.54, 0.1, 0.015], [1.08, 0.105, 0.015], [0, 0.11, 0.015],
+    ])
+    expect(master.value).toBe(initial)
+    expect(master.setValueAtTime).not.toHaveBeenCalled()
+  })
+
   it('hands a held D3 to the Trainer without starting another voice or letting the piano stop it', () => {
     const { context, time, nodes } = fakeContext()
     const synth = new ReferenceSynth(context)
@@ -164,6 +183,29 @@ describe('reference synth transitions', () => {
     expect(nodes.createBiquadFilter.mock.results[0].value.type).toBe('highpass')
   })
 
+  it.each(timbres)('adds second and third harmonics to octave 2 and attenuates the treble for %s', timbre => {
+    const { context, nodes } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    const [, harmonics] = nodes.createPeriodicWave.mock.calls[0]
+    expect(harmonics[1]).toBe(0)
+    expect(harmonics[2]).toBeGreaterThan(0.5)
+    expect(harmonics[3]).toBeGreaterThan(0.4)
+    function levels(midi: number) {
+      const start = nodes.createGain.mock.results.length
+      synth.startDrone(midi, timbre)
+      const register = nodes.createGain.mock.results[start + 2].value.gain
+      const bass = nodes.createGain.mock.results.at(-1)!.value.gain
+      return { db: 20 * Math.log10(register.setValueAtTime.mock.lastCall![0]), bass: bass.setValueAtTime.mock.lastCall![0] }
+    }
+
+    expect(levels(36).bass).toBeCloseTo(0.6)
+    expect(levels(47).bass).toBeGreaterThan(0.15)
+    expect(levels(48).bass).toBe(0)
+    expect([60, 72, 84, 95].map(midi => levels(midi).db)).toEqual([
+      0, expect.closeTo(-3.4), expect.closeTo(-6.8), expect.closeTo(-8.5),
+    ])
+  })
+
   it('crossfades a replacement drone from silence and holds the pitch when retargeted mid-glide', () => {
     const { context, nodes, time } = fakeContext()
     const synth = new ReferenceSynth(context)
@@ -182,7 +224,7 @@ describe('reference synth transitions', () => {
     time.currentTime = 0.3
     synth.startDrone(95, undefined, 'trainer')
     const oldRelease = nodes.createGain.mock.results[3].value.gain
-    const newEnvelope = nodes.createGain.mock.results[6].value.gain
+    const newEnvelope = nodes.createGain.mock.results[7].value.gain
     expect(oldRelease.cancelAndHoldAtTime).toHaveBeenCalledWith(0.3)
     expect(oldRelease.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.355)
     expect(first.stop).toHaveBeenCalledWith(0.356)

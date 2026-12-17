@@ -112,15 +112,13 @@ output, time, .daily-stats dd { font-variant-numeric: tabular-nums; }
 }
 .spin { animation: lts-spin .8s linear infinite; }
 @keyframes lts-spin { to { transform: rotate(360deg); } }
-.tabs { display: grid; grid-template-columns: minmax(120px, 1fr) repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--surface); }
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: var(--surface); }
 .tabs > button {
   position: relative; min-height: var(--tabbar); color: var(--muted); background: transparent;
   min-width: 0; padding-inline: .35rem; font-size: .86rem;
   border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
 }
 .tabs button[aria-current="page"] { color: var(--accent); background: var(--panel); border-color: var(--accent); }
-.tabs .deck-switch { justify-self: center; }
-.tabs .deck-switch button { padding-inline: .5rem; }
 .tab-icon, .compact-preferences { display: none; }
 .app-header { border-bottom: 1px solid var(--border); }
 main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -146,13 +144,13 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .canvas-controls > * { pointer-events: auto; }
 .pills { display: flex; align-items: center; gap: 0; }
 .pills button { padding-inline: .55rem; }
-.zoom-pills, .deck-switch { flex: none; }
-:is(.zoom-pills, .deck-switch, .mic-filter-pills, .notation-pills) button,
+.zoom-pills { flex: none; }
+:is(.zoom-pills, .mic-filter-pills, .notation-pills) button,
 :is(.studio-pill, .mic-button, .bpm-pill, .record-button) {
   position: relative; isolation: isolate; border-color: transparent; border-radius: 999px;
   height: 44px; background: transparent; color: var(--muted); font-size: .77rem; padding: 0 .5rem; white-space: nowrap;
 }
-:is(.zoom-pills, .deck-switch, .mic-filter-pills, .notation-pills) button::before,
+:is(.zoom-pills, .mic-filter-pills, .notation-pills) button::before,
 :is(.studio-pill, .mic-button, .bpm-pill, .record-button)::before, .studio-select::before, .octave-island::before {
   content: ''; position: absolute; z-index: -1; inset: 6px 1px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
@@ -196,6 +194,7 @@ button.studio-pill.primary::before { border-color: var(--accent); background: va
 }
 .bpm-stepper input::-webkit-inner-spin-button, .bpm-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .mic-popover { width: min(275px, 100%); }
+.mic-mode-hint { padding: 1px 4px 3px; font-size: .71rem; line-height: 1.3; }
 .active-mic { display: grid; gap: 2px; padding: 3px 4px; color: var(--muted); }
 .active-mic strong { color: var(--text); overflow-wrap: anywhere; }
 .mic-device-list { display: grid; gap: 2px; }
@@ -234,13 +233,15 @@ button.studio-pill.primary::before { border-color: var(--accent); background: va
 .piano-controls { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .octave-picker { position: relative; flex: none; }
 .octave-island { display: flex; flex: none; }
-.octave-island::before { inset: 7px 1px; }
+.octave-island::before { inset: 7px 17px; }
 .octave-island button {
   position: relative; width: 44px; height: 44px; isolation: isolate; padding: 0; background: transparent;
   border: 0; border-radius: 999px; color: var(--muted); font-size: .77rem;
 }
-.octave-island :is([aria-pressed="true"], .current-octave) { color: var(--accent); }
-.octave-island :is([aria-pressed="true"], .current-octave)::before {
+.octave-island .step-pill:first-child { padding-left: 20px; }
+.octave-island .step-pill:last-child { padding-right: 20px; }
+.octave-island .current-octave { color: var(--accent); }
+.octave-island .current-octave::before {
   content: ''; position: absolute; z-index: -1; inset: 7px 1px; border-radius: 999px; background: var(--lilac);
 }
 .octave-popover {
@@ -310,7 +311,9 @@ kbd { font: inherit; opacity: .77; font-size: .71em; }
 .trainer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 .trainer-controls { display: flex; gap: 3px; align-items: center; }
 .exercise-select { flex: 0 1 105px; min-width: 44px; }
-.trainer-scale-select { flex: 0 1 117px; min-width: 44px; }
+.trainer-scales { flex: none; }
+.trainer-scales .studio-pill { width: 44px; padding-inline: 0; }
+.trainer-controls > .studio-pill { flex: none; padding-inline: .32rem; }
 .step-pill { padding-inline: 0; }
 .step-pill span { font-size: 1.3rem; line-height: 1; }
 .trainer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .4rem; }
@@ -423,6 +426,9 @@ main > .notice {
   .brand { flex-direction: column; font-size: .55rem; gap: 0; }
   .piano-controls .hold-button { padding-inline: .2rem; }
   .piano-controls, .piano-volume { gap: 0; }
+  .trainer-controls { gap: 0; }
+  .exercise-select select { padding-inline: 5px 13px; font-size: .72rem; }
+  .exercise-select::after { right: 6px; }
   .piano-volume { min-width: 88px; }
   .timbre-select { flex: 0 1 75px; min-width: 44px; }
   .timbre-select select { padding-inline: 5px 13px; font-size: .72rem; }
@@ -437,7 +443,6 @@ main > .notice {
   .studio-active .header-inner :is(.palette-picker, .header-preference, .refresh-button) { display: none; }
   .studio-active .tabs { display: flex; gap: 0; }
   .studio-active .tabs > button { width: 44px; padding: 0; display: grid; place-items: center; }
-  .studio-active .tabs .deck-switch button { padding-inline: .25rem; }
   .studio-active .tab-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
@@ -447,7 +452,7 @@ main > .notice {
   .studio-active .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (540px <= width < 720px) {
-  .studio-view { grid-template-columns: minmax(0, 1fr) minmax(314px, 40%); grid-template-rows: minmax(0, 1fr); }
+  .studio-view { grid-template-columns: minmax(0, 1fr) minmax(360px, 40%); grid-template-rows: minmax(0, 1fr); }
   .studio-deck { align-self: end; }
   .keyboard { height: clamp(92px, calc(100dvh - 188px - env(safe-area-inset-bottom) - env(safe-area-inset-top)), 200px); }
   .piano-key { font-size: .76rem; padding-bottom: 3px; }

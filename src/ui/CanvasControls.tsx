@@ -98,13 +98,15 @@ export function CanvasControls({ studio, visible }: { studio: Studio; visible: b
           <button type="button" disabled={starting} onClick={micOn ? studio.stopMic : () => void studio.beginMic()}>
             {micOn ? t.muteMic : t.unmuteMic}
           </button>
-          <div className="pills mic-filter-pills" role="group" aria-label={t.referenceFilter}>
+          <div className="pills mic-filter-pills" role="group" aria-label={t.referenceFilter}
+            aria-describedby={micId + '-mode-hint'}>
             {quickFilters.map(referenceFilter => <button key={referenceFilter} type="button" disabled={starting}
               aria-pressed={settings.mic.referenceFilter === referenceFilter}
               onClick={() => studio.updateMic({ ...settings.mic, referenceFilter })}>
               {t.quickFilters[referenceFilter]}
             </button>)}
           </div>
+          <p className="secondary mic-mode-hint" id={micId + '-mode-hint'}>{t.micModeHint}</p>
           {settings.mic.referenceFilter === 'nlms' && <small className="secondary">{t.filters.nlms}</small>}
           <div className="mic-device-list">
             <button type="button" disabled={starting} aria-pressed={micOn && !selectedDevice}

@@ -1,19 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { scaleNotesInRange } from '../src/audio/pitchMath'
+import { defaultTrainerConfig, WaitForMeTrainer } from '../src/curriculum/trainer'
 import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db'
 import { bpmPresets } from '../src/ui/CanvasControls'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
-import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from '../src/ui/pitchView'
+import { beatPeriod, followPitch, pitchRange, pitchWindowMs, studioScale } from '../src/ui/pitchView'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('saved Studio tempo', () => {
+  it('starts fresh settings at 200 BPM in raw headphone mode', () => {
+    expect(defaultSettings.bpm).toBe(200)
+    expect(defaultSettings.mic.referenceFilter).toBe('off')
+  })
+
   it('offers 200 BPM as the highest preset', () => {
     expect(bpmPresets).toEqual([40, 60, 80, 100, 120, 160, 200])
   })
 
   it.each([
-    [undefined, 60], [NaN, 60], [Infinity, 60], ['120', 60],
+    [undefined, 200], [NaN, 200], [Infinity, 200], ['120', 200],
     [29, 30], [30, 30], [199, 199], [200, 200], [201, 200], [79.7, 80], [120, 120],
   ])('normalizes %s to %d BPM', (value, bpm) => expect(normalizeBpm(value)).toBe(bpm))
 
@@ -40,14 +47,44 @@ describe('saved Studio tempo', () => {
     } })
 
     const repository = new ClipRepository()
-    expect(await repository.loadSettings()).toMatchObject({ language: 'en', bpm: 60 })
+    expect(await repository.loadSettings()).toMatchObject({ language: 'en', bpm: 200 })
     await repository.saveSettings({ ...defaultSettings, bpm: 120 })
     expect(store.put).toHaveBeenLastCalledWith(expect.objectContaining({ bpm: 120 }), 'user')
     expect((await new ClipRepository().loadSettings()).bpm).toBe(120)
     await repository.saveSettings({ ...defaultSettings, bpm: 240 })
     expect((await repository.loadSettings()).bpm).toBe(200)
     saved = { bpm: NaN }
-    expect((await repository.loadSettings()).bpm).toBe(60)
+    expect((await repository.loadSettings()).bpm).toBe(200)
+  })
+})
+
+describe('Studio live scale selection', () => {
+  const piano = { rootMidi: 57, kind: 'off' } as const
+
+  it.each([
+    ['major', [60, 62, 64, 65, 67, 69, 71, 72]],
+    ['minor', [60, 62, 63, 65, 67, 68, 70, 72]],
+    ['pentatonic', [60, 62, 64, 67, 69, 72]],
+  ] as const)('uses the selected %s and root for the idle grid and exercise targets', (scale, notes) => {
+    for (const transpose of [0, 2]) {
+      const rootMidi = 60 + transpose
+      const config = { ...defaultTrainerConfig, mode: 'tonleiter' as const, scale, rootMidi,
+        minMidi: rootMidi, maxMidi: rootMidi + 12 }
+      const grid = studioScale(config, piano)
+      const highlighted = scaleNotesInRange(config.minMidi, config.maxMidi, grid.rootMidi, grid.kind)
+      const trainer = new WaitForMeTrainer(config)
+      const targets = notes.map(() => {
+        const target = trainer.target
+        trainer.skip()
+        return target
+      })
+      expect(highlighted).toEqual(notes.map(note => note + transpose))
+      expect(targets).toEqual(highlighted)
+    }
+  })
+
+  it('keeps the existing piano grid preference available in other modes', () => {
+    expect(studioScale(defaultTrainerConfig, piano)).toEqual(piano)
   })
 })
 

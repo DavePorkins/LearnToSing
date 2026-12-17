@@ -20,7 +20,6 @@ const modeIcons = { auto: '◐', light: '☀', dark: '☾' }
 
 export function App() {
   const [tab, setTab] = useState<Tab>('studio')
-  const [deck, setDeck] = useState<'piano' | 'trainer'>('piano')
   const [checkOpen, setCheckOpen] = useState(false)
   const [dialog, setDialog] = useState<'info' | 'share'>()
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -28,7 +27,7 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false)
   const studio = useStudio(tab, checkOpen)
   const blocked = checkOpen || paletteOpen || dialog !== undefined
-  const trainer = useTrainer(studio, tab === 'studio' && deck === 'trainer' && !blocked)
+  const trainer = useTrainer(studio, tab === 'studio' && !blocked)
   const { settings, copy } = studio
   const { t } = copy
   const palettePicker = useRef<HTMLDivElement>(null)
@@ -116,15 +115,7 @@ export function App() {
         </div>
       </div>
       <nav className="tabs" aria-label={t.nav}>
-        {tabs.map(item => item === 'studio' && tab === 'studio'
-          ? <div key={item} className="deck-switch pills" role="group" aria-label={t.studioMode}>
-            {(['piano', 'trainer'] as const).map(mode => <button key={mode} type="button"
-              aria-pressed={deck === mode} onClick={() => {
-                if (mode === deck) return
-                setDeck(mode)
-              }}>{t[mode]}</button>)}
-          </div>
-          : <button type="button" key={item} aria-current={tab === item ? 'page' : undefined}
+        {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined}
           onClick={() => {
             if (item === tab) return
             studio.silence()
@@ -141,7 +132,7 @@ export function App() {
         <button type="button" aria-label={t.close} onClick={studio.dismissNotice}><span aria-hidden="true">×</span></button>
       </div>}
       <div className="studio-area" hidden={tab !== 'studio'}>
-        <Studio studio={studio} deck={deck} blocked={blocked} visible={tab === 'studio'} trainer={trainer} />
+        <Studio studio={studio} blocked={blocked} visible={tab === 'studio'} trainer={trainer} />
       </div>
       {tab === 'progress' && <Progress studio={studio} />}
       {tab === 'journal' && <Journal studio={studio} />}

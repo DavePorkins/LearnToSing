@@ -109,3 +109,10 @@
 
 - **Audio & Trainer-Engine (Codex C2):** Ein gemeinsamer Synth-Hold-Kanal zwischen Klavier & Trainer mit 55-ms-Crossfade (behebt die harte D3-Doppelstimmen-Vibration); `playCue()` für sauberes 1,2-s-Referenz-Cue + 450 ms Stille im Lautsprecher-Modus (keine Selbstlösung, kein Stimme-Abschneiden); manuelle Navigation bei Lautsprecher-Dauerton; `previous()` & `skip()` für Trainer-Navigation.
 - **Visueller & Layout-Feinschliff (Codex C1):** Auf 390-px-Handys passen alle Klavier-Regler in **eine einzige Zeile** (kompakte Oktav-Insel `‹ 3 ›` mit Quick-Jump-Popover, einheitliches `Hold Note` ohne doppeltes `Dauerton`, kurze Namen `Piano / Pad / Orgel / Sinus`, Lautsprecher + Slider); einheitliche ovale Pillen inkl. Mikrofon-Button; randloses `DE / EN` & ausgeglichene Kopfzeilen-Icons; `200 BPM` direkt als Preset & per Eingabe; inline Tonleiter-Auswahl (`C-Dur` etc.) + `‹`/`›` im Trainer; **148 px** hohe Handy-Klaviertasten bei 0 % Scrollen; Info-Dialog bereinigt um ungelesene Fremdlinks + ehrliche Accountability-Aussage (`DavePorkins`).
+
+---
+
+## Vereintes Studio, `‹ C3 ›`-Kapsel, 200 BPM & Bass-/Höhen-Balance v2.6 (17.12.2026)
+
+- **Vereintes Studio (Codex C1):** Kein `Klavier/Trainer`-Split mehr — nur noch **`Studio` · `Routine` · `Aufnahmen`** mit dauerhaft sichtbarer Trainings-Leiste. Direkte **`Dur | Moll | Pent`**-Buttons aktualisieren Pitch-Grid & Trainer live ab dem zuletzt gespielten Grundton.
+- **Kapsel, Audio & Info:** Schmalere **`‹ C3 ›`**-Oktav-Kapsel (`98 px` optisch bei 44-px-Touch-Zielen + `0–6`-Schnellwahl); Standard-Takt **`200 BPM`**; knackfreies Volume-Ramping (`setTargetAtTime`) sowie verstärkte Bass-Obertöne und gezähmte Höhen über alle 4 Instrumente; ehrlicher Kopfhörer-/Lautsprecher-Hinweis im Mikro-Popover; bereinigtes Info-Modal (ohne Tip-Jar, ohne Handle-Nennung) und präziser Pentatonik-Eintrag im Glossar.
