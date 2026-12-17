@@ -99,14 +99,14 @@ export class ReferenceSynth {
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(5),
       new Float32Array([0, 0, 0.52, 0.43, 0.2]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
-    limiter.threshold.value = -9
-    limiter.knee.value = 12
-    limiter.ratio.value = 16
-    limiter.attack.value = 0.001
-    limiter.release.value = 0.12
+    limiter.threshold.value = -3
+    limiter.knee.value = 18
+    limiter.ratio.value = 6
+    limiter.attack.value = 0.006
+    limiter.release.value = 0.14
     const headroom = context.createGain()
-    // Leave room for the compressor's automatic makeup gain on stacked notes.
-    headroom.gain.value = 0.86
+    // Keep single notes below limiter threshold to avoid cold-start compressor thumps.
+    headroom.gain.value = 0.72
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
   }
 
@@ -266,7 +266,11 @@ export class ReferenceSynth {
     const floor = sustained ? amplitude * 0.64 : 0.018
     const decayTime = sustained ? 0.65 : 1.65
     const envelope = this.context.createGain()
+    envelope.gain.value = 0
     envelope.gain.setValueAtTime(0, now)
+    // Short silence cushion keeps the ramp starting strictly at 0 even under audio-thread jitter.
+    const rampStart = now + Math.min(0.008, attackTime * 0.35)
+    envelope.gain.setValueAtTime(0, rampStart)
     envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
     if (piano) envelope.gain.exponentialRampToValueAtTime(floor, now + attackTime + decayTime)
     const filter = timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
@@ -281,6 +285,7 @@ export class ReferenceSynth {
     const registerGain = this.context.createGain()
     let registerFrom = registerLevel(midi)
     let registerTarget = registerFrom
+    registerGain.gain.value = registerFrom
     registerGain.gain.setValueAtTime(registerFrom, now)
     envelope.connect(releaseGate).connect(registerGain).connect(this.output)
 
@@ -302,6 +307,7 @@ export class ReferenceSynth {
     let bassTarget = bassFrom
     let cutoffFrom = Math.max(650, frequency * 2.4)
     let cutoffTarget = cutoffFrom
+    bassMix.gain.value = bassFrom
     bassMix.gain.setValueAtTime(bassFrom, now)
     const oscillators = [...partials.map(({ oscillator }) => oscillator), bass]
     for (const oscillator of oscillators) {

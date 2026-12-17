@@ -123,20 +123,26 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
       const now = performance.now()
       if (frame.onsetKind !== 'none') lastOnset.current = frame.onsetKind
       if (frame.voiced) lastVoiced.current = now
-      if (now - lastPublish.current < 48) return
+      if (now - lastPublish.current < 75) return
       lastPublish.current = now
-      const freshVoice = frame.voiced || now - lastVoiced.current < 450
+      const freshVoice = frame.voiced || now - lastVoiced.current < 1600
       if (!freshVoice) {
-        setSnapshot(current => current.voiced ? { ...idleSnapshot, onsetKind: lastOnset.current } : current)
+        setSnapshot(current => current.voiced ? { ...current, voiced: false, onsetKind: lastOnset.current } : current)
         return
       }
-      setSnapshot({
-        voiced: frame.voiced,
-        brightness: frame.brightness,
-        centroidHz: frame.centroidHz,
-        singerFormantRatio: frame.singerFormantRatio,
-        hnrDb: frame.hnrDb,
-        h1MinusH2Db: frame.h1MinusH2Db,
+      if (!frame.voiced) {
+        setSnapshot(current => ({ ...current, voiced: false }))
+        return
+      }
+      setSnapshot(current => ({
+        voiced: true,
+        brightness: current.voiced ? current.brightness * 0.65 + frame.brightness * 0.35 : frame.brightness,
+        centroidHz: current.voiced && current.centroidHz > 0 ? current.centroidHz * 0.65 + frame.centroidHz * 0.35 : frame.centroidHz,
+        singerFormantRatio: current.voiced ? current.singerFormantRatio * 0.6 + frame.singerFormantRatio * 0.4 : frame.singerFormantRatio,
+        hnrDb: current.voiced && current.hnrDb > 0 ? current.hnrDb * 0.65 + frame.hnrDb * 0.35 : frame.hnrDb,
+        h1MinusH2Db: Number.isFinite(frame.h1MinusH2Db)
+          ? (current.voiced && Number.isFinite(current.h1MinusH2Db) ? current.h1MinusH2Db * 0.65 + frame.h1MinusH2Db * 0.35 : frame.h1MinusH2Db)
+          : current.h1MinusH2Db,
         vibratoRateHz: frame.vibratoRateHz,
         vibratoExtentCents: frame.vibratoExtentCents,
         vibratoKind: frame.vibratoKind,
@@ -147,7 +153,7 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
         vowelConfidence: frame.vowelConfidence,
         spectrum: Array.from(frame.spectrumBands),
         harmonics: Array.from(frame.harmonics),
-      })
+      }))
     }
     return engine.onAnalysis(handle)
   }, [active, engine])
@@ -157,10 +163,11 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
   const showTopStrip = layers.color || layers.clarity || layers.vibrato
   const showBottomDeck = layers.spectrum || layers.vowels
   const hasVoice = snapshot.voiced
-  const clarityWord = !hasVoice ? t.emptyValue
+  const hasReading = snapshot.centroidHz > 0
+  const clarityWord = !hasReading ? t.emptyValue
     : snapshot.hnrDb >= 15 ? t.analysisClear
       : snapshot.hnrDb >= 9 ? t.analysisBalanced : t.analysisAiry
-  const toneWord = !hasVoice || !Number.isFinite(snapshot.h1MinusH2Db) ? t.emptyValue
+  const toneWord = !hasReading || !Number.isFinite(snapshot.h1MinusH2Db) ? t.emptyValue
     : snapshot.h1MinusH2Db <= 1.5 ? t.analysisToneCore
       : snapshot.h1MinusH2Db >= 7.5 ? t.analysisToneLight : t.analysisBalanced
   const hasFormants = hasVoice && snapshot.f1Hz > 0 && snapshot.f2Hz > 0 && snapshot.vowelConfidence >= 0.25
@@ -174,13 +181,13 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
           <span className="brightness-dot" style={{ left: `${Math.round(clamp(snapshot.brightness, 0, 1) * 100)}%` }} />
         </span>
         <span>{t.analysisBright}</span>
-        {hasVoice && snapshot.centroidHz > 0 && <output>{Math.round(snapshot.centroidHz)} Hz</output>}
+        <output>{hasReading ? `${Math.round(snapshot.centroidHz)} Hz` : t.emptyValue}</output>
         {hasVoice && snapshot.singerFormantRatio >= 0.14 && <strong className="analysis-ring">{t.analysisRing}</strong>}
       </div>}
 
-      {layers.clarity && <div className={'analysis-chip' + (hasVoice ? '' : ' is-idle')}>
+      {layers.clarity && <div className={'analysis-chip clarity-chip' + (hasVoice ? '' : ' is-idle')}>
         <span>{clarityWord}</span>
-        {hasVoice && <output>{copy.number(snapshot.hnrDb, 0)} dB</output>}
+        <output>{hasReading ? `${copy.number(snapshot.hnrDb, 0)} dB` : t.emptyValue}</output>
         <span className="chip-sep">·</span>
         <span>{t.analysisToneLabel}: {toneWord}</span>
         {snapshot.onsetKind !== 'none' && <>
@@ -189,11 +196,11 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
         </>}
       </div>}
 
-      {layers.vibrato && <div className={'analysis-chip' + (hasVoice ? '' : ' is-idle')}>
+      {layers.vibrato && <div className={'analysis-chip vibrato-chip' + (hasVoice ? '' : ' is-idle')}>
         <span>{hasVoice ? t.analysisVibratoKind[snapshot.vibratoKind] : t.analysisLayers.vibrato}</span>
-        {hasVoice && snapshot.vibratoKind !== 'none' && <output>
-          {copy.number(snapshot.vibratoRateHz, 1)} Hz · ±{Math.round(snapshot.vibratoExtentCents)} ct
-        </output>}
+        <output>{hasVoice && snapshot.vibratoKind !== 'none'
+          ? `${copy.number(snapshot.vibratoRateHz, 1)} Hz · ±${Math.round(snapshot.vibratoExtentCents)} ct`
+          : t.emptyValue}</output>
       </div>}
     </div>}
 

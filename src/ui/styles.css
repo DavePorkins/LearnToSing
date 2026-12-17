@@ -85,7 +85,7 @@ output, time, .daily-stats dd { font-variant-numeric: tabular-nums; }
   background: transparent; border-color: transparent; position: relative; font-size: 1.3rem;
 }
 .language-toggle {
-  padding: 0 3px; border: 0; background: transparent; font-size: .72rem; white-space: nowrap;
+  padding: 0 5px; border: 0; background: transparent; font-size: .84rem; font-weight: 700; white-space: nowrap;
 }
 .language-toggle span { opacity: .45; }
 .language-toggle span[data-active="true"] { opacity: 1; }
@@ -126,7 +126,7 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
   grid-template-rows: minmax(0, 1fr) auto;
   padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom));
 }
-.studio-deck { display: grid; gap: 2px; min-width: 0; }
+.studio-deck { display: grid; gap: 0; min-width: 0; }
 .pitch-canvas {
   position: relative; overflow: hidden; min-width: 0; min-height: 0;
   container-type: size;
@@ -195,7 +195,10 @@ button.studio-pill.stop-pill::before {
   transition: opacity .2s ease;
 }
 .analysis-chip.is-idle, .analysis-card.is-idle { opacity: .62; }
-.analysis-chip output { color: var(--muted); font-size: .7rem; }
+.analysis-chip output { color: var(--muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
+.color-chip output { min-width: 48px; text-align: right; }
+.clarity-chip output { min-width: 34px; text-align: right; }
+.vibrato-chip output { min-width: 92px; text-align: right; }
 .chip-sep { opacity: .45; }
 .brightness-track {
   position: relative; width: 54px; height: 6px; border-radius: 999px;
@@ -291,8 +294,8 @@ button.studio-pill.stop-pill::before {
   border-radius: 999px; color: var(--muted); background: var(--panel); font-size: .72rem; pointer-events: none;
 }
 
-.piano-bar { display: grid; gap: 2px; min-width: 0; }
-.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; }
+.piano-bar { display: grid; gap: 0; min-width: 0; }
+.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -5px -3px; }
 .octave-picker { position: relative; flex: none; }
 .segmented-control { display: flex; align-items: center; flex: none; }
 .segmented-control::before { inset: 6px 0; }
@@ -370,7 +373,7 @@ kbd { font: inherit; opacity: .77; font-size: .71em; }
 .warmup-list summary { min-height: 44px; padding: 11px 5px; cursor: pointer; font-weight: 650; }
 .warmup-list details p { padding: .2rem .55rem .65rem; color: var(--muted); }
 .warmup-reset { margin-top: .5rem; }
-.trainer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.trainer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; margin-top: -3px; }
 .trainer-controls { display: flex; justify-content: space-between; gap: 4px; align-items: center; min-width: 0; }
 .trainer-mode, .trainer-actions { display: flex; align-items: center; gap: clamp(3px, 1vw, 8px); }
 .trainer-mode { min-width: 0; }
