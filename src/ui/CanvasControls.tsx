@@ -5,7 +5,7 @@ import type { AnalysisLayer, AnalysisLayersState } from './VoiceAnalysisOverlay'
 import type { Studio } from './useStudio'
 
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
-const quickFilters = ['off', 'aec'] as const
+const quickFilters = ['off', 'speaker'] as const
 
 export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
   studio: Studio
@@ -172,6 +172,7 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
             <p className="secondary mic-mode-hint" id={micId + '-mode-hint'}>{t.micModeHint}</p>
             <p className="secondary mic-mode-hint">{t.androidMicVolumeHint}</p>
             {settings.mic.referenceFilter === 'nlms' && <small className="secondary">{t.filters.nlms}</small>}
+            {settings.mic.referenceFilter === 'aec' && <small className="secondary">{t.filters.aec}</small>}
             <div className="mic-device-list">
               <button type="button" disabled={starting} aria-pressed={micOn && !selectedDevice}
                 onClick={() => pickDevice('')}>{t.systemDevice}</button>

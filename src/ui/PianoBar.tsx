@@ -282,7 +282,10 @@ export function PianoBar({ studio, blocked, target, scaleRoot, custom, hold, onT
       }}>{t.holdShort}</button>
       <div className="studio-select timbre-select">
         <select aria-label={t.timbre} title={t.timbre} value={settings.timbre}
-          onChange={event => studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })}>
+          onChange={event => {
+            studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })
+            event.currentTarget.blur()
+          }}>
           {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
         </select>
       </div>

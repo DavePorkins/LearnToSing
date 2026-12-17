@@ -6,10 +6,10 @@ export const analysisLayers = ['spectrogram', 'color', 'clarity', 'vibrato', 'sp
 export type AnalysisLayer = (typeof analysisLayers)[number]
 export type AnalysisLayersState = Record<AnalysisLayer, boolean>
 
-const storageKey = 'learn2sing.analysisLayers'
+const storageKey = 'learn2sing.analysisLayers.v2'
 
 export const defaultAnalysisLayers: AnalysisLayersState = {
-  spectrogram: false,
+  spectrogram: true,
   color: false,
   clarity: false,
   vibrato: false,
@@ -23,7 +23,7 @@ export function loadAnalysisLayers(): AnalysisLayersState {
     if (!raw) return { ...defaultAnalysisLayers }
     const parsed = JSON.parse(raw) as Partial<Record<AnalysisLayer, unknown>>
     return {
-      spectrogram: Boolean(parsed.spectrogram),
+      spectrogram: parsed.spectrogram === undefined ? true : Boolean(parsed.spectrogram),
       color: Boolean(parsed.color),
       clarity: Boolean(parsed.clarity),
       vibrato: Boolean(parsed.vibrato),

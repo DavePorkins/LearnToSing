@@ -11,7 +11,7 @@ import type { TrainerConfig } from '../curriculum/trainer'
 import type { Studio } from './useStudio'
 
 export function useTrainer(studio: Studio, enabled: boolean) {
-  const [config, setConfig] = useState(() => ({ ...defaultTrainerConfig, sustain: false }))
+  const [config, setConfig] = useState<TrainerConfig>(() => ({ ...defaultTrainerConfig, mode: 'tonleiter', sustain: false }))
   const [root, setRoot] = useState<number>()
   const [starting, setStarting] = useState(false)
   const [activeSynth, setActiveSynth] = useState<ReferenceSynth>()
@@ -22,6 +22,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
   const run = useRef<{ trainer: WaitForMeTrainer; synth: ReferenceSynth; cueUntil: number }>(undefined)
   const generation = useRef(0)
   const lastPublish = useRef(0)
+  const autoZoomed = useRef(false)
   const { tracked, minMidi, maxMidi, octaveAware } = studio.settings.vocalRange
   const effective = {
     ...config,
@@ -39,6 +40,10 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     if (run.current) studio.trackReferenceCue(undefined)
     run.current?.synth.stopDrone('trainer')
     run.current = undefined
+    if (autoZoomed.current) {
+      autoZoomed.current = false
+      studio.setZoom('full')
+    }
     setActiveSynth(undefined)
     setTarget(undefined)
     setStarting(false)
@@ -63,6 +68,10 @@ export function useTrainer(studio: Studio, enabled: boolean) {
   async function start() {
     if (!enabled || !hasNotes) return
     const request = ++generation.current
+    if (studio.zoom === 'full') {
+      autoZoomed.current = true
+      studio.setZoom('auto')
+    }
     if (referenceFilter === 'off' && !config.sustain) {
       setConfig(current => ({ ...current, sustain: true }))
     }
@@ -70,7 +79,13 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     const [synth, mic] = await Promise.all([studio.getSynth(), studio.beginMic()])
     if (request !== generation.current) return
     if (synth && mic) setActiveSynth(synth)
-    else setStarting(false)
+    else {
+      if (autoZoomed.current) {
+        autoZoomed.current = false
+        studio.setZoom('full')
+      }
+      setStarting(false)
+    }
   }
 
   function step(direction: 'previous' | 'skip') {
@@ -189,7 +204,10 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
       <div className="trainer-mode">
         <div className="studio-select exercise-select">
           <select aria-label={t.exercise} title={needsScale ? t.noScaleNotes : t.trainerModes[config.mode]}
-            value={config.mode} onChange={event => trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })}>
+            value={config.mode} onChange={event => {
+              trainer.update({ mode: event.currentTarget.value as TrainerConfig['mode'] })
+              event.currentTarget.blur()
+            }}>
             {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
           </select>
         </div>

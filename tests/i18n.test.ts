@@ -30,8 +30,8 @@ describe('locale and musical notation', () => {
     expect(en.number(261.6, 1)).toBe('261.6')
   })
 
-  it('defaults to Berry Auto and provides matching light and dark tokens for every localized palette', () => {
-    expect(defaultSettings).toMatchObject({ palette: 'berry', colorMode: 'auto', timbre: 'warmPiano' })
+  it('defaults to Berry Dark and provides matching light and dark tokens for every localized palette', () => {
+    expect(defaultSettings).toMatchObject({ palette: 'berry', colorMode: 'dark', timbre: 'warmPiano' })
     const de = locale('de', 'german').t
     const en = locale('en', 'international').t
     expect(de.tapMic).toBe('Tippen zum Starten')
@@ -43,7 +43,7 @@ describe('locale and musical notation', () => {
     expect(Object.keys(de.trainerModes)).toEqual(Object.keys(en.trainerModes))
     expect(de.warmupItems).toHaveLength(5)
     expect(en.warmupItems).toHaveLength(5)
-    expect(Object.keys(de.filters)).toEqual(['nlms', 'aec', 'off'])
+    expect(Object.keys(de.filters)).toEqual(['off', 'speaker', 'aec', 'nlms'])
     for (const { light, dark } of Object.values(themes)) {
       expect(Object.keys(dark)).toEqual(Object.keys(light))
       expect(dark.bg).not.toBe(light.bg)

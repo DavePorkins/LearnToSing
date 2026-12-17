@@ -115,7 +115,7 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [recordedAt, setRecordedAt] = useState(0)
   const [clipSaved, setClipSaved] = useState(false)
   const [referenceMidi, setReferenceMidi] = useState<number>()
-  const [zoom, setZoom] = useState<ZoomMode>('auto')
+  const [zoom, setZoom] = useState<ZoomMode>('full')
   const [resolvedMode, setResolvedMode] = useState(() => resolveColorMode('auto',
     window.matchMedia('(prefers-color-scheme: dark)').matches,
     window.matchMedia('(prefers-color-scheme: light)').matches, new Date().getHours()))

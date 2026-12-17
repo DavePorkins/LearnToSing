@@ -86,7 +86,7 @@ describe('live spectrogram', () => {
     expect(dark?.[3]).toBe(0)
     view.draw(115, full, 5400, 'light')
     const light = view.painted.get(5)
-    expect(light?.[pixel + 3]).toBe(Math.round(255 * 0.58 * (level / 255) ** 1.3))
+    expect(light?.[pixel + 3]).toBe(Math.round(255 * 0.72 * (level / 255) ** 1.3))
     expect(light?.slice(pixel, pixel + 3)).not.toEqual(dark?.slice(pixel, pixel + 3))
     expect(view.readSpectrum).toHaveBeenCalledTimes(1)
   })
@@ -111,7 +111,7 @@ describe('live spectrogram', () => {
     expect(reset?.[3]).toBe(0.5)
   })
 
-  it('defaults the new layer to off in older saved settings and persists its toggle', () => {
+  it('defaults the live spectrogram to on and persists its toggle', () => {
     let saved = '{"spectrum":true}'
     const localStorage = {
       getItem: vi.fn(() => saved),
@@ -119,9 +119,9 @@ describe('live spectrogram', () => {
     }
     vi.stubGlobal('window', { localStorage })
     const layers = loadAnalysisLayers()
-    expect(layers).toMatchObject({ spectrum: true, spectrogram: false })
-    saveAnalysisLayers({ ...layers, spectrogram: true })
-    expect(localStorage.setItem).toHaveBeenCalledWith('learn2sing.analysisLayers', expect.any(String))
-    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: true })
+    expect(layers).toMatchObject({ spectrum: true, spectrogram: true })
+    saveAnalysisLayers({ ...layers, spectrogram: false })
+    expect(localStorage.setItem).toHaveBeenCalledWith('learn2sing.analysisLayers.v2', expect.any(String))
+    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: false })
   })
 })

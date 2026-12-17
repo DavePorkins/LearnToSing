@@ -1,5 +1,5 @@
-/** off: headphones, aec: OS echo cancellation, nlms: in-app echo cancellation. */
-export type ReferenceFilter = 'off' | 'aec' | 'nlms'
+/** off: headphones, speaker: raw mic + DSP discriminator (no OS AEC), aec: OS echo cancellation, nlms: in-app echo cancellation. */
+export type ReferenceFilter = 'off' | 'speaker' | 'aec' | 'nlms'
 
 export interface MicOptions {
   gainDb: number

@@ -30,6 +30,7 @@ export class VoiceTelemetry {
   private previousFrequency = 0
   private steadiness = 0
   private fryFrames = 0
+  private creakFrames = 0
   private fryConfidence = 0
 
   constructor(private readonly sampleRate: number) {
@@ -64,10 +65,18 @@ export class VoiceTelemetry {
     // A sparse low-rate pulse train can make MPM lock to a much higher partial.
     const pulseStrength = audible ? this.pulseStrength(pulseSamples) : 0
     if (pulseStrength > 0) {
+      this.creakFrames = 0
       if (++this.fryFrames >= 5) this.fryConfidence += (pulseStrength - this.fryConfidence) * 0.55
     } else {
       this.fryFrames = 0
-      this.fryConfidence = this.fryConfidence > 0.12 && audible ? this.fryConfidence * 0.78 : 0
+      // Real human vocal fry is often irregular creak below 64 Hz where MPM reports 0 Hz.
+      const creak = audible && !(result.frequency > 0) ? this.creakStrength(pulseSamples) : 0
+      if (creak > 0) {
+        if (++this.creakFrames >= 3) this.fryConfidence += (creak - this.fryConfidence) * 0.6
+      } else {
+        this.creakFrames = Math.max(0, this.creakFrames - 1)
+        this.fryConfidence = this.fryConfidence > 0.12 && audible ? this.fryConfidence * 0.8 : 0
+      }
     }
     result.vocalFry = this.fryConfidence
 
@@ -88,6 +97,7 @@ export class VoiceTelemetry {
     this.previousFrequency = 0
     this.steadiness = 0
     this.fryFrames = 0
+    this.creakFrames = 0
     this.fryConfidence = 0
   }
 
@@ -185,6 +195,84 @@ export class VoiceTelemetry {
       }
     }
     return best
+  }
+
+  /** Detect irregular low-rate human vocal creak when no modal pitch >= 64 Hz is active. */
+  private creakStrength(samples: Float32Array) {
+    let sum = 0
+    let energy = 0
+    let peakAbs = 0
+    for (let i = 0; i < samples.length; i++) {
+      const sample = samples[i]
+      sum += sample
+      energy += sample * sample
+      const abs = Math.abs(sample)
+      if (abs > peakAbs) peakAbs = abs
+    }
+    const mean = sum / samples.length
+    const rms = Math.sqrt(Math.max(0, energy / samples.length - mean * mean))
+    if (!(rms >= 0.004)) return 0
+    const crest = peakAbs / rms
+    if (crest < 3.4) return 0
+
+    const nb = Math.min(this.envCapacity, Math.floor(samples.length / this.binSize))
+    if (nb < 16) return 0
+    const env = this.env
+    const peaks = this.peaks
+    let quietTotal = 0
+    for (let b = 0; b < nb; b++) {
+      let peak = 0
+      const base = b * this.binSize
+      for (let i = 0; i < this.binSize; i++) peak = Math.max(peak, Math.abs(samples[base + i] - mean))
+      env[b] = peak
+      if (peak < 0.95 * rms) quietTotal++
+    }
+    const sparsity = quietTotal / nb
+    if (sparsity < 0.32) return 0
+
+    const refBins = Math.max(2, Math.round((this.sampleRate * 0.008) / this.binSize))
+    let peakCount = 0
+    for (let b = 1; b < nb - 1; b++) {
+      if (env[b] > 1.8 * rms && env[b] >= env[b - 1] && env[b] > env[b + 1]) {
+        if (peakCount > 0 && b - peaks[peakCount - 1] < refBins) {
+          if (env[b] > env[peaks[peakCount - 1]]) peaks[peakCount - 1] = b
+        } else {
+          peaks[peakCount++] = b
+        }
+      }
+    }
+    if (peakCount < 3) return 0
+
+    const minBins = Math.max(5, Math.floor((this.sampleRate / 68) / this.binSize))
+    const maxBins = Math.ceil((this.sampleRate / 16) / this.binSize)
+    let good = 0
+    let first = -1
+    let last = -1
+    let minGoodP = Infinity
+    let maxGoodP = 0
+    for (let k = 1; k < peakCount; k++) {
+      const b0 = peaks[k - 1]
+      const b1 = peaks[k]
+      const period = b1 - b0
+      if (period >= minBins && period <= maxBins) {
+        const refPeak = Math.min(env[b0], env[b1])
+        const tailStart = b0 + Math.max(2, Math.floor(period * 0.35))
+        const tailEnd = b1 - 2
+        let quiet = 0
+        for (let b = tailStart; b <= tailEnd; b++) {
+          if (env[b] < 0.55 * refPeak) quiet++
+        }
+        if (quiet >= Math.max(1, (tailEnd - tailStart + 1) * 0.35)) {
+          if (first < 0) first = b0
+          last = b1
+          if (period < minGoodP) minGoodP = period
+          if (period > maxGoodP) maxGoodP = period
+          good++
+        }
+      }
+    }
+    if (good < 3 || maxGoodP > minGoodP * 2.1 || (last - first) * this.binSize < this.sampleRate * 0.075 || (nb - last) > maxBins) return 0
+    return Math.min(1, 0.6 + (crest - 3.4) * 0.12 + (sparsity - 0.32) * 0.5)
   }
 }
 

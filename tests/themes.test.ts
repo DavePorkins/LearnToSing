@@ -3,8 +3,8 @@ import { defaultSettings } from '../src/storage/db'
 import { resolveColorMode } from '../src/ui/themes'
 
 describe('color mode', () => {
-  it('defaults to Auto and uses the system preference across time boundaries', () => {
-    expect(defaultSettings.colorMode).toBe('auto')
+  it('defaults to Dark and uses the system preference across time boundaries in Auto mode', () => {
+    expect(defaultSettings.colorMode).toBe('dark')
     expect(resolveColorMode('auto', true, false, 12)).toBe('dark')
     expect(resolveColorMode('auto', false, true, 23)).toBe('light')
   })

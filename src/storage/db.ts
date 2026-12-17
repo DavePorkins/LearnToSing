@@ -50,7 +50,7 @@ export const defaultSettings: UserSettings = {
   notation: 'international',
   targetMidi: 57,
   palette: 'berry',
-  colorMode: 'auto',
+  colorMode: 'dark',
   referenceVolume: 0.85,
   referenceMuted: false,
   vocalRange: {
