@@ -13,7 +13,7 @@ export interface MicOptions {
 }
 
 export const defaultMicOptions: MicOptions = {
-  gainDb: 0,
+  gainDb: 10,
   gateDb: -80,
   autoLevel: false,
   referenceFilter: 'off',

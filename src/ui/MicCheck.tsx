@@ -164,7 +164,7 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
         </select>
       </label>
       <label className="range-label"><span>{t.gain}<output>{t.gainValue(options.gainDb)}</output></span>
-        <input type="range" min={-12} max={24} value={options.gainDb}
+        <input type="range" min={-12} max={30} value={options.gainDb}
           onChange={event => studio.updateMic({ ...options, gainDb: Number(event.currentTarget.value) })} />
       </label>
       <label className="range-label"><span>{t.gate}<output>{options.gateDb <= -80 ? t.gateOff : t.db(copy.number(options.gateDb))}</output></span>

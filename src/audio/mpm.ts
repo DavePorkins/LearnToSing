@@ -382,8 +382,8 @@ export class ContinuousPitchDetector {
 
   constructor(sampleRate: number) {
     const range = { minHz: 64, maxHz: 1450 }
-    this.onset = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.76 })
-    this.sustain = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.58 })
+    this.onset = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.71 })
+    this.sustain = new MpmDetector(sampleRate, { ...range, clarityThreshold: 0.56 })
   }
 
   detect(samples: Float32Array, result: PitchEstimate, time: number) {

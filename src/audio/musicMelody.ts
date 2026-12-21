@@ -108,8 +108,8 @@ export class MusicMelodyTracker {
       if (k >= vocalLowBin && k <= vocalHighBin && value > vocalPeakDb) vocalPeakDb = value
     }
 
-    // Silence gate — allows quiet room-speaker playback down to ~ -84 dBFS peak bin.
-    if (vocalPeakDb < -84) {
+    // Silence gate — allows quiet room-speaker playback down to ~ -88 dBFS peak bin.
+    if (vocalPeakDb < -88) {
       this.pendingMidi = 0
       this.stableCount = 0
       return empty(vocalPeakDb)
@@ -134,10 +134,10 @@ export class MusicMelodyTracker {
       const lo = Math.max(0, k - floorRadiusBins)
       const hi = Math.min(limit - 1, k + floorRadiusBins)
       const localFloor = (this.prefix[hi + 1] - this.prefix[lo]) / (hi - lo + 1)
-      const aboveFloor = this.sanitized[k] - localFloor - 3.8
+      const aboveFloor = this.sanitized[k] - localFloor - 1.6
       if (aboveFloor > 0) {
-        // Gentle audibility gate rejects deep quantization ripples below -90 dB while preserving quiet music.
-        const audibility = clamp((this.sanitized[k] + 90) / 14, 0, 1)
+        // Gentle audibility gate rejects deep quantization ripples below -92 dB while preserving quiet music.
+        const audibility = clamp((this.sanitized[k] + 92) / 14, 0, 1)
         this.prominence[k] = aboveFloor * audibility
       } else {
         this.prominence[k] = 0
@@ -219,8 +219,8 @@ export class MusicMelodyTracker {
     }
 
     const bestRaw = this.rawSalience[bestIdx]
-    const salienceRatio = bestRaw / (meanSalience + 1.2)
-    if (bestRaw < 13 || salienceRatio < 2.05) {
+    const salienceRatio = bestRaw / (meanSalience + 1.0)
+    if (bestRaw < 5.0 || salienceRatio < 1.45) {
       this.pendingMidi = 0
       this.stableCount = 0
       return empty(vocalPeakDb)
@@ -242,9 +242,9 @@ export class MusicMelodyTracker {
     const isContinuing = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 180 && timeMs >= this.lastVoicedMs
 
     if (!isContinuing) {
-      // Require 2 consecutive agreeing frames (~20–120 ms apart) to confirm a melody onset and ignore drum clicks.
+      // Require 2 consecutive agreeing frames (~20–140 ms apart) to confirm a melody onset and ignore drum clicks.
       const matchesPending = this.pendingMidi > 0
-        && Math.abs(refinedMidi - this.pendingMidi) <= 2.0
+        && Math.abs(refinedMidi - this.pendingMidi) <= 3.0
         && timeMs - this.pendingMs >= 0
         && timeMs - this.pendingMs <= 140
       if (!matchesPending) {
@@ -274,11 +274,11 @@ export class MusicMelodyTracker {
     this.pendingMidi = 0
 
     const frequency = midiToHz(refinedMidi)
-    const confidence = clamp((salienceRatio - 1.8) / 4.5, 0.2, 1)
+    const confidence = clamp((salienceRatio - 1.35) / 3.5, 0.2, 1)
     const stability = clamp(this.stableCount / 10, 0.15, 0.95)
     const brightness = clamp((this.centroidRatios[bestIdx] - 1.2) / 3.0, 0, 1)
-    // Visual energy calibrated so room-speaker playback (-60 to -20 dBFS peak bin) glows cleanly.
-    const rms = clamp(Math.pow(10, (vocalPeakDb + 18) / 24), 0.06, 1)
+    // Visual energy calibrated so room-speaker playback (-65 to -20 dBFS peak bin) glows cleanly.
+    const rms = clamp(Math.pow(10, (vocalPeakDb + 20) / 24), 0.08, 1)
 
     return {
       time: timeMs,

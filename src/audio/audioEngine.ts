@@ -9,7 +9,7 @@ import type { VoiceAnalysisFrame } from './voiceAnalysis'
 
 export const micFftSize = 4096
 const voiceAnalysisSize = 2048
-export const musicModeGainBoostDb = 12
+export const musicModeGainBoostDb = 16
 
 export interface RecordingInput {
   stream: MediaStream
@@ -73,7 +73,7 @@ export class AudioEngine {
   }
 
   private effectiveInputGainDb() {
-    return Math.min(30, this.options.gainDb + (this.musicMode ? musicModeGainBoostDb : 0))
+    return Math.min(32, this.options.gainDb + (this.musicMode ? musicModeGainBoostDb : 0))
   }
 
   get currentTime() {
@@ -257,7 +257,7 @@ export class AudioEngine {
     const outputChanged = this.options.outputDeviceId !== options.outputDeviceId
     this.options = {
       ...options,
-      gainDb: Math.max(-12, Math.min(24, options.gainDb)),
+      gainDb: Math.max(-12, Math.min(30, options.gainDb)),
       gateDb: Math.max(-80, Math.min(0, options.gateDb)),
     }
     if (outputChanged) void this.setOutputDevice(options.outputDeviceId ?? '')

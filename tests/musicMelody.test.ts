@@ -182,4 +182,26 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     }
     expect(tracked).toBe(offsets.length - 1)
   })
+
+  it('tracks a realistic dense wall-of-sound pop mix where vocals sit only modestly above the backing band', () => {
+    const tracker = new MusicMelodyTracker()
+    const targetMidi = 64 // E4 (329.6 Hz)
+    const targetHz = midiToHz(targetMidi)
+    let detected = 0
+    for (let i = 0; i < 6; i++) {
+      const signal = new Float32Array(fftSize)
+      // Modest lead vocal
+      addHarmonicTone(signal, targetHz, 0.14, 6, 0.76)
+      // Full 4-note guitar/synth backing chord + heavy bass + loud drums/reverb wash
+      addHarmonicTone(signal, midiToHz(40), 0.25, 4, 0.6) // E2 bass
+      addHarmonicTone(signal, midiToHz(48), 0.11, 5, 0.65) // C3
+      addHarmonicTone(signal, midiToHz(52), 0.10, 5, 0.65) // E3
+      addHarmonicTone(signal, midiToHz(55), 0.10, 5, 0.65) // G3
+      addHarmonicTone(signal, midiToHz(59), 0.08, 5, 0.65) // B3
+      addDeterministicNoise(signal, 0.16, 4000 + i * 31)
+      const frame = tracker.analyze(spectrumDbFromSignal(signal), sampleRate, fftSize, 300 + i * 20)
+      if (i >= 1 && frame.frequency > 0 && Math.abs(centsBetween(frame.frequency, targetHz)) < 30) detected++
+    }
+    expect(detected).toBeGreaterThanOrEqual(4)
+  })
 })

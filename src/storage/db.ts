@@ -157,16 +157,19 @@ export class ClipRepository {
       mic?: Partial<MicOptions> & { speakerAecMode?: boolean }
       referenceVolumeVersion?: number
       recordingGateVersion?: number
+      recordingGainVersion?: number
     }
     const saved: SavedSettings | undefined =
       await resultOf(db.transaction('settings').objectStore('settings').get('user'))
     const { speakerAecMode, ...mic } = saved?.mic ?? {}
     const timbre = saved?.timbre
-    const { referenceVolumeVersion, recordingGateVersion, referenceVolume, ...preferences } = saved ?? {}
+    const { referenceVolumeVersion, recordingGateVersion, recordingGainVersion, referenceVolume, ...preferences } = saved ?? {}
     const volume = referenceVolume !== undefined && Number.isFinite(referenceVolume)
       ? referenceVolume : defaultSettings.referenceVolume
     const migratedGateDb = recordingGateVersion === undefined && mic.gateDb === -55
       ? defaultSettings.mic.gateDb : mic.gateDb
+    const migratedGainDb = recordingGainVersion === undefined && mic.gainDb === 0
+      ? defaultSettings.mic.gainDb : mic.gainDb
     const recordingQuality = mic.recordingQuality === 'lossless' ? 'lossless' : defaultSettings.mic.recordingQuality
     return {
       ...defaultSettings,
@@ -179,6 +182,7 @@ export class ClipRepository {
       mic: {
         ...defaultSettings.mic,
         ...mic,
+        gainDb: migratedGainDb ?? defaultSettings.mic.gainDb,
         gateDb: migratedGateDb ?? defaultSettings.mic.gateDb,
         recordingQuality,
         referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : defaultSettings.mic.referenceFilter),
@@ -193,6 +197,7 @@ export class ClipRepository {
         bpm: normalizeBpm(settings.bpm),
         referenceVolumeVersion: 1,
         recordingGateVersion: 1,
+        recordingGainVersion: 1,
       }, 'user')
     })
   }
