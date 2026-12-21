@@ -57,6 +57,8 @@ export class MusicMelodyTracker {
   private lastVoicedMs = -Infinity
   private pendingMidi = 0
   private pendingMs = -Infinity
+  private jumpCandidateMidi = 0
+  private jumpCandidateCount = 0
   private stableCount = 0
 
   constructor() {
@@ -73,6 +75,8 @@ export class MusicMelodyTracker {
     this.lastVoicedMs = -Infinity
     this.pendingMidi = 0
     this.pendingMs = -Infinity
+    this.jumpCandidateMidi = 0
+    this.jumpCandidateCount = 0
     this.stableCount = 0
   }
 
@@ -134,7 +138,7 @@ export class MusicMelodyTracker {
       const lo = Math.max(0, k - floorRadiusBins)
       const hi = Math.min(limit - 1, k + floorRadiusBins)
       const localFloor = (this.prefix[hi + 1] - this.prefix[lo]) / (hi - lo + 1)
-      const aboveFloor = this.sanitized[k] - localFloor - 1.6
+      const aboveFloor = this.sanitized[k] - localFloor - 2.2
       if (aboveFloor > 0) {
         // Gentle audibility gate rejects deep quantization ripples below -92 dB while preserving quiet music.
         const audibility = clamp((this.sanitized[k] + 92) / 14, 0, 1)
@@ -168,8 +172,9 @@ export class MusicMelodyTracker {
         if (h === 1) h1Prom = p
         if (p <= 0) continue
 
-        // Emphasize human vocal formant band (300–3200 Hz) and attenuate bass-guitar bleed (< 150 Hz).
-        const band = fh < 150 ? 0.62 : fh < 300 ? 1.0 : fh <= 3200 ? 1.25 : 0.78
+        // Keep the singing fundamental band (110–600 Hz) strong so phone/room speakers
+        // with weaker bass don't get outscored by 2nd/3rd overtones above 650 Hz.
+        const band = fh < 130 ? 0.85 : fh <= 1800 ? 1.15 : fh <= 3200 ? 1.0 : 0.70
         const contrib = p * harmonicWeights[h - 1] * band
         sum += contrib
         if (h % 2 === 1) oddSum += contrib
@@ -180,9 +185,10 @@ export class MusicMelodyTracker {
       }
 
       // Octave-down (sub-harmonic) guard: a note one octave below the true pitch only collects even harmonics.
-      if (evenSum > 0 && oddSum < evenSum * 0.35) {
+      // Allow real speakers with weaker h1 as long as odd harmonics (h1/h3/h5) are clearly present.
+      if (evenSum > 0 && oddSum < evenSum * 0.25) {
         sum *= 0.22
-      } else if (h1Prom < 1.5 && oddSum < evenSum * 0.60) {
+      } else if (h1Prom < 0.8 && oddSum < evenSum * 0.45) {
         sum *= 0.45
       }
 
@@ -191,8 +197,9 @@ export class MusicMelodyTracker {
         sum *= 0.55
       }
 
-      // Mild lead-vocal register prior (C3–G5 slightly favored over extreme edges).
-      const registerPrior = midi >= 50 && midi <= 76 ? 1.06 : midi < 47 || midi > 80 ? 0.90 : 1.0
+      // Keep the singing fundamental band (110–1800 Hz) balanced and gently taper
+      // upper overtone territory (> F#5 / MIDI 78) where cymbals and 2nd/3rd harmonics dominate.
+      const registerPrior = midi <= 74 ? 1.04 : midi <= 78 ? 0.96 : 0.76
       const value = sum * registerPrior
       this.rawSalience[i] = value
       this.centroidRatios[i] = centroidDen > 0 ? centroidNum / centroidDen : 2.0
@@ -200,7 +207,7 @@ export class MusicMelodyTracker {
     }
 
     const meanSalience = salienceSum / candidateCount
-    const hasRecentVoice = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 260 && timeMs >= this.lastVoicedMs
+    const hasRecentVoice = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 280 && timeMs >= this.lastVoicedMs
 
     let bestIdx = 0
     let bestBiased = -1
@@ -208,8 +215,8 @@ export class MusicMelodyTracker {
       let score = this.rawSalience[i]
       if (hasRecentVoice) {
         const diff = this.candidateMidis[i] - this.activeMidi
-        // Mild Gaussian continuity preference within ±2.4 semitones so melody lines stay smooth.
-        score *= 1 + 0.24 * Math.exp(-(diff * diff) / (2 * 2.4 * 2.4))
+        // Smooth continuity preference within ±3 semitones so melody lines resist overtone jumps.
+        score *= 1 + 0.30 * Math.exp(-(diff * diff) / (2 * 2.6 * 2.6))
       }
       this.biasedSalience[i] = score
       if (score > bestBiased) {
@@ -218,10 +225,21 @@ export class MusicMelodyTracker {
       }
     }
 
+    // Sub-octave fundamental recovery: if the winner sits in upper harmonic territory (>= F4 / MIDI 65)
+    // and one octave lower is nearly tied (>= 82% of raw salience), prefer the lower fundamental.
+    const octaveStep = 12 * stepsPerSemitone
+    if (bestIdx >= octaveStep && this.candidateMidis[bestIdx] >= 65) {
+      const subIdx = bestIdx - octaveStep
+      if (this.rawSalience[subIdx] >= this.rawSalience[bestIdx] * 0.82) {
+        bestIdx = subIdx
+      }
+    }
+
     const bestRaw = this.rawSalience[bestIdx]
     const salienceRatio = bestRaw / (meanSalience + 1.0)
-    if (bestRaw < 5.0 || salienceRatio < 1.45) {
+    if (bestRaw < 6.5 || salienceRatio < 1.55) {
       this.pendingMidi = 0
+      this.jumpCandidateCount = 0
       this.stableCount = 0
       return empty(vocalPeakDb)
     }
@@ -238,8 +256,8 @@ export class MusicMelodyTracker {
       }
     }
 
-    const refinedMidi = this.candidateMidis[bestIdx] + deltaSteps / stepsPerSemitone
-    const isContinuing = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 180 && timeMs >= this.lastVoicedMs
+    let refinedMidi = this.candidateMidis[bestIdx] + deltaSteps / stepsPerSemitone
+    const isContinuing = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 200 && timeMs >= this.lastVoicedMs
 
     if (!isContinuing) {
       // Require 2 consecutive agreeing frames (~20–140 ms apart) to confirm a melody onset and ignore drum clicks.
@@ -250,22 +268,45 @@ export class MusicMelodyTracker {
       if (!matchesPending) {
         this.pendingMidi = refinedMidi
         this.pendingMs = timeMs
+        this.jumpCandidateCount = 0
         this.stableCount = 0
         return empty(vocalPeakDb)
       }
       this.visualMidi = refinedMidi
+      this.jumpCandidateCount = 0
       this.stableCount = 1
     } else {
-      const step = refinedMidi - this.visualMidi
-      if (Math.abs(step) < 0.7) {
-        this.visualMidi += step * 0.58
-        this.stableCount = Math.min(20, this.stableCount + 1)
-      } else if (Math.abs(step) < 2.0) {
-        this.visualMidi += step * 0.80
-        this.stableCount = Math.max(1, this.stableCount - 1)
+      const jump = Math.abs(refinedMidi - this.activeMidi)
+      if (jump > 5.0) {
+        // Require 3 consecutive frames (~60 ms) before accepting a large jump (> 5 semitones)
+        // so fleeting overtone/instrument spikes never yank the laser sky-high.
+        if (this.jumpCandidateCount > 0 && Math.abs(refinedMidi - this.jumpCandidateMidi) <= 2.5) {
+          this.jumpCandidateCount++
+          this.jumpCandidateMidi = refinedMidi
+        } else {
+          this.jumpCandidateMidi = refinedMidi
+          this.jumpCandidateCount = 1
+        }
+        if (this.jumpCandidateCount < 3) {
+          refinedMidi = this.activeMidi
+        } else {
+          this.jumpCandidateCount = 0
+          this.visualMidi = refinedMidi
+          this.stableCount = 1
+        }
       } else {
-        this.visualMidi = refinedMidi
-        this.stableCount = 1
+        this.jumpCandidateCount = 0
+        const step = refinedMidi - this.visualMidi
+        if (Math.abs(step) < 0.7) {
+          this.visualMidi += step * 0.55
+          this.stableCount = Math.min(20, this.stableCount + 1)
+        } else if (Math.abs(step) < 2.5) {
+          this.visualMidi += step * 0.78
+          this.stableCount = Math.max(1, this.stableCount - 1)
+        } else {
+          this.visualMidi = refinedMidi
+          this.stableCount = 1
+        }
       }
     }
 

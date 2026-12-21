@@ -246,7 +246,6 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     }
 
     const compactLabels = step < 12
-    const scalePillH = compactLabels ? Math.max(7.5, Math.min(11, step - 0.5)) : 14
     const guidePillH = compactLabels ? Math.max(9.5, Math.min(12.5, step + 1)) : 16
     context.font = step < 9.5 ? '600 9px system-ui, sans-serif'
       : compactLabels ? '600 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'
@@ -254,8 +253,8 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
       const y = yFor(label.midi)
       if (label.guided) {
         pill(context, width - 43, y - guidePillH / 2, 36, guidePillH, theme.lilac)
-      } else if (label.inScale) {
-        pill(context, width - 43, y - scalePillH / 2, 36, scalePillH, theme.lilac)
+      } else if (label.inScale && !compactLabels) {
+        pill(context, width - 43, y - 7, 36, 14, theme.lilac)
       }
       context.fillStyle = label.guided || label.inScale ? theme.text : theme.muted
       context.fillText(label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi), width - 25, y)

@@ -204,4 +204,32 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     }
     expect(detected).toBeGreaterThanOrEqual(4)
   })
+
+  it('locks onto the true vocal fundamental (E3) even when phone speakers weaken H1 and boost H2/H3, and resists 1-frame overtone spikes', () => {
+    const tracker = new MusicMelodyTracker()
+    const targetMidi = 52 // E3 (164.8 Hz) — typical male/alto rock-pop lead vocal
+    const targetHz = midiToHz(targetMidi)
+    // Simulate a small speaker: fundamental H1 is 4x weaker than H2 & H3!
+    const makeVocalFrame = (seed: number, spikeHz = 0) => {
+      const signal = new Float32Array(fftSize)
+      const weights = [0.06, 0.24, 0.22, 0.16, 0.12, 0.08]
+      weights.forEach((amp, idx) => {
+        const omega = (2 * Math.PI * targetHz * (idx + 1)) / sampleRate
+        for (let i = 0; i < signal.length; i++) signal[i] += amp * Math.sin(omega * i + idx * 0.4)
+      })
+      if (spikeHz > 0) addHarmonicTone(signal, spikeHz, 0.35, 3, 0.7)
+      addDeterministicNoise(signal, 0.04, seed)
+      return spectrumDbFromSignal(signal)
+    }
+
+    tracker.analyze(makeVocalFrame(1), sampleRate, fftSize, 100)
+    const steady = tracker.analyze(makeVocalFrame(2), sampleRate, fftSize, 120)
+    expect(steady.frequency).toBeGreaterThan(0)
+    // Must lock onto E3 (164.8 Hz), NOT jump up an octave to E4 (329.6 Hz)!
+    expect(Math.abs(centsBetween(steady.frequency, targetHz))).toBeLessThan(25)
+
+    // A brief 1-frame high instrument/overtone spike (B5 = 987 Hz) must NOT yank the laser upward!
+    const spiked = tracker.analyze(makeVocalFrame(3, 987), sampleRate, fftSize, 140)
+    expect(Math.abs(centsBetween(spiked.frequency, targetHz))).toBeLessThan(30)
+  })
 })

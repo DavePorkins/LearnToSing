@@ -9,7 +9,7 @@ import type { VoiceAnalysisFrame } from './voiceAnalysis'
 
 export const micFftSize = 4096
 const voiceAnalysisSize = 2048
-export const musicModeGainBoostDb = 16
+export const musicModeGainBoostDb = 8
 
 export interface RecordingInput {
   stream: MediaStream
