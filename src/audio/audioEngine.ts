@@ -323,13 +323,13 @@ export class AudioEngine {
     input.gain.value = gainFromDb(this.effectiveInputGainDb())
     const leveler = context.createGain()
     const gate = context.createGain()
-    gate.gain.value = 0
+    gate.gain.value = this.options.gateDb <= -80 ? 1 : 0
     const limiter = context.createDynamicsCompressor()
-    limiter.threshold.value = -6
-    limiter.knee.value = 10
-    limiter.ratio.value = 8
-    limiter.attack.value = 0.005
-    limiter.release.value = 0.16
+    limiter.threshold.value = -1.5
+    limiter.knee.value = 2
+    limiter.ratio.value = 12
+    limiter.attack.value = 0.002
+    limiter.release.value = 0.10
     const destination = context.createMediaStreamDestination()
     destination.channelCount = 1
     const worklet = new AudioWorkletNode(context, 'learn-to-sing-pitch', {

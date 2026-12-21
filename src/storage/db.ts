@@ -156,14 +156,18 @@ export class ClipRepository {
       timbre?: Timbre | 'drone' | 'epiano'
       mic?: Partial<MicOptions> & { speakerAecMode?: boolean }
       referenceVolumeVersion?: number
+      recordingGateVersion?: number
     }
     const saved: SavedSettings | undefined =
       await resultOf(db.transaction('settings').objectStore('settings').get('user'))
     const { speakerAecMode, ...mic } = saved?.mic ?? {}
     const timbre = saved?.timbre
-    const { referenceVolumeVersion, referenceVolume, ...preferences } = saved ?? {}
+    const { referenceVolumeVersion, recordingGateVersion, referenceVolume, ...preferences } = saved ?? {}
     const volume = referenceVolume !== undefined && Number.isFinite(referenceVolume)
       ? referenceVolume : defaultSettings.referenceVolume
+    const migratedGateDb = recordingGateVersion === undefined && mic.gateDb === -55
+      ? defaultSettings.mic.gateDb : mic.gateDb
+    const recordingQuality = mic.recordingQuality === 'lossless' ? 'lossless' : defaultSettings.mic.recordingQuality
     return {
       ...defaultSettings,
       ...preferences,
@@ -172,13 +176,24 @@ export class ClipRepository {
       referenceVolume: referenceVolumeVersion === undefined && volume === 0.55
         ? defaultSettings.referenceVolume : Math.max(0, Math.min(1, volume)),
       timbre: !timbre || timbre === 'drone' || timbre === 'epiano' ? defaultSettings.timbre : timbre,
-      mic: { ...defaultSettings.mic, ...mic, referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : defaultSettings.mic.referenceFilter) },
+      mic: {
+        ...defaultSettings.mic,
+        ...mic,
+        gateDb: migratedGateDb ?? defaultSettings.mic.gateDb,
+        recordingQuality,
+        referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : defaultSettings.mic.referenceFilter),
+      },
     }
   }
 
   saveSettings(settings: UserSettings) {
     return this.write('settings', store => {
-      store.put({ ...settings, bpm: normalizeBpm(settings.bpm), referenceVolumeVersion: 1 }, 'user')
+      store.put({
+        ...settings,
+        bpm: normalizeBpm(settings.bpm),
+        referenceVolumeVersion: 1,
+        recordingGateVersion: 1,
+      }, 'user')
     })
   }
 

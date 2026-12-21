@@ -427,7 +427,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     try {
       const createdAt = Date.now()
       const targetMidi = trainerTarget.current ?? recordingTarget.current ?? settingsRef.current.targetMidi
-      const capture = startRecording(input)
+      const capture = startRecording(input, settingsRef.current.mic.recordingQuality)
       activeRecording.current = capture
       setNotice(undefined)
       setClipSaved(false)

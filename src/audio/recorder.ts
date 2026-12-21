@@ -1,4 +1,5 @@
 import type { RecordingInput } from './audioEngine'
+import type { RecordingQuality } from './micOptions'
 import type { PcmSnapshot, PitchCommand, PitchMessage } from './pitchProtocol'
 import { encodeWav } from './wavEncoder'
 import { patchWebmDuration } from './webmDuration'
@@ -14,7 +15,7 @@ export interface ActiveRecording {
 }
 
 const mimeTypes = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
-const audioBitsPerSecond = 48000
+const audioBitsPerSecond = 192000
 
 function createRecorder(stream: MediaStream, mimeType: string) {
   try {
@@ -24,7 +25,8 @@ function createRecorder(stream: MediaStream, mimeType: string) {
   }
 }
 
-export function startRecording(input: RecordingInput): ActiveRecording {
+export function startRecording(input: RecordingInput, quality: RecordingQuality = 'high'): ActiveRecording {
+  if (quality === 'lossless') return recordPcm(input)
   if (typeof MediaRecorder !== 'undefined') {
     for (const mimeType of mimeTypes) {
       try {

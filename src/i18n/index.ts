@@ -35,10 +35,13 @@ const en = {
   quickFilters: { off: 'Headphones', speaker: 'Speaker' },
   audioOutputToggle: (current: string, next: string) => current + ' · Switch to ' + next,
   musicMode: 'Music mode',
+  musicModeButton: 'Music mode (+12 dB · Melody)',
   musicModeToggle: (active: boolean): string => active
     ? 'Music mode on · Switch back to singing mode'
     : 'Music mode (high sensitivity & song melody tracking)',
   musicModeActive: 'Music mode · +12 dB · Lead melody tracking',
+  recordingQuality: 'Recording quality',
+  recordingQualities: { high: 'Standard (192 kbps Opus)', lossless: 'Studio WAV (Lossless)' },
   resetProgress: 'Reset progress', resetProgressConfirm: 'Tap again to reset',
   micModeHint: 'Headphones give the cleanest tracking. Speaker mode filters the reference tone via DSP without browser echo-muting.',
   androidMicVolumeHint: 'In Chrome on Android, volume keys may adjust call volume while the mic is on.',
@@ -138,10 +141,13 @@ const de: Copy = {
   quickFilters: { off: 'Kopfhörer', speaker: 'Lautsprecher' },
   audioOutputToggle: (current, next) => current + ' · Wechsel zu ' + next,
   musicMode: 'Musik-Modus',
+  musicModeButton: 'Musik-Modus (+12 dB · Melodie)',
   musicModeToggle: active => active
     ? 'Musik-Modus an · Zurück zum Gesangsmodus'
     : 'Musik-Modus (hohe Empfindlichkeit & Song-Melodie-Tracking)',
   musicModeActive: 'Musik-Modus · +12 dB · Melodie-Tracking',
+  recordingQuality: 'Aufnahmequalität',
+  recordingQualities: { high: 'Standard (192 kbit/s Opus)', lossless: 'Studio-WAV (Verlustfrei)' },
   resetProgress: 'Fortschritt zurücksetzen', resetProgressConfirm: 'Nochmal tippen',
   micModeHint: 'Kopfhörer liefern das sauberste Tracking. Lautsprecher nutzt DSP-Filterung statt Browser-AEC, damit deine Stimme nicht weggeschnitten wird.',
   androidMicVolumeHint: 'In Chrome auf Android können die Lautstärketasten bei aktivem Mikro die Anruflautstärke regeln.',

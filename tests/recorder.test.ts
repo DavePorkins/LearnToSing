@@ -44,14 +44,36 @@ afterEach(() => {
 })
 
 describe('recording finalization', () => {
-  it('requests 48 kbps Opus and retries without the bitrate if rejected', async () => {
+  it('requests 192 kbps Opus and retries without the bitrate if rejected', async () => {
     const { capture, create } = setup(true)
     expect(create.mock.calls.map(([, options]) => options)).toEqual([
-      { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 48000 },
+      { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 192000 },
       { mimeType: 'audio/webm;codecs=opus' },
     ])
     capture.stop()
     await capture.finished
+  })
+
+  it('captures lossless 16-bit PCM WAV when lossless quality is selected', async () => {
+    const create = vi.fn(() => new TestRecorder())
+    vi.stubGlobal('MediaRecorder', Object.assign(create, { isTypeSupported: () => true }))
+    const channel = new MessageChannel()
+    channel.port1.start()
+    channel.port2.onmessage = ({ data }) => {
+      if (data.type !== 'record-stop') return
+      channel.port2.postMessage({ type: 'record-chunk', samples: new Float32Array([0.25, -0.25]), length: 2 })
+      channel.port2.postMessage({ type: 'record-end' })
+    }
+    try {
+      const capture = startRecording({ stream: {} as MediaStream, port: channel.port1, sampleRate: 48000 }, 'lossless')
+      capture.stop()
+      const { blob } = await capture.finished
+      expect(create).not.toHaveBeenCalled()
+      expect(blob.type).toBe('audio/wav')
+    } finally {
+      channel.port1.close()
+      channel.port2.close()
+    }
   })
 
   it('patches a WebM assembled from multiple browser chunks before returning it', async () => {

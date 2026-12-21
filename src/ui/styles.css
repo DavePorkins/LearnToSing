@@ -285,7 +285,7 @@ button.studio-pill.stop-pill::before {
   box-shadow: 0 3px 14px #36163322; backdrop-filter: blur(6px);
 }
 .capture-controls { margin-inline-start: auto; display: flex; align-items: center; gap: 3px; }
-.music-mode-pill, .output-mode-pill { width: 44px; padding-inline: 0; }
+.output-mode-pill { width: 44px; padding-inline: 0; }
 .record-button { flex: none; width: 50px; padding: 0; }
 .record-button[aria-pressed="true"] { background: transparent; border-color: transparent; }
 .record-button[aria-pressed="true"]::before { border-color: var(--record); }
@@ -514,8 +514,6 @@ main > .notice {
   .brand-mark { width: 20px; height: 20px; }
   .lab-label { display: none; }
   .lab-pill { width: 44px; padding-inline: 0; }
-  .canvas-controls { gap: 2px; }
-  .capture-controls { gap: 1px; }
 }
 @media (max-width: 365px) {
   :root { --gutter: 4px; }

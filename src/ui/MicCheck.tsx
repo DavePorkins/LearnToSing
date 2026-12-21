@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { calibrationSeconds, MicCalibration } from '../audio/calibration'
 import { dbFromGain } from '../audio/micOptions'
-import type { ReferenceFilter } from '../audio/micOptions'
+import type { RecordingQuality, ReferenceFilter } from '../audio/micOptions'
 import type { AudioDevices } from '../audio/audioEngine'
 import { formatPitchClass, scaleNotesInRange } from '../audio/pitchMath'
 import { trainerMaxMidi, trainerMinMidi } from '../curriculum/trainer'
@@ -154,6 +154,13 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
         <select value={options.referenceFilter} disabled={mic === 'starting'}
           onChange={event => studio.updateMic({ ...options, referenceFilter: event.currentTarget.value as ReferenceFilter })}>
           {(Object.keys(t.filters) as ReferenceFilter[]).map(mode => <option value={mode} key={mode}>{t.filters[mode]}</option>)}
+        </select>
+      </label>
+      <label className="filter-field">{t.recordingQuality}
+        <select value={options.recordingQuality}
+          onChange={event => studio.updateMic({ ...options, recordingQuality: event.currentTarget.value as RecordingQuality })}>
+          {(['high', 'lossless'] as const).map(quality =>
+            <option value={quality} key={quality}>{t.recordingQualities[quality]}</option>)}
         </select>
       </label>
       <label className="range-label"><span>{t.gain}<output>{t.gainValue(options.gainDb)}</output></span>
