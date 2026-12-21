@@ -1,5 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { micFftSize } from '../audio/audioEngine'
 import { vocalFryThreshold } from '../audio/mpm'
+import { MusicMelodyTracker } from '../audio/musicMelody'
+import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
@@ -11,8 +14,33 @@ import { LiveSpectrogram } from './spectrogram'
 import type { Studio } from './useStudio'
 
 const bridgeMs = 110
+const musicBridgeMs = 150
 const completionMs = 520
 const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
+
+class MusicHistory {
+  private readonly frames = new Array<MusicMelodyFrame | undefined>(384)
+  private cursor = 0
+  latest?: MusicMelodyFrame
+
+  get length() { return this.frames.length }
+
+  push(frame: MusicMelodyFrame) {
+    this.latest = frame
+    this.frames[this.cursor] = frame
+    this.cursor = (this.cursor + 1) % this.length
+  }
+
+  at(index: number) {
+    return this.frames[(this.cursor + index) % this.length]
+  }
+
+  clear() {
+    this.frames.fill(undefined)
+    this.latest = undefined
+    this.cursor = 0
+  }
+}
 
 export function PitchCanvas({ studio, reference, scale, octaveAware, visible, trainer, trainerStatus }: {
   studio: Studio
@@ -28,12 +56,40 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
   const [layers, setLayers] = useState(loadAnalysisLayers)
   const canvas = useRef<HTMLCanvasElement>(null)
   const spectrogram = useRef<LiveSpectrogram>(null)
-  const { engine } = studio
+  const musicTracker = useRef<MusicMelodyTracker>(null)
+  const musicHistory = useRef<MusicHistory>(null)
+  const musicBins = useRef<Float32Array<ArrayBuffer>>(null)
+  const lastMusicSample = useRef(-Infinity)
+  const { engine, musicMode } = studio
+  const showSpectrogram = layers.spectrogram || musicMode
   useEffect(() => {
-    if (!visible || !layers.spectrogram) return
+    if (!visible || !showSpectrogram) return
     spectrogram.current = new LiveSpectrogram(engine)
     return () => { spectrogram.current = null }
-  }, [engine, layers.spectrogram, visible])
+  }, [engine, showSpectrogram, visible])
+
+  useEffect(() => {
+    if (!musicMode) {
+      musicTracker.current?.reset()
+      musicHistory.current?.clear()
+      lastMusicSample.current = -Infinity
+      return
+    }
+    musicTracker.current ??= new MusicMelodyTracker()
+    musicHistory.current ??= new MusicHistory()
+    musicBins.current ??= new Float32Array(micFftSize / 2)
+    musicTracker.current.reset()
+    musicHistory.current.clear()
+    lastMusicSample.current = -Infinity
+  }, [musicMode])
+
+  useEffect(() => {
+    if (studio.mic !== 'on') {
+      musicTracker.current?.reset()
+      musicHistory.current?.clear()
+      lastMusicSample.current = -Infinity
+    }
+  }, [studio.mic])
 
   function toggleLayer(layer: AnalysisLayer) {
     setLayers(current => {
@@ -45,10 +101,20 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
   const view = useRef({ min: 39, max: 65, center: 52, last: 0, progress: 0, target: reference })
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
+    const isMusic = studio.musicMode
     const theme = themes[settings.palette][resolvedMode]
     const colors = laserColors[settings.palette][resolvedMode]
     context.clearRect(0, 0, width, height)
     if (width < 64 || height < 80) return
+
+    if (isMusic && musicTracker.current && musicHistory.current && musicBins.current
+      && now - lastMusicSample.current >= 18) {
+      const spec = engine.readSpectrum(musicBins.current)
+      if (spec) {
+        lastMusicSample.current = now
+        musicHistory.current.push(musicTracker.current.analyze(musicBins.current, spec.sampleRate, micFftSize, spec.time))
+      }
+    }
 
     const left = 9
     const tip = width - 57
@@ -59,27 +125,47 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     const duration = pitchWindowMs(period)
     const xFor = (time: number) => Math.min(tip, tip + (time - now) * (tip - left) / duration)
     let first = history.length
-    let lastVoice: ReturnType<typeof history.at>
+    let firstMusic = musicHistory.current?.length ?? 0
+    let lastVoice: { time: number; frequency: number; midi: number; visualMidi: number; brightness: number; stability: number; rms: number } | undefined
     let traceBreak = false
     let low = Infinity
     let high = -Infinity
-    for (let i = history.length - 1; i >= 0; i--) {
-      const frame = history.at(i)
-      if (!frame || frame.time < now - duration - bridgeMs) break
-      first = i
-      if (frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold) traceBreak = true
-      if (!frame.isLikelyReference && frame.frequency > 0) {
-        if (!traceBreak) lastVoice ??= frame
-        if (now - frame.time < 700) {
-          low = Math.min(low, frame.visualMidi)
-          high = Math.max(high, frame.visualMidi)
+    let liveFry = false
+
+    if (isMusic && musicHistory.current) {
+      const mHist = musicHistory.current
+      for (let i = mHist.length - 1; i >= 0; i--) {
+        const frame = mHist.at(i)
+        if (!frame || frame.time < now - duration - musicBridgeMs) break
+        firstMusic = i
+        if (frame.frequency > 0) {
+          lastVoice ??= frame
+          if (now - frame.time < 700) {
+            low = Math.min(low, frame.visualMidi)
+            high = Math.max(high, frame.visualMidi)
+          }
         }
       }
+    } else {
+      for (let i = history.length - 1; i >= 0; i--) {
+        const frame = history.at(i)
+        if (!frame || frame.time < now - duration - bridgeMs) break
+        first = i
+        if (frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold) traceBreak = true
+        if (!frame.isLikelyReference && frame.frequency > 0) {
+          if (!traceBreak) lastVoice ??= frame
+          if (now - frame.time < 700) {
+            low = Math.min(low, frame.visualMidi)
+            high = Math.max(high, frame.visualMidi)
+          }
+        }
+      }
+      const latest = history.latest
+      liveFry = Boolean(latest && !latest.isLikelyReference && latest.vocalFry >= vocalFryThreshold && now - latest.time < bridgeMs)
     }
 
-    const latest = history.latest
-    const liveFry = latest && !latest.isLikelyReference && latest.vocalFry >= vocalFryThreshold && now - latest.time < bridgeMs
-    const live = !liveFry && lastVoice && now - lastVoice.time < bridgeMs ? lastVoice : undefined
+    const activeBridgeMs = isMusic ? musicBridgeMs : bridgeMs
+    const live = !liveFry && lastVoice && now - lastVoice.time < activeBridgeMs ? lastVoice : undefined
     const recentPitch = now - (lastVoice?.time ?? -Infinity) < 700 ? lastVoice?.visualMidi : undefined
     const range = view.current
     const elapsed = range.last ? Math.min(120, now - range.last) : 16
@@ -105,7 +191,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     const step = (bottom - top) / (range.max - range.min)
     const yFor = (midi: number) => bottom - (midi - range.min) * step
 
-    if (layers.spectrogram) spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration, resolvedMode)
+    if (showSpectrogram) {
+      spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration, resolvedMode, isMusic)
+    }
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
       const glow = context.createLinearGradient(0, bandTop, 0, bottom)
@@ -194,57 +282,89 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     context.lineWidth = 2.8
     context.lineCap = 'round'
     context.lineJoin = 'round'
-    let previous: ReturnType<typeof history.at>
-    let previousFry: ReturnType<typeof history.at>
-    let fryPath: Path2D | undefined
-    let stroke = ''
-    for (let i = first; i < history.length; i++) {
-      const frame = history.at(i)
-      if (!frame) continue
-      const fry = !frame.isLikelyReference && frame.vocalFry >= vocalFryThreshold
-      if (fry) {
-        fryPath ??= new Path2D()
-        const x = xFor(frame.time)
-        const y = Math.max(top + 2, bottom - 4 - 8 * frame.vocalFry)
-        if (previousFry && frame.time - previousFry.time < bridgeMs) fryPath.lineTo(x, y)
-        else {
-          fryPath.moveTo(x - 2, y)
-          fryPath.lineTo(x, y)
-        }
-      }
-      previousFry = fry ? frame : undefined
-      if (frame.isLikelyReference || fry || frame.frequency <= 0) {
-        if (frame.isLikelyReference || fry) {
+    if (isMusic && musicHistory.current) {
+      const mHist = musicHistory.current
+      let previousMusic: MusicMelodyFrame | undefined
+      let stroke = ''
+      for (let i = firstMusic; i < mHist.length; i++) {
+        const frame = mHist.at(i)
+        if (!frame) continue
+        if (frame.frequency <= 0) {
           if (stroke) context.stroke()
           stroke = ''
-          previous = undefined
+          previousMusic = undefined
+          continue
         }
-        continue
-      }
-      const color = colorFor(frame.brightness)
-      if (previous && frame.time - previous.time < bridgeMs) {
-        if (stroke !== color) {
-          if (stroke) context.stroke()
-          context.beginPath()
-          context.strokeStyle = stroke = color
-          context.moveTo(xFor(previous.time), yFor(previous.visualMidi))
+        const color = colorFor(frame.brightness)
+        if (previousMusic && frame.time - previousMusic.time < musicBridgeMs
+          && Math.abs(frame.visualMidi - previousMusic.visualMidi) < 9) {
+          if (stroke !== color) {
+            if (stroke) context.stroke()
+            context.beginPath()
+            context.strokeStyle = stroke = color
+            context.moveTo(xFor(previousMusic.time), yFor(previousMusic.visualMidi))
+          }
+          context.lineTo(xFor(frame.time), yFor(frame.visualMidi))
+        } else if (stroke) {
+          context.stroke()
+          stroke = ''
         }
-        context.lineTo(xFor(frame.time), yFor(frame.visualMidi))
-      } else if (stroke) {
-        context.stroke()
-        stroke = ''
+        previousMusic = frame
       }
-      previous = frame
-    }
-    if (stroke) context.stroke()
-    if (fryPath) {
-      context.save()
-      context.strokeStyle = theme.trace
-      context.globalAlpha = 0.78
-      context.lineWidth = 2
-      context.setLineDash([3, 3])
-      context.stroke(fryPath)
-      context.restore()
+      if (stroke) context.stroke()
+    } else {
+      let previous: ReturnType<typeof history.at>
+      let previousFry: ReturnType<typeof history.at>
+      let fryPath: Path2D | undefined
+      let stroke = ''
+      for (let i = first; i < history.length; i++) {
+        const frame = history.at(i)
+        if (!frame) continue
+        const fry = !frame.isLikelyReference && frame.vocalFry >= vocalFryThreshold
+        if (fry) {
+          fryPath ??= new Path2D()
+          const x = xFor(frame.time)
+          const y = Math.max(top + 2, bottom - 4 - 8 * frame.vocalFry)
+          if (previousFry && frame.time - previousFry.time < bridgeMs) fryPath.lineTo(x, y)
+          else {
+            fryPath.moveTo(x - 2, y)
+            fryPath.lineTo(x, y)
+          }
+        }
+        previousFry = fry ? frame : undefined
+        if (frame.isLikelyReference || fry || frame.frequency <= 0) {
+          if (frame.isLikelyReference || fry) {
+            if (stroke) context.stroke()
+            stroke = ''
+            previous = undefined
+          }
+          continue
+        }
+        const color = colorFor(frame.brightness)
+        if (previous && frame.time - previous.time < bridgeMs) {
+          if (stroke !== color) {
+            if (stroke) context.stroke()
+            context.beginPath()
+            context.strokeStyle = stroke = color
+            context.moveTo(xFor(previous.time), yFor(previous.visualMidi))
+          }
+          context.lineTo(xFor(frame.time), yFor(frame.visualMidi))
+        } else if (stroke) {
+          context.stroke()
+          stroke = ''
+        }
+        previous = frame
+      }
+      if (stroke) context.stroke()
+      if (fryPath) {
+        context.save()
+        context.strokeStyle = theme.trace
+        context.globalAlpha = 0.78
+        context.lineWidth = 2
+        context.setLineDash([3, 3])
+        context.stroke(fryPath)
+        context.restore()
+      }
     }
     if (live && pitch !== undefined) {
       const y = yFor(pitch)

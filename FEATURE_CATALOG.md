@@ -25,6 +25,7 @@
 | `AUD-12` | **Studio mit Klavier und Trainer** | 2.7 | `done` | Die Trainer-Zeile gruppiert Übungswahl und Optionen links sowie Start/Stopp und Tonschritte rechts. Dur, Moll und Pent sowie der zuletzt gespielte Klavierton ändern Raster und Übung sofort. Die Oktavwahl aktualisiert auch den Tonleiter-Grundton. Der Hinweis zur Tonauswahl steht direkt über dem Trainer- und Klavierbereich. |
 | `AUD-13` | **Gemeinsame Haltestimme für Piano und Trainer** | 2.5 | `done` | Piano und Trainer teilen eine Haltestimme. Bei gleicher Tonhöhe und Klangfarbe läuft der Oszillator bei der Übergabe weiter. Ton- und Klangwechsel blenden weich über, und Oszillatoren stoppen nach der Ausblendung. |
 | `AUD-14` | **Lautsprecher-Modus: Resonanz nahe dem Einklang** | 2.9 | `done` | Bis ±22 Cent bleibt die erkannte Tonhöhe sichtbar, wenn H2–H4 und der Mikrofonpegel deutlich über der Referenzmessung liegen und der Referenzton nicht gleitet. Tests decken reine und leicht verzerrte Lautsprecherwiedergabe ab. |
+| `AUD-15` | **Live-Musik-Modus (Song-Melodie-Tracking & hohe Empfindlichkeit)** | 2.12 | `done` | Ein-Tipp-Taste (`🎵`) in der Canvas-Leiste: +12 dB Mikrofon-Vorverstärkung (ohne gespeicherten Gain zu verändern), empfindlicheres Regenbogen-Spektrogramm (−88 bis −26 dBFS) und frequenzbasierter `MusicMelodyTracker` (lokale Rauschboden-Subtraktion, Vokal-Formant-Salienz 110–1046 Hz, Oktavschutz, Kontinuitäts-Tracking). Pausiert den Trainer und schließt Song-Frames aus den persönlichen Routine-Statistiken aus. |
 
 ---
 
@@ -102,3 +103,5 @@
 8. **IndexedDB-Upgrade:** Schema 3 ergänzt fehlende Stores und meldet blockierte Upgrades sofort. Offene Verbindungen schließen bei `versionchange`. Der bisherige Lautstärke-Standard 0,55 wird einmalig auf 0,85 angehoben. Andere gespeicherte Werte bleiben innerhalb von 0 bis 1 erhalten.
 
 9. **Trainer-Referenzton:** Ohne Kopfhörer kann ein Mikrofon exakt gleich hohe Stimme und Lautsprecher nicht zuverlässig unterscheiden. Die Notch dient zur Suche nach einer anderen Tonhöhe. Der Trainer bewertet im Lautsprechermodus erst nach Ende des Hörtons und einer 450-ms-Abklingpause. Ein Lautsprecher-Dauerton bleibt für die manuelle Übung verfügbar.
+
+10. **Polyphone Musik über Raummikrofon:** Im Musik-Modus unterdrückt die lokale Spektralboden-Subtraktion zuverlässig Schlagzeug, Rauschen und tiefe Basslinien (< 110 Hz) und folgt der führenden Melodie im Vokalbereich. Ohne schweres neuronales Source-Separation-Modell (z. B. Demucs) kann reines Mono-Mikrofon-DSP jedoch kein einzelnes Solo-Instrument (z. B. Geige oder Lead-Synth) im exakt selben Frequenzband hundertprozentig von einer Singstimme trennen.

@@ -28,9 +28,9 @@ function setup(fillBins: (bins: Float32Array) => void = () => {}) {
   const spectrogram = new LiveSpectrogram({ readSpectrum })
   return {
     drawImage, painted, readSpectrum,
-    draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true) {
+    draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true, sensitive = false) {
       time = micOn ? now : undefined
-      spectrogram.draw(context, plot, range, now, duration, mode)
+      spectrogram.draw(context, plot, range, now, duration, mode, sensitive)
     },
   }
 }
@@ -109,6 +109,20 @@ describe('live spectrogram', () => {
     const reset = view.drawImage.mock.lastCall
     expect(reset?.[1]).toBe(10)
     expect(reset?.[3]).toBe(0.5)
+  })
+
+  it('boosts quiet room-speaker frequencies when sensitive music mode is enabled', () => {
+    const bin = Math.floor(midiToHz(60) * micFftSize / rate)
+    const view = setup(bins => {
+      bins.fill(-100)
+      bins[bin] = -83
+      bins[bin + 1] = -83
+    })
+    const pixel = (108 - 60) * 2 * 4
+    view.draw(100, full, 5400, 'dark', true, false)
+    expect(view.painted.get(5)?.[pixel + 3]).toBe(0)
+    view.draw(120, full, 5400, 'dark', true, true)
+    expect(view.painted.get(6)?.[pixel + 3]).toBeGreaterThan(10)
   })
 
   it('defaults the live spectrogram to on and persists its toggle', () => {

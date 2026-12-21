@@ -94,6 +94,7 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
   const speakerMode = settings.mic.referenceFilter !== 'off'
   const nextFilter = speakerMode ? 'off' : 'speaker'
   const filterLabel = t.audioOutputToggle(t.quickFilters[speakerMode ? 'speaker' : 'off'], t.quickFilters[nextFilter])
+  const musicLabel = t.musicModeToggle(studio.musicMode)
 
   return <>
     <div className="canvas-controls">
@@ -148,7 +149,17 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
         </div>}
       </div>
       <div className="capture-controls">
-        <button type="button" className="studio-pill output-mode-pill" disabled={starting}
+        <button type="button" className="studio-pill music-mode-pill" disabled={starting}
+          aria-pressed={studio.musicMode} aria-label={musicLabel} title={musicLabel}
+          onClick={studio.toggleMusicMode}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 18V5l11-2v13" />
+            <circle cx="6.5" cy="18" r="2.5" />
+            <circle cx="17.5" cy="16" r="2.5" />
+          </svg>
+        </button>
+        <button type="button" className="studio-pill output-mode-pill" disabled={starting || studio.musicMode}
           aria-pressed={speakerMode} aria-label={filterLabel} title={filterLabel}
           onClick={() => studio.updateMic({ ...settings.mic, referenceFilter: nextFilter })}>
           {speakerMode

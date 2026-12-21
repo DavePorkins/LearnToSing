@@ -67,6 +67,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
 
   async function start() {
     if (!enabled || !hasNotes) return
+    if (studio.musicMode) studio.setMusicMode(false)
     const request = ++generation.current
     if (studio.zoom === 'full') {
       autoZoomed.current = true

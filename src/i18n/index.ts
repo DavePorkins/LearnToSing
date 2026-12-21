@@ -34,6 +34,11 @@ const en = {
   holdNote: 'Hold Note', holdShort: 'Hold', instruments: { warmPiano: 'Piano', softPad: 'Pad', organ: 'Organ', sine: 'Sine' },
   quickFilters: { off: 'Headphones', speaker: 'Speaker' },
   audioOutputToggle: (current: string, next: string) => current + ' · Switch to ' + next,
+  musicMode: 'Music mode',
+  musicModeToggle: (active: boolean): string => active
+    ? 'Music mode on · Switch back to singing mode'
+    : 'Music mode (high sensitivity & song melody tracking)',
+  musicModeActive: 'Music mode · +12 dB · Lead melody tracking',
   resetProgress: 'Reset progress', resetProgressConfirm: 'Tap again to reset',
   micModeHint: 'Headphones give the cleanest tracking. Speaker mode filters the reference tone via DSP without browser echo-muting.',
   androidMicVolumeHint: 'In Chrome on Android, volume keys may adjust call volume while the mic is on.',
@@ -132,6 +137,11 @@ const de: Copy = {
   holdNote: 'Halten', holdShort: 'Halten', instruments: { warmPiano: 'Piano', softPad: 'Pad', organ: 'Orgel', sine: 'Sinus' },
   quickFilters: { off: 'Kopfhörer', speaker: 'Lautsprecher' },
   audioOutputToggle: (current, next) => current + ' · Wechsel zu ' + next,
+  musicMode: 'Musik-Modus',
+  musicModeToggle: active => active
+    ? 'Musik-Modus an · Zurück zum Gesangsmodus'
+    : 'Musik-Modus (hohe Empfindlichkeit & Song-Melodie-Tracking)',
+  musicModeActive: 'Musik-Modus · +12 dB · Melodie-Tracking',
   resetProgress: 'Fortschritt zurücksetzen', resetProgressConfirm: 'Nochmal tippen',
   micModeHint: 'Kopfhörer liefern das sauberste Tracking. Lautsprecher nutzt DSP-Filterung statt Browser-AEC, damit deine Stimme nicht weggeschnitten wird.',
   androidMicVolumeHint: 'In Chrome auf Android können die Lautstärketasten bei aktivem Mikro die Anruflautstärke regeln.',

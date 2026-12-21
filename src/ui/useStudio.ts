@@ -28,6 +28,7 @@ interface StudioDebug {
   recording: 'idle' | 'active' | 'saving'
   tab: Tab
   zoom: ZoomMode
+  musicMode: boolean
   wakeLockActive: boolean
 }
 
@@ -116,6 +117,8 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [clipSaved, setClipSaved] = useState(false)
   const [referenceMidi, setReferenceMidi] = useState<number>()
   const [zoom, setZoom] = useState<ZoomMode>('full')
+  const [musicMode, setMusicModeState] = useState(false)
+  const musicModeRef = useRef(false)
   const [resolvedMode, setResolvedMode] = useState(() => resolveColorMode('auto',
     window.matchMedia('(prefers-color-scheme: dark)').matches,
     window.matchMedia('(prefers-color-scheme: light)').matches, new Date().getHours()))
@@ -248,7 +251,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     mic, activeMicLabel: engine.activeMicLabel, referenceFilter: settingsRef.current.mic.referenceFilter,
     referenceMidi: trainerTarget.current ?? recordingTarget.current,
     latestFrame: history.latest && Object.freeze({ ...history.latest }),
-    recording, tab, zoom, wakeLockActive: wakeLock.current?.released === false,
+    recording, tab, zoom, musicMode, wakeLockActive: wakeLock.current?.released === false,
   }))
 
   useEffect(() => {
@@ -262,7 +265,7 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   const observeFrame = useEffectEvent((frame: PitchFrame) => {
     history.push(frame, engine.currentTime)
-    if (tab === 'journal' || checking || frame.timestamp < referenceCueUntil.current) return
+    if (tab === 'journal' || checking || musicModeRef.current || frame.timestamp < referenceCueUntil.current) return
     tracker.add(frame)
   })
 
@@ -377,6 +380,24 @@ export function useStudio(tab: Tab, checking: boolean) {
       setNotice('audioFailed')
       return undefined
     }
+  }
+
+  function setMusicMode(enabled: boolean) {
+    if (musicModeRef.current === enabled) return
+    musicModeRef.current = enabled
+    setMusicModeState(enabled)
+    engine.setMusicMode(enabled)
+    history.clear()
+    tracker.breakStreak()
+    if (enabled) {
+      synth.current?.stopAll()
+      setZoom('full')
+      if (mic === 'off') void beginMic()
+    }
+  }
+
+  function toggleMusicMode() {
+    setMusicMode(!musicModeRef.current)
   }
 
   function setReference(midi: number) {
@@ -498,6 +519,7 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   return {
     settings, copy, updateSettings, engine, updateMic, pickInput, pickOutput, getSynth, history, resolvedMode, zoom, setZoom,
+    musicMode, setMusicMode, toggleMusicMode,
     referenceMidi, setReference, trackReferenceCue,
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,

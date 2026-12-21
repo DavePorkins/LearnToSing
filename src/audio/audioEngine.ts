@@ -9,6 +9,7 @@ import type { VoiceAnalysisFrame } from './voiceAnalysis'
 
 export const micFftSize = 4096
 const voiceAnalysisSize = 2048
+export const musicModeGainBoostDb = 12
 
 export interface RecordingInput {
   stream: MediaStream
@@ -58,7 +59,22 @@ export class AudioEngine {
   private lastAnalysisAt = -Infinity
   private readonly referenceTones = new Map<number, ReferenceTone>()
   private options = { ...defaultMicOptions }
+  private musicMode = false
   private state: MicState = 'off'
+
+  get isMusicMode() { return this.musicMode }
+
+  setMusicMode(enabled: boolean) {
+    if (this.musicMode === enabled) return
+    this.musicMode = enabled
+    const session = this.session
+    if (!session) return
+    session.input.gain.setTargetAtTime(gainFromDb(this.effectiveInputGainDb()), this.currentTime, 0.03)
+  }
+
+  private effectiveInputGainDb() {
+    return Math.min(30, this.options.gainDb + (this.musicMode ? musicModeGainBoostDb : 0))
+  }
 
   get currentTime() {
     return this.context?.currentTime ?? 0
@@ -248,7 +264,7 @@ export class AudioEngine {
     const session = this.session
     if (!session) return
     if (filterChanged || (gainChanged && options.referenceFilter !== 'off')) this.setReferenceFilter(session.worklet, gainChanged)
-    session.input.gain.setTargetAtTime(gainFromDb(this.options.gainDb), this.currentTime, 0.025)
+    session.input.gain.setTargetAtTime(gainFromDb(this.effectiveInputGainDb()), this.currentTime, 0.025)
     if (!this.options.autoLevel) {
       this.boostDb = 0
       session.leveler.gain.setTargetAtTime(1, this.currentTime, 0.12)
@@ -304,7 +320,7 @@ export class AudioEngine {
     const input = context.createGain()
     input.channelCount = 1
     input.channelCountMode = 'explicit'
-    input.gain.value = gainFromDb(this.options.gainDb)
+    input.gain.value = gainFromDb(this.effectiveInputGainDb())
     const leveler = context.createGain()
     const gate = context.createGain()
     gate.gain.value = 0

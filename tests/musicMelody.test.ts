@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest'
+import { MusicMelodyTracker } from '../src/audio/musicMelody'
+import { centsBetween, midiToHz } from '../src/audio/pitchMath'
+
+const sampleRate = 48000
+const fftSize = 4096
+
+/** Simple deterministic radix-2 FFT + Blackman window matching Web Audio AnalyserNode dB output. */
+function spectrumDbFromSignal(samples: Float32Array): Float32Array {
+  const n = samples.length
+  const re = new Float64Array(n)
+  const im = new Float64Array(n)
+  let windowSum = 0
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / (n - 1)
+    const w = 0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a)
+    re[i] = samples[i] * w
+    windowSum += w
+  }
+
+  // Bit-reversal permutation.
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1
+    for (; j & bit; bit >>= 1) j ^= bit
+    j ^= bit
+    if (i < j) {
+      const tr = re[i]; re[i] = re[j]; re[j] = tr
+      const ti = im[i]; im[i] = im[j]; im[j] = ti
+    }
+  }
+
+  for (let len = 2; len <= n; len <<= 1) {
+    const angle = (-2 * Math.PI) / len
+    const wRe = Math.cos(angle)
+    const wIm = Math.sin(angle)
+    for (let i = 0; i < n; i += len) {
+      let curRe = 1
+      let curIm = 0
+      const half = len >> 1
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j]
+        const uIm = im[i + j]
+        const vRe = re[i + j + half] * curRe - im[i + j + half] * curIm
+        const vIm = re[i + j + half] * curIm + im[i + j + half] * curRe
+        re[i + j] = uRe + vRe
+        im[i + j] = uIm + vIm
+        re[i + j + half] = uRe - vRe
+        im[i + j + half] = uIm - vIm
+        const nextRe = curRe * wRe - curIm * wIm
+        curIm = curRe * wIm + curIm * wRe
+        curRe = nextRe
+      }
+    }
+  }
+
+  const bins = new Float32Array(n / 2)
+  const scale = 2 / windowSum
+  for (let k = 0; k < bins.length; k++) {
+    const mag = Math.hypot(re[k], im[k]) * scale
+    bins[k] = mag > 1e-9 ? 20 * Math.log10(mag) : -180
+  }
+  return bins
+}
+
+function addHarmonicTone(target: Float32Array, freqHz: number, amplitude: number, harmonics = 6, decay = 0.72) {
+  for (let h = 1; h <= harmonics; h++) {
+    const fh = freqHz * h
+    if (fh >= sampleRate / 2) break
+    const amp = amplitude * Math.pow(decay, h - 1)
+    const phase = h * 0.61
+    const omega = (2 * Math.PI * fh) / sampleRate
+    for (let i = 0; i < target.length; i++) target[i] += amp * Math.sin(omega * i + phase)
+  }
+}
+
+function addDeterministicNoise(target: Float32Array, amplitude: number, seed = 1337) {
+  let state = seed >>> 0
+  for (let i = 0; i < target.length; i++) {
+    state = (1664525 * state + 1013904223) >>> 0
+    const white = (state / 0xffffffff) * 2 - 1
+    target[i] += white * amplitude
+  }
+}
+
+describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
+  it('tracks a lead vocal melody cleanly through bass, accompaniment chord, and drum noise', () => {
+    const tracker = new MusicMelodyTracker()
+    const melodyMidis = [60, 64, 67, 69] // C4 -> E4 -> G4 -> A4
+    let timeMs = 0
+
+    for (const targetMidi of melodyMidis) {
+      const targetHz = midiToHz(targetMidi)
+      let latest = tracker.analyze(new Float32Array(fftSize / 2).fill(-120), sampleRate, fftSize, timeMs)
+      // Feed 5 frames (100 ms) per note in a realistic polyphonic mix.
+      for (let f = 0; f < 5; f++) {
+        timeMs += 20
+        const signal = new Float32Array(fftSize)
+        // Prominent lead vocal with rich vocal harmonics
+        addHarmonicTone(signal, targetHz, 0.22, 6, 0.78)
+        // Loud bass guitar playing E2 (82.4 Hz)
+        addHarmonicTone(signal, midiToHz(40), 0.30, 3, 0.55)
+        // Soft accompaniment guitar/pad chord (C3 + G3)
+        addHarmonicTone(signal, midiToHz(48), 0.08, 4, 0.62)
+        addHarmonicTone(signal, midiToHz(55), 0.07, 4, 0.62)
+        // Broadband percussion/hi-hat noise
+        addDeterministicNoise(signal, 0.06, 100 + timeMs)
+
+        const bins = spectrumDbFromSignal(signal)
+        latest = tracker.analyze(bins, sampleRate, fftSize, timeMs)
+      }
+      expect(latest.frequency).toBeGreaterThan(0)
+      expect(Math.abs(centsBetween(latest.frequency, targetHz))).toBeLessThan(25)
+      expect(latest.confidence).toBeGreaterThan(0.35)
+    }
+  })
+
+  it('tracks quiet room-speaker music around -42 dBFS without dropping out', () => {
+    const tracker = new MusicMelodyTracker()
+    const targetMidi = 65 // F4 (349.2 Hz)
+    const targetHz = midiToHz(targetMidi)
+    // Amplitude 0.008 => roughly -42 dBFS
+    const signal = new Float32Array(fftSize)
+    addHarmonicTone(signal, targetHz, 0.008, 6, 0.76)
+    addHarmonicTone(signal, midiToHz(41), 0.009, 3, 0.50) // F2 bass
+    addDeterministicNoise(signal, 0.0025, 42)
+    const bins = spectrumDbFromSignal(signal)
+
+    const first = tracker.analyze(bins, sampleRate, fftSize, 100)
+    expect(first.frequency).toBe(0) // 2-frame onset confirmation ignores single-frame blips
+    const confirmed = tracker.analyze(bins, sampleRate, fftSize, 120)
+    expect(confirmed.frequency).toBeGreaterThan(0)
+    expect(Math.abs(centsBetween(confirmed.frequency, targetHz))).toBeLessThan(20)
+    expect(confirmed.rms).toBeGreaterThan(0.05)
+  })
+
+  it('rejects pure broadband noise and silence without false pitch locks', () => {
+    const tracker = new MusicMelodyTracker()
+    const silent = new Float32Array(fftSize / 2).fill(-120)
+    expect(tracker.analyze(silent, sampleRate, fftSize, 20).frequency).toBe(0)
+    expect(tracker.analyze(silent, sampleRate, fftSize, 40).frequency).toBe(0)
+
+    for (let i = 1; i <= 10; i++) {
+      const noise = new Float32Array(fftSize)
+      addDeterministicNoise(noise, 0.15, 9000 + i * 71)
+      const frame = tracker.analyze(spectrumDbFromSignal(noise), sampleRate, fftSize, 100 + i * 20)
+      expect(frame.frequency).toBe(0)
+    }
+  })
+
+  it('does not falsely lock an octave too low on a bright harmonic tone', () => {
+    const tracker = new MusicMelodyTracker()
+    const targetMidi = 69 // A4 (440 Hz)
+    const targetHz = midiToHz(targetMidi)
+    const signal = new Float32Array(fftSize)
+    addHarmonicTone(signal, targetHz, 0.2, 6, 0.75)
+    const bins = spectrumDbFromSignal(signal)
+
+    tracker.analyze(bins, sampleRate, fftSize, 100)
+    const frame = tracker.analyze(bins, sampleRate, fftSize, 120)
+    expect(frame.frequency).toBeGreaterThan(0)
+    // Must lock onto A4 (440 Hz), NOT sub-harmonic A3 (220 Hz)
+    expect(Math.abs(centsBetween(frame.frequency, targetHz))).toBeLessThan(15)
+  })
+
+  it('tracks a quiet -52 dBFS vocal melody with vibrato through accompaniment', () => {
+    const tracker = new MusicMelodyTracker()
+    const baseMidi = 67 // G4 (392 Hz)
+    const offsets = [0, 0.22, 0.35, 0.22, 0, -0.22, -0.35, -0.22]
+    let tracked = 0
+    for (let i = 0; i < offsets.length; i++) {
+      const targetMidi = baseMidi + offsets[i]
+      const signal = new Float32Array(fftSize)
+      addHarmonicTone(signal, midiToHz(targetMidi), 0.0025, 6, 0.76) // ~ -52 dBFS
+      addHarmonicTone(signal, midiToHz(43), 0.003, 3, 0.50) // G2 bass
+      addDeterministicNoise(signal, 0.0007, 700 + i)
+      const frame = tracker.analyze(spectrumDbFromSignal(signal), sampleRate, fftSize, 200 + i * 20)
+      if (i >= 1) {
+        expect(frame.frequency).toBeGreaterThan(0)
+        expect(Math.abs(centsBetween(frame.frequency, midiToHz(targetMidi)))).toBeLessThan(30)
+        tracked++
+      }
+    }
+    expect(tracked).toBe(offsets.length - 1)
+  })
+})

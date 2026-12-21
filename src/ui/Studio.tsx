@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { PianoBar } from './PianoBar'
 import { PitchCanvas } from './PitchCanvas'
 import { studioScale } from './pitchView'
@@ -12,17 +13,21 @@ export function Studio({ studio, blocked, visible, trainer }: {
   const { target, starting } = trainer
   const { t } = studio.copy
   const { mode, customNotes } = trainer.config
+  useEffect(() => {
+    if (studio.musicMode && (target !== undefined || starting)) trainer.stop()
+  }, [studio.musicMode, target, starting, trainer])
   let trainerStatus: string | undefined
-  if (mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes
+  if (studio.musicMode) trainerStatus = t.musicModeActive
+  else if (mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes
   else if (mode === 'custom' && target === undefined) {
     trainerStatus = customNotes.length ? t.customNoteCount(customNotes.length) : t.pickTrainingNotes
   }
   const rootMidi = studio.referenceMidi ?? studio.settings.targetMidi
   const scale = studioScale(trainer.config, { rootMidi, kind: studio.settings.pianoScale })
   return <div className="view studio-view">
-    <PitchCanvas studio={studio} reference={target ?? rootMidi} scale={scale}
+    <PitchCanvas studio={studio} reference={studio.musicMode ? undefined : (target ?? rootMidi)} scale={scale}
       octaveAware={studio.settings.vocalRange.octaveAware} visible={visible}
-      trainer={trainer} trainerStatus={trainerStatus} />
+      trainer={studio.musicMode ? undefined : trainer} trainerStatus={trainerStatus} />
     <div className="studio-deck">
       <Trainer studio={studio} trainer={trainer} />
       <PianoBar studio={studio} blocked={blocked || !visible} target={target}

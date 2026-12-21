@@ -11,6 +11,8 @@ const rowsPerSemitone = 2
 const rows = (maxMidi - minMidi) * rowsPerSemitone + 1
 const floorDb = -82
 const peakDb = -18
+const sensitiveFloorDb = -88
+const sensitivePeakDb = -26
 
 function makePalette(stops: number[][], maxAlpha: number, alphaGamma = 1.3) {
   const rgba = new Uint8ClampedArray(256 * 4)
@@ -43,13 +45,15 @@ function finiteDb(db: number) {
   return Number.isFinite(db) ? db : -120
 }
 
-function spectrumLevel(bins: Float32Array, bin: number) {
+function spectrumLevel(bins: Float32Array, bin: number, sensitive = false) {
   const lower = Math.floor(bin)
   if (lower + 1 >= bins.length) return 0
   const low = finiteDb(bins[lower])
   const db = low + (finiteDb(bins[lower + 1]) - low) * (bin - lower)
-  const level = Math.max(0, Math.min(1, (db - floorDb) / (peakDb - floorDb)))
-  return Math.round(255 * level ** 0.85)
+  const floor = sensitive ? sensitiveFloorDb : floorDb
+  const peak = sensitive ? sensitivePeakDb : peakDb
+  const level = Math.max(0, Math.min(1, (db - floor) / (peak - floor)))
+  return Math.round(255 * level ** (sensitive ? 0.78 : 0.85))
 }
 
 interface PlotBounds {
@@ -82,9 +86,9 @@ export class LiveSpectrogram {
   }
 
   draw(context: CanvasRenderingContext2D, plot: PlotBounds, range: { min: number; max: number },
-    now: number, duration: number, mode: ResolvedMode) {
+    now: number, duration: number, mode: ResolvedMode, sensitive = false) {
     if (!this.raster) return
-    const changedFrom = this.capture(now)
+    const changedFrom = this.capture(now, sensitive)
     const repaintFrom = mode === this.mode ? changedFrom : this.firstSlot
     for (let slot = repaintFrom; slot <= this.lastSlot; slot++) this.paintColumn(slot % columns, mode)
     this.mode = mode
@@ -107,7 +111,7 @@ export class LiveSpectrogram {
     context.restore()
   }
 
-  private capture(now: number) {
+  private capture(now: number, sensitive: boolean) {
     if (Math.floor(now / columnMs) <= this.lastSlot) return Infinity
     const frame = this.engine.readSpectrum(this.bins)
     if (!frame) return Infinity
@@ -123,7 +127,7 @@ export class LiveSpectrogram {
     const reset = slot - this.lastSlot >= columns
     const from = reset ? slot : this.lastSlot + 1
     const offset = (slot % columns) * rows
-    for (let row = 0; row < rows; row++) this.levels[offset + row] = spectrumLevel(this.bins, this.rowBins[row])
+    for (let row = 0; row < rows; row++) this.levels[offset + row] = spectrumLevel(this.bins, this.rowBins[row], sensitive)
     // Fill an ordinary missed paint (e.g. at 30 Hz), and leave longer capture gaps transparent.
     for (let missed = from; missed < slot; missed++) {
       const start = (missed % columns) * rows
