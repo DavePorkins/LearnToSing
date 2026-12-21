@@ -351,10 +351,10 @@ export class AudioEngine {
     const analysisTail = analysisBuffer.subarray(analyser.fftSize - voiceAnalysisSize)
     const analyzer = new VoiceAnalyzer(context.sampleRate, voiceAnalysisSize)
     sink.gain.value = 0
-    source.connect(input)
-    input.connect(worklet, 0, 0)
-    input.connect(analyser)
-    input.connect(leveler).connect(gate).connect(limiter)
+    source.connect(input).connect(leveler)
+    leveler.connect(worklet, 0, 0)
+    leveler.connect(analyser)
+    leveler.connect(gate).connect(limiter)
     limiter.connect(destination)
     limiter.connect(recorder).connect(sink)
     this.referenceBus?.connect(worklet, 0, 1)
@@ -400,20 +400,33 @@ export class AudioEngine {
   }
 
   private updateDynamics(session: MicSession, frame: PitchFrame) {
-    const { rms, frequency, clarity, timestamp } = frame
+    const { rms, peak, frequency, clarity, timestamp } = frame
     const now = this.currentTime
     const elapsed = this.previousFrame ? Math.min(0.1, timestamp - this.previousFrame) : 0.016
     this.previousFrame = timestamp
     const levelDb = dbFromGain(rms)
     if (this.options.autoLevel) {
-      let desired = this.boostDb
-      if (!frame.isLikelyReference && frequency > 0 && clarity >= 0.85) desired = Math.max(0, Math.min(12, -22 - levelDb))
-      else if (levelDb < -58) desired = 0
-      const speed = desired > this.boostDb ? 3 : 6
-      this.boostDb += Math.max(-elapsed * speed, Math.min(elapsed * speed, desired - this.boostDb))
-      session.leveler.gain.setTargetAtTime(gainFromDb(this.boostDb), now, 0.15)
+      // Adaptive smart preamp: smoothly lifts quiet raw phone mics (e.g. Android UNPROCESSED)
+      // up to a healthy -16 dBFS without pumping noise in silence or distorting loud voices.
+      let nextBoost = this.boostDb
+      if (peak > 0.78) {
+        nextBoost = Math.max(-6, this.boostDb - elapsed * 32)
+      } else if (!frame.isLikelyReference && !frame.referenceActive) {
+        const activeSignal = peak >= 0.008 || (frequency > 0 && clarity >= 0.55)
+        if (activeSignal && levelDb < -17 && peak < 0.52) {
+          const headroomDb = Math.max(0, -4 - dbFromGain(peak))
+          const neededDb = Math.min(20 - this.boostDb, -16 - levelDb, headroomDb)
+          if (neededDb > 0.5) {
+            nextBoost = Math.min(20, this.boostDb + Math.min(neededDb, elapsed * 10))
+          }
+        }
+      }
+      if (nextBoost !== this.boostDb) {
+        this.boostDb = nextBoost
+        session.leveler.gain.setTargetAtTime(gainFromDb(this.boostDb), now, 0.08)
+      }
     }
-    const position = this.options.gateDb <= -80 ? 1 : Math.max(0, Math.min(1, (levelDb + this.boostDb - this.options.gateDb + 6) / 12))
+    const position = this.options.gateDb <= -80 ? 1 : Math.max(0, Math.min(1, (levelDb - this.options.gateDb + 6) / 12))
     const smooth = position * position * (3 - 2 * position)
     session.gate.gain.setTargetAtTime(smooth, now, smooth > session.gate.gain.value ? 0.012 : 0.11)
   }

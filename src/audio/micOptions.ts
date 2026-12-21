@@ -15,7 +15,7 @@ export interface MicOptions {
 export const defaultMicOptions: MicOptions = {
   gainDb: 10,
   gateDb: -80,
-  autoLevel: false,
+  autoLevel: true,
   referenceFilter: 'off',
   recordingQuality: 'high',
 }

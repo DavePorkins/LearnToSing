@@ -9,14 +9,13 @@ import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
 import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import type { AnalysisLayer } from './VoiceAnalysisOverlay'
-import { beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
+import { axisLabels, beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
 import { LiveSpectrogram } from './spectrogram'
 import type { Studio } from './useStudio'
 
 const bridgeMs = 110
 const musicBridgeMs = 150
 const completionMs = 520
-const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 
 class MusicHistory {
   private readonly frames = new Array<MusicMelodyFrame | undefined>(384)
@@ -223,13 +222,6 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     const lastNote = Math.floor(range.max)
     const isGuide = (midi: number) => reference !== undefined &&
       (midi === reference || (octaveAware && (midi - reference) % 12 === 0))
-    const guidePositions: number[] = []
-    const octavePositions: number[] = []
-    for (let midi = lastNote; midi >= firstNote; midi--) {
-      if (isGuide(midi)) guidePositions.push(yFor(midi))
-      else if (midi % 12 === 0) octavePositions.push(yFor(midi))
-    }
-    let nextLabel = -Infinity
     for (let midi = lastNote; midi >= firstNote; midi--) {
       const y = yFor(midi)
       const primary = midi === reference
@@ -251,20 +243,24 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
       context.stroke()
       if (guided && !primary) context.setLineDash([])
       context.globalAlpha = 1
-
-      if (primary) continue
-      if (guided) {
-        pill(context, width - 43, y - 8, 36, 16, theme.lilac)
-      } else {
-        if (guidePositions.some(label => Math.abs(label - y) < 14)) continue
-        if (!isC && (y < nextLabel || octavePositions.some(label => Math.abs(label - y) < 14))) continue
-        if (!isC && !inScale && (step < 7 || (!naturalNotes.has((midi + 120) % 12) && step < 20))) continue
-        if (inScale) pill(context, width - 43, y - 7, 36, 14, theme.lilac)
-      }
-      context.fillStyle = guided || inScale ? theme.text : theme.muted
-      context.fillText(guided || isC ? copy.note(midi) : copy.pitchClass(midi), width - 25, y)
-      nextLabel = y + 14
     }
+
+    const compactLabels = step < 12
+    const scalePillH = compactLabels ? Math.max(7.5, Math.min(11, step - 0.5)) : 14
+    const guidePillH = compactLabels ? Math.max(9.5, Math.min(12.5, step + 1)) : 16
+    context.font = step < 9.5 ? '600 9px system-ui, sans-serif'
+      : compactLabels ? '600 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'
+    for (const label of axisLabels(firstNote, lastNote, step, scale, reference, octaveAware)) {
+      const y = yFor(label.midi)
+      if (label.guided) {
+        pill(context, width - 43, y - guidePillH / 2, 36, guidePillH, theme.lilac)
+      } else if (label.inScale) {
+        pill(context, width - 43, y - scalePillH / 2, 36, scalePillH, theme.lilac)
+      }
+      context.fillStyle = label.guided || label.inScale ? theme.text : theme.muted
+      context.fillText(label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi), width - 25, y)
+    }
+    context.font = '600 11px system-ui, sans-serif'
 
     const pitch = live?.visualMidi
     const acceptedPitch = live !== undefined && Math.abs(live.midi - live.visualMidi) < 1

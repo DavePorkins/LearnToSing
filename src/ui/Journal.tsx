@@ -57,7 +57,11 @@ function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
       </form>
       <p className="secondary small">{copy.date(clip.createdAt)} · {copy.clock(Math.round(clip.durationMs / 1000))}</p>
     </div>
-    {url && <audio src={url} controls preload="metadata" aria-label={t.clipPlayer(clip.label)} />}
+    {url && <audio src={url} controls preload="metadata" aria-label={t.clipPlayer(clip.label)}
+      onPlay={() => {
+        // Release the mic stream when playing back an idle clip so Android switches from earpiece to full media speaker.
+        if (studio.recording === 'idle' && studio.mic === 'on') studio.stopMic()
+      }} />}
     <div className="clip-actions">
       {url && <a className="button" href={url} download={'learn-to-sing-' + clip.createdAt + '.' + extension(clip.mimeType)}>{t.download}</a>}
       <button type="button" className={'danger delete-button' + (confirm ? ' is-armed' : '')} disabled={busy}

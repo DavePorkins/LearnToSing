@@ -158,18 +158,24 @@ export class ClipRepository {
       referenceVolumeVersion?: number
       recordingGateVersion?: number
       recordingGainVersion?: number
+      recordingAutoLevelVersion?: number
     }
     const saved: SavedSettings | undefined =
       await resultOf(db.transaction('settings').objectStore('settings').get('user'))
     const { speakerAecMode, ...mic } = saved?.mic ?? {}
     const timbre = saved?.timbre
-    const { referenceVolumeVersion, recordingGateVersion, recordingGainVersion, referenceVolume, ...preferences } = saved ?? {}
+    const {
+      referenceVolumeVersion, recordingGateVersion, recordingGainVersion, recordingAutoLevelVersion,
+      referenceVolume, ...preferences
+    } = saved ?? {}
     const volume = referenceVolume !== undefined && Number.isFinite(referenceVolume)
       ? referenceVolume : defaultSettings.referenceVolume
     const migratedGateDb = recordingGateVersion === undefined && mic.gateDb === -55
       ? defaultSettings.mic.gateDb : mic.gateDb
     const migratedGainDb = recordingGainVersion === undefined && mic.gainDb === 0
       ? defaultSettings.mic.gainDb : mic.gainDb
+    const migratedAutoLevel = recordingAutoLevelVersion === undefined && mic.autoLevel === false
+      ? defaultSettings.mic.autoLevel : mic.autoLevel
     const recordingQuality = mic.recordingQuality === 'lossless' ? 'lossless' : defaultSettings.mic.recordingQuality
     return {
       ...defaultSettings,
@@ -184,6 +190,7 @@ export class ClipRepository {
         ...mic,
         gainDb: migratedGainDb ?? defaultSettings.mic.gainDb,
         gateDb: migratedGateDb ?? defaultSettings.mic.gateDb,
+        autoLevel: migratedAutoLevel ?? defaultSettings.mic.autoLevel,
         recordingQuality,
         referenceFilter: mic.referenceFilter ?? (speakerAecMode ? 'aec' : defaultSettings.mic.referenceFilter),
       },
@@ -198,6 +205,7 @@ export class ClipRepository {
         referenceVolumeVersion: 1,
         recordingGateVersion: 1,
         recordingGainVersion: 1,
+        recordingAutoLevelVersion: 1,
       }, 'user')
     })
   }

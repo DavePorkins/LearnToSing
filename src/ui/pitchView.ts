@@ -1,5 +1,54 @@
+import { isNoteInScale } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import type { TrainerConfig } from '../curriculum/trainer'
+
+const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
+
+export interface AxisLabel {
+  midi: number
+  guided: boolean
+  inScale: boolean
+  isC: boolean
+}
+
+export function axisLabels(firstNote: number, lastNote: number, step: number,
+  scale: { rootMidi: number; kind: ScaleKind }, reference: number | undefined, octaveAware: boolean): AxisLabel[] {
+  const compact = step < 12
+  const minGap = step >= 7 && compact ? Math.max(7, step * 0.92) : compact ? 11 : 13.5
+  const isGuide = (midi: number) => reference !== undefined
+    && (midi === reference || (octaveAware && (midi - reference) % 12 === 0))
+  const guideMidis: number[] = []
+  const octaveMidis: number[] = []
+  for (let midi = lastNote; midi >= firstNote; midi--) {
+    if (isGuide(midi)) guideMidis.push(midi)
+    else if (midi % 12 === 0) octaveMidis.push(midi)
+  }
+
+  const labels: AxisLabel[] = []
+  let lastY = -Infinity
+  for (let midi = lastNote; midi >= firstNote; midi--) {
+    if (midi === reference) continue
+    const y = (lastNote - midi) * step
+    const guided = isGuide(midi)
+    const isC = midi % 12 === 0
+    const inScale = scale.kind !== 'off' && isNoteInScale(midi, scale.rootMidi, scale.kind)
+
+    if (!guided) {
+      if (guideMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap)) continue
+      if (!isC && (y - lastY < minGap || octaveMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap))) continue
+      if (scale.kind !== 'off') {
+        // When a scale is active, never draw non-scale notes (e.g. no F in C-Pentatonic).
+        if (!inScale && !isC) continue
+      } else if (!isC) {
+        if (step < 7) continue
+        if (!naturalNotes.has((midi + 120) % 12) && step < 20) continue
+      }
+    }
+    labels.push({ midi, guided, inScale, isC })
+    lastY = y
+  }
+  return labels
+}
 
 export function studioScale(config: Pick<TrainerConfig, 'mode' | 'rootMidi' | 'scale'>,
   piano: { rootMidi: number; kind: ScaleKind }) {

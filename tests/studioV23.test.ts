@@ -5,7 +5,7 @@ import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db
 import { bpmPresets } from '../src/ui/CanvasControls'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
-import { beatPeriod, followPitch, pitchRange, pitchWindowMs, studioScale } from '../src/ui/pitchView'
+import { axisLabels, beatPeriod, followPitch, pitchRange, pitchWindowMs, studioScale } from '../src/ui/pitchView'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -138,5 +138,20 @@ describe('pitch canvas axes', () => {
     expect(followPitch(55, 61, 100, 2.5, 650)).toBeLessThan(56)
     expect(pitchRange(55, 55, 54.8, 55.2, true)).toEqual({ min: 50.75, max: 59.25 })
     expect(pitchRange(55, 55, 43, 62, false)).toEqual({ min: 41, max: 69 })
+  })
+
+  it('shows all 7 C-Major notes including E and B at phone full-zoom density, and omits F in C-Pentatonic', () => {
+    const step = 8.1 // Typical 390x844 phone Full-zoom semitone height
+    const majorC3ToC4 = axisLabels(48, 60, step, { rootMidi: 48, kind: 'major' }, 48, true).map(l => l.midi)
+    // Primary C3 (48) is drawn by drawTarget; all remaining scale notes D3..C4 must be present!
+    expect(majorC3ToC4).toEqual([60, 59, 57, 55, 53, 52, 50])
+
+    const pentatonicC3ToC4 = axisLabels(48, 60, step, { rootMidi: 48, kind: 'pentatonic' }, 48, true).map(l => l.midi)
+    // C-Pentatonic: C, D, E, G, A (NO F=53 and NO B=59!)
+    expect(pentatonicC3ToC4).toEqual([60, 57, 55, 52, 50])
+
+    const gentleStepsC3ToC4 = axisLabels(48, 60, step, { rootMidi: 48, kind: 'off' }, 48, true).map(l => l.midi)
+    // Gentle Steps (no scale): all natural white keys D, E, F, G, A, B, C4 cleanly visible
+    expect(gentleStepsC3ToC4).toEqual([60, 59, 57, 55, 53, 52, 50])
   })
 })
