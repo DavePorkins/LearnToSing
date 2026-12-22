@@ -109,7 +109,8 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
 }) {
   const { copy, engine } = studio
   const { t } = copy
-  const active = visible && (layers.color || layers.clarity || layers.vibrato || layers.spectrum || layers.vowels)
+  const active = visible && !studio.musicMode && studio.mic === 'on'
+    && (layers.color || layers.clarity || layers.vibrato || layers.spectrum || layers.vowels)
   const [snapshot, setSnapshot] = useState<HudSnapshot>(idleSnapshot)
   const lastPublish = useRef(0)
   const lastVoiced = useRef(0)
@@ -121,6 +122,7 @@ export function VoiceAnalysisOverlay({ studio, layers, visible }: {
       setSnapshot(idleSnapshot)
       lastOnset.current = 'none'
       lastFormant.current = 0
+      lastVoiced.current = lastPublish.current = 0
       return
     }
     const handle = (frame: VoiceAnalysisFrame) => {

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { micFftSize } from '../audio/audioEngine'
 import { vocalFryThreshold } from '../audio/mpm'
-import { MusicMelodyTracker } from '../audio/musicMelody'
+import { musicHoldMs as musicBridgeMs, MusicMelodyTracker } from '../audio/musicMelody'
 import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
@@ -12,9 +12,8 @@ import type { AnalysisLayer } from './VoiceAnalysisOverlay'
 import { axisLabels, beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
 import { LiveSpectrogram } from './spectrogram'
 import type { Studio } from './useStudio'
+import { voiceBridgeMs as bridgeMs } from './useStudio'
 
-const bridgeMs = 110
-const musicBridgeMs = 150
 const completionMs = 520
 
 class MusicHistory {
@@ -57,36 +56,30 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
   const spectrogram = useRef<LiveSpectrogram>(null)
   const musicTracker = useRef<MusicMelodyTracker>(null)
   const musicHistory = useRef<MusicHistory>(null)
-  const musicBins = useRef<Float32Array<ArrayBuffer>>(null)
-  const lastMusicSample = useRef(-Infinity)
   const { engine, musicMode } = studio
   const showSpectrogram = layers.spectrogram || musicMode
   useEffect(() => {
     if (!visible || !showSpectrogram) return
     spectrogram.current = new LiveSpectrogram(engine)
     return () => { spectrogram.current = null }
-  }, [engine, showSpectrogram, visible])
+  }, [engine, showSpectrogram, visible, musicMode])
 
   useEffect(() => {
     if (!musicMode) {
       musicTracker.current?.reset()
       musicHistory.current?.clear()
-      lastMusicSample.current = -Infinity
       return
     }
     musicTracker.current ??= new MusicMelodyTracker()
     musicHistory.current ??= new MusicHistory()
-    musicBins.current ??= new Float32Array(micFftSize / 2)
     musicTracker.current.reset()
     musicHistory.current.clear()
-    lastMusicSample.current = -Infinity
   }, [musicMode])
 
   useEffect(() => {
     if (studio.mic !== 'on') {
       musicTracker.current?.reset()
       musicHistory.current?.clear()
-      lastMusicSample.current = -Infinity
     }
   }, [studio.mic])
 
@@ -106,13 +99,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     context.clearRect(0, 0, width, height)
     if (width < 64 || height < 80) return
 
-    if (isMusic && musicTracker.current && musicHistory.current && musicBins.current
-      && now - lastMusicSample.current >= 18) {
-      const spec = engine.readSpectrum(musicBins.current)
-      if (spec) {
-        lastMusicSample.current = now
-        musicHistory.current.push(musicTracker.current.analyze(musicBins.current, spec.sampleRate, micFftSize, spec.time))
-      }
+    const spec = spectrogram.current?.update(now, resolvedMode, isMusic)
+    if (spec && isMusic && musicTracker.current && musicHistory.current) {
+      musicHistory.current.push(musicTracker.current.analyze(spec.binsDb, spec.sampleRate, micFftSize, spec.time))
     }
 
     const left = 9
@@ -133,12 +122,15 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 
     if (isMusic && musicHistory.current) {
       const mHist = musicHistory.current
+      // The tracker already handles missing observations. Never bridge its expiry twice.
+      if (mHist.latest && mHist.latest.frequency > 0 && now - mHist.latest.lastObservedMs < musicBridgeMs) {
+        lastVoice = mHist.latest
+      }
       for (let i = mHist.length - 1; i >= 0; i--) {
         const frame = mHist.at(i)
         if (!frame || frame.time < now - duration - musicBridgeMs) break
         firstMusic = i
         if (frame.frequency > 0) {
-          lastVoice ??= frame
           if (now - frame.time < 700) {
             low = Math.min(low, frame.visualMidi)
             high = Math.max(high, frame.visualMidi)
@@ -150,8 +142,8 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         const frame = history.at(i)
         if (!frame || frame.time < now - duration - bridgeMs) break
         first = i
-        if (frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold) traceBreak = true
-        if (!frame.isLikelyReference && frame.frequency > 0) {
+        if (frame.breakTrace) traceBreak = true
+        if (!frame.breakTrace && frame.frequency > 0) {
           if (!traceBreak) lastVoice ??= frame
           if (now - frame.time < 700) {
             low = Math.min(low, frame.visualMidi)
@@ -191,7 +183,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     const yFor = (midi: number) => bottom - (midi - range.min) * step
 
     if (showSpectrogram) {
-      spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration, resolvedMode, isMusic)
+      spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration)
     }
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
@@ -307,6 +299,24 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         previousMusic = frame
       }
       if (stroke) context.stroke()
+      if (live && mHist.latest) {
+        context.save()
+        context.fillStyle = context.strokeStyle = theme.text
+        context.lineWidth = 1.4
+        for (const side of mHist.latest.secondary) {
+          const y = yFor(side.midi)
+          if (y < top || y > bottom) continue
+          context.globalAlpha = 0.65 * side.confidence
+          context.beginPath()
+          context.moveTo(tip - 9, y)
+          context.lineTo(tip, y)
+          context.stroke()
+          context.beginPath()
+          context.arc(tip, y, 2.4, 0, 2 * Math.PI)
+          context.fill()
+        }
+        context.restore()
+      }
     } else {
       let previous: ReturnType<typeof history.at>
       let previousFry: ReturnType<typeof history.at>
@@ -327,8 +337,8 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
           }
         }
         previousFry = fry ? frame : undefined
-        if (frame.isLikelyReference || fry || frame.frequency <= 0) {
-          if (frame.isLikelyReference || fry) {
+        if (frame.breakTrace || frame.frequency <= 0) {
+          if (frame.breakTrace) {
             if (stroke) context.stroke()
             stroke = ''
             previous = undefined
@@ -393,12 +403,19 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
 
     if (live && pitch !== undefined) {
       const y = yFor(pitch)
+      if (isMusic && musicHistory.current?.latest) {
+        const latest = musicHistory.current.latest
+        if (latest.time > latest.lastObservedMs) {
+          context.globalAlpha = Math.max(0, 1 - (now - latest.lastObservedMs) / musicBridgeMs)
+        }
+      }
       if (y >= top - 3 && y <= bottom + 3) {
         const energy = Math.min(1, Math.sqrt(live.rms * 11))
         const intensity = Math.max(locked ? 1 : 0, live.stability)
         drawHead(context, tip, y, 2.8 + 1.4 * energy, intensity, locked ? theme.glow : colorFor(live.brightness))
       }
-      const label = copy.note(Math.round(live.midi))
+      const arrow = y < top - 3 ? '▲ ' : y > bottom + 3 ? '▼ ' : ''
+      const label = arrow + copy.note(Math.round(live.midi))
       const octave = match?.isOctaveMatch ? match.octaveOffset : 0
       const message = octave ? label + ' · ' + t.octaveMatch(octave) : label
       const textWidth = context.measureText(message).width + 16
@@ -408,6 +425,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
       pill(context, x, badgeY, textWidth, 20, locked ? theme.highlight : theme.accent)
       context.fillStyle = locked ? theme.text : theme.accentText
       context.fillText(message, x + textWidth / 2, badgeY + 10)
+      context.globalAlpha = 1
     }
   })
 
@@ -425,7 +443,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     observer.observe(element)
     let id = 0
     const draw = (now: number) => {
-      const dpr = window.devicePixelRatio || 1
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
       const pixelsWide = Math.round(width * dpr)
       const pixelsHigh = Math.round(height * dpr)
       if (element.width !== pixelsWide || element.height !== pixelsHigh) {

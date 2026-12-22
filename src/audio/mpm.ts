@@ -43,7 +43,7 @@ export class VoiceTelemetry {
   }
 
   update(samples: Float32Array, result: PitchEstimate & VoiceFeatures,
-    pulseSamples = samples) {
+    pulseSamples = samples, candidateHz = result.frequency) {
     let sum = 0
     let energy = 0
     let differenceEnergy = 0
@@ -64,13 +64,19 @@ export class VoiceTelemetry {
     result.brightness = audible ? Math.min(1, this.brightnessScale * Math.sqrt(differenceEnergy / acEnergy)) : 0
     // A sparse low-rate pulse train can make MPM lock to a much higher partial.
     const pulseStrength = audible ? this.pulseStrength(pulseSamples) : 0
-    if (pulseStrength > 0) {
+    // At C2 the 2 ms envelope bins can mistake each modal cycle for a fry pulse.
+    // Look at the waveform before spike confirmation, even when the displayed F0 is zero.
+    const lowModal = candidateHz >= 64 && candidateHz <= 76 && result.clarity >= 0.9
+      && this.hasModalOscillation(samples, mean, candidateHz)
+    if (lowModal) {
+      this.fryFrames = this.creakFrames = this.fryConfidence = 0
+    } else if (pulseStrength > 0) {
       this.creakFrames = 0
       if (++this.fryFrames >= 5) this.fryConfidence += (pulseStrength - this.fryConfidence) * 0.55
     } else {
       this.fryFrames = 0
       // Real human vocal fry is often irregular creak below 64 Hz where MPM reports 0 Hz.
-      const creak = audible && !(result.frequency > 0) ? this.creakStrength(pulseSamples) : 0
+      const creak = audible && !(candidateHz > 0) ? this.creakStrength(pulseSamples) : 0
       if (creak > 0) {
         if (++this.creakFrames >= 3) this.fryConfidence += (creak - this.fryConfidence) * 0.6
       } else {
@@ -99,6 +105,22 @@ export class VoiceTelemetry {
     this.fryFrames = 0
     this.creakFrames = 0
     this.fryConfidence = 0
+  }
+
+  private hasModalOscillation(samples: Float32Array, mean: number, hz: number) {
+    // A sparse, one-sided pulse train can also be perfectly periodic at 65 Hz.
+    // Protect bipolar tones and repeated ringing within each fundamental period.
+    let high = 0
+    let low = 0
+    let crossings = 0
+    for (let i = 0; i < samples.length; i++) {
+      const value = samples[i] - mean
+      high = Math.max(high, value)
+      low = Math.max(low, -value)
+      if (i && (value > 0) !== (samples[i - 1] > mean)) crossings++
+    }
+    return Math.min(high, low) > 0.2 * Math.max(high, low)
+      || crossings > 3 * hz * samples.length / this.sampleRate
   }
 
   private pulseStrength(samples: Float32Array) {

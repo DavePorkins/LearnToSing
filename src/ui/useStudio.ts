@@ -3,6 +3,7 @@ import { AudioEngine } from '../audio/audioEngine'
 import type { MicOptions } from '../audio/micOptions'
 import { hzToMidi } from '../audio/pitchMath'
 import type { PitchFrame } from '../audio/pitchProtocol'
+import { vocalFryThreshold } from '../audio/mpm'
 import { startRecording } from '../audio/recorder'
 import type { ActiveRecording } from '../audio/recorder'
 import { ReferenceSynth } from '../audio/synth'
@@ -17,7 +18,7 @@ import { applyTheme, resolveColorMode } from './themes'
 export type Tab = 'studio' | 'progress' | 'journal'
 export type MicState = Parameters<Parameters<AudioEngine['onMicState']>[0]>[0]
 export type ZoomMode = 'auto' | 'full'
-type Notice = 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed' | 'recordingFailed' | 'storageFailed'
+type Notice = 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed' | 'recordingFailed' | 'storageFailed' | 'clipUnsaved'
 
 interface StudioDebug {
   mic: MicState
@@ -38,14 +39,14 @@ declare global {
   }
 }
 
-type TimedPitch = PitchFrame & { time: number; midi: number; visualMidi: number }
+export const voiceBridgeMs = 175
+type TimedPitch = PitchFrame & { time: number; midi: number; visualMidi: number; breakTrace: boolean }
 
 export class PitchHistory {
   private readonly frames = new Array<TimedPitch | undefined>(768)
   private cursor = 0
   private offset?: number
   private lastVoice?: TimedPitch
-  private lowerPitchSince?: number
   latest?: TimedPitch
 
   get length() { return this.frames.length }
@@ -54,26 +55,21 @@ export class PitchHistory {
     this.offset ??= performance.now() - audioTime * 1000
     const midi = frame.frequency > 0 ? hzToMidi(frame.frequency) : 0
     let visualMidi = midi
-    if (frame.isLikelyReference) {
+    // The hop meter is newer than the 64 ms pitch window. True silence ends
+    // the trace immediately, while an audible unconfirmed jump can be bridged.
+    const breakTrace = frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold
+      || (frame.rms < 0.0005 && frame.peak < 0.0012)
+    if (breakTrace) {
       this.lastVoice = undefined
-      this.lowerPitchSince = undefined
     } else if (frame.frequency > 0) {
       const previous = this.lastVoice
-      if (previous && frame.timestamp - previous.timestamp < 0.12) {
+      if (previous && (frame.timestamp - previous.timestamp) * 1000 < voiceBridgeMs) {
         const change = midi - previous.visualMidi
-        if (change < -7) {
-          this.lowerPitchSince ??= frame.timestamp
-          if (frame.timestamp - this.lowerPitchSince < 0.048) visualMidi = previous.visualMidi
-        } else {
-          this.lowerPitchSince = undefined
-          visualMidi = previous.visualMidi + change * (Math.abs(change) < 1.5 ? 0.55 : 0.86)
-        }
-      } else {
-        this.lowerPitchSince = undefined
+        if (Math.abs(change) < 1.5) visualMidi = previous.visualMidi + change * 0.55
       }
     }
-    this.latest = { ...frame, time: this.offset + frame.timestamp * 1000, midi, visualMidi }
-    if (!frame.isLikelyReference && frame.frequency > 0) this.lastVoice = this.latest
+    this.latest = { ...frame, time: this.offset + frame.timestamp * 1000, midi, visualMidi, breakTrace }
+    if (!breakTrace && frame.frequency > 0) this.lastVoice = this.latest
     this.frames[this.cursor] = this.latest
     this.cursor = (this.cursor + 1) % this.length
   }
@@ -87,7 +83,6 @@ export class PitchHistory {
     this.latest = undefined
     this.offset = undefined
     this.lastVoice = undefined
-    this.lowerPitchSince = undefined
     this.cursor = 0
   }
 }
@@ -108,6 +103,7 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [settings, setSettings] = useState(defaultSettings)
   const [ready, setReady] = useState(false)
   const [clips, setClips] = useState<Clip[]>([])
+  const unsavedClips = useRef(new Set<string>())
   const [progress, setProgress] = useState<DailyProgress[]>([])
   const [notice, setNotice] = useState<Notice>()
   const [mic, setMic] = useState<MicState>('off')
@@ -441,11 +437,12 @@ export function useStudio(tab: Tab, checking: boolean) {
         }
         try {
           await repository.saveClip(clip)
-          setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
           setClipSaved(true)
         } catch {
-          setNotice('storageFailed')
+          unsavedClips.current.add(clip.id)
+          setNotice('clipUnsaved')
         }
+        setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
       }, () => setNotice('recordingFailed')).finally(() => {
         activeRecording.current = undefined
         savingRecording.current = undefined
@@ -460,12 +457,22 @@ export function useStudio(tab: Tab, checking: boolean) {
     synth.current?.stopAll()
     engine.stopMic()
     await Promise.all([savingRecording.current, flushProgress()])
+    if (!unsavedClips.current.size) return true
+    setNotice('clipUnsaved')
+    return false
+  }
+
+  function forgetUnsaved(id: string) {
+    if (unsavedClips.current.delete(id) && !unsavedClips.current.size) {
+      setNotice(current => current === 'clipUnsaved' ? undefined : current)
+    }
   }
 
   async function renameClip(clip: Clip, label: string) {
     try {
       const updated = { ...clip, label }
       await repository.saveClip(updated)
+      forgetUnsaved(clip.id)
       setClips(current => current.map(item => item.id === clip.id ? updated : item))
       return true
     } catch {
@@ -476,7 +483,8 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   async function deleteClip(id: string) {
     try {
-      await repository.deleteClip(id)
+      if (unsavedClips.current.has(id)) forgetUnsaved(id)
+      else await repository.deleteClip(id)
       setClips(current => current.filter(clip => clip.id !== id))
       return true
     } catch {
@@ -524,6 +532,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
     recording, recordedAt, clipSaved, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
+    isClipUnsaved: (id: string) => unsavedClips.current.has(id),
     progress, trackedRange, flushProgress, resetProgress,
   }
 }

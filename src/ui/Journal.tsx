@@ -13,6 +13,7 @@ function extension(mimeType: string) {
 function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
   const { copy } = studio
   const { t } = copy
+  const unsaved = studio.isClipUnsaved(clip.id)
   const [playback, setPlayback] = useState<{ source: Blob; url: string }>()
   const url = playback?.source === clip.blob ? playback.url : ''
   const [label, setLabel] = useState(clip.label)
@@ -53,9 +54,12 @@ function ClipRow({ clip, studio }: { clip: Clip; studio: Studio }) {
         setBusy(false)
       }}>
         <input aria-label={t.clipLabel} maxLength={100} value={label} onChange={event => setLabel(event.currentTarget.value)} />
-        {label !== clip.label && <button type="submit" disabled={!label.trim() || busy}>{t.saveLabel}</button>}
+        {(unsaved || label !== clip.label) && <button type="submit" disabled={!label.trim() || busy}>
+          {unsaved ? t.retrySave : t.saveLabel}
+        </button>}
       </form>
       <p className="secondary small">{copy.date(clip.createdAt)} · {copy.clock(Math.round(clip.durationMs / 1000))}</p>
+      {unsaved && <p role="status">{t.clipUnsaved}</p>}
     </div>
     {url && <audio src={url} controls preload="metadata" aria-label={t.clipPlayer(clip.label)}
       onPlay={() => {

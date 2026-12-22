@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { ContinuousPitchDetector, MpmDetector, SpikeProtector, VoiceTelemetry } from '../src/audio/mpm'
 import { centsBetween, midiToHz } from '../src/audio/pitchMath'
+import { PitchLowPass } from '../src/audio/pitchLowPass'
+
+it.each([44100, 48000, 96000])('filters alias images of A4 before MPM at %i Hz', rate => {
+  const stride = Math.round(rate / 16000)
+  const analysisRate = rate / stride
+  const detector = new ContinuousPitchDetector(analysisRate)
+  for (const hz of [440, analysisRate - 440]) {
+    const filter = new PitchLowPass(stride)
+    const samples = new Float32Array(Math.ceil(analysisRate * 0.064))
+    for (let i = 0; i < samples.length * stride; i++) {
+      const value = filter.filter(Math.sin(2 * Math.PI * hz * i / rate))
+      if ((i + 1) % stride === 0) samples[(i + 1) / stride - 1] = value
+    }
+    const result = { frequency: 0, clarity: 0, rms: 0, peak: 0 }
+    detector.detect(samples, result, 0)
+    expect(result.frequency).toBeCloseTo(hz === 440 ? 440 : 0, 0)
+  }
+})
 
 function signal(rate: number, frequency: number, partials: number[], noise = 0, dc = 0) {
   let seed = 0x8954
@@ -200,6 +218,26 @@ describe('live voice telemetry', () => {
     expect(read(new Float32Array(ringing.length)).brightness).toBe(0)
   })
 
+  it.each([64, 65.406, 70, 73.416])('protects a rich modal %f Hz fundamental from fry suppression', hz => {
+    const audio = Float32Array.from({ length: rate * 0.6 }, (_, i) => {
+      let sum = 0
+      for (let h = 1; h <= 8; h++) sum += 0.035 * 0.9 ** h * Math.cos(2 * Math.PI * hz * h * i / rate)
+      return sum
+    })
+    const protector = new SpikeProtector()
+    telemetry.reset()
+    pitch.reset()
+    for (let end = rate * 0.16; end <= audio.length; end += rate * 0.016) {
+      const recent = audio.subarray(end - rate * 0.064, end)
+      pitch.detect(recent, frame, end / rate)
+      const candidate = frame.frequency
+      frame.frequency = protector.update(candidate)
+      telemetry.update(recent, frame, audio.subarray(end - rate * 0.16, end), candidate)
+      expect(frame.vocalFry).toBeLessThan(0.55)
+      if (end > rate * 0.21) expect(frame.frequency).toBeCloseTo(hz, 1)
+    }
+  })
+
   it.each([20, 38, 65])('confirms a sustained %i Hz pulse train and then clears it on silence', frequency => {
     const centers = Array.from({ length: Math.floor(frequency * 0.55) }, (_, i) =>
       0.007 + i / frequency + (i % 3 - 1) * (frequency === 38 ? 0.0025 : 0))
@@ -220,6 +258,15 @@ describe('live voice telemetry', () => {
       expect(read(signal(rate, 45, [0.2]), i * 0.016).vocalFry).toBe(0)
       expect(read(signal(rate, 220, [0.2, 0.12]), i * 0.016).vocalFry).toBe(0)
     }
+  })
+
+  it('still detects sustained irregular creak without a modal fundamental', () => {
+    const centers: number[] = []
+    const spacing = [0.021, 0.036, 0.023, 0.039]
+    for (let time = 0.008; time < 0.65; time += spacing[centers.length % spacing.length]) centers.push(time)
+    const readings = readPulseTrain(0.9, centers)
+    expect(readings.slice(6, 28).filter(value => value >= 0.55).length).toBeGreaterThan(12)
+    expect(readings.at(-1)).toBe(0)
   })
 
   it('lets sustained low-rate pulses override a spurious high MPM estimate', () => {

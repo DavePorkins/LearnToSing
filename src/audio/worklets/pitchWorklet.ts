@@ -1,5 +1,6 @@
 import { ContinuousPitchDetector, SpikeProtector, vocalFryThreshold, VoiceTelemetry } from '../mpm'
 import { ReferenceCanceller } from '../nlms'
+import { PitchLowPass } from '../pitchLowPass'
 import { referenceFrequency, VoiceDiscriminator } from '../voiceDiscriminator'
 import type { ReferenceFilter } from '../micOptions'
 import { speakerReferenceGuardSec } from '../pitchProtocol'
@@ -41,8 +42,8 @@ class PitchWorklet extends AudioWorkletProcessor {
   private pcmCount = 0
   private hopCount = 0
   private strideCount = 0
-  private strideSum = 0
-  private referenceSum = 0
+  private readonly micLowPass = new PitchLowPass(this.stride)
+  private readonly referenceLowPass = new PitchLowPass(this.stride)
   private nativeEnergy = 0
   private nativePeak = 0
   private referenceFilter: ReferenceFilter = 'off'
@@ -96,18 +97,14 @@ class PitchWorklet extends AudioWorkletProcessor {
 
       this.nativeEnergy += value * value
       this.nativePeak = Math.max(this.nativePeak, Math.abs(value))
-      // Box-filter the downsampled signal to keep the NSDF cost off the full-rate render path.
-      this.strideSum += value
-      this.referenceSum += reference?.[index] ?? 0
+      // Match the phase delay of the two NLMS inputs, including during reference tails.
+      const mic = this.micLowPass.filter(value)
+      const ref = this.referenceLowPass.filter(reference?.[index] ?? 0)
       if (++this.strideCount === this.stride) {
-        const mic = this.strideSum / this.stride
-        this.analysis[this.analysisWrite] = cancelReference
-          ? this.canceller.process(mic, this.referenceSum / this.stride) : mic
+        this.analysis[this.analysisWrite] = cancelReference ? this.canceller.process(mic, ref) : mic
         this.analysisWrite = (this.analysisWrite + 1) % this.analysis.length
         if (this.analysisCount < this.analysis.length) this.analysisCount++
         this.strideCount = 0
-        this.strideSum = 0
-        this.referenceSum = 0
       }
 
       if (++this.hopCount === this.hop) {
@@ -130,10 +127,11 @@ class PitchWorklet extends AudioWorkletProcessor {
             this.discriminator.reset()
           }
           this.hadReference = tone !== undefined
-          frame.frequency = this.spikeProtector.update(frame.isLikelyReference ? 0 : frame.frequency)
+          const candidate = frame.isLikelyReference ? 0 : frame.frequency
+          frame.frequency = this.spikeProtector.update(candidate)
           const samples = recovered ? this.discriminator.filteredPitch : this.pitchWindow
           const pulses = !recovered && this.analysisCount === this.analysis.length ? this.ordered : samples
-          this.telemetry.update(samples, frame, pulses)
+          this.telemetry.update(samples, frame, pulses, candidate)
           if (frame.vocalFry >= vocalFryThreshold) this.spikeProtector.reset()
         }
         frame.rms = Math.sqrt(this.nativeEnergy / this.hop)

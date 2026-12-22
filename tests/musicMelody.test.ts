@@ -82,7 +82,91 @@ function addDeterministicNoise(target: Float32Array, amplitude: number, seed = 1
   }
 }
 
+function mix(...frequencies: number[]) {
+  const samples = new Float32Array(fftSize)
+  frequencies.forEach((hz, i) => addHarmonicTone(samples, hz, 0.18 / (1 + i * 0.6)))
+  return spectrumDbFromSignal(samples)
+}
+
 describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
+  it('lets an unobserved lead expire even when new distant peaks keep alternating', () => {
+    const tracker = new MusicMelodyTracker()
+    const initial = mix(220)
+    const others = [mix(370), mix(554)]
+    tracker.analyze(initial, sampleRate, fftSize, 0)
+    const lead = tracker.analyze(initial, sampleRate, fftSize, 20)
+    expect(lead.frequency).toBeCloseTo(220, 0)
+    for (let i = 1; i <= 40; i++) {
+      const current = tracker.analyze(others[i % 2], sampleRate, fftSize, 20 + i * 20)
+      if (i < 6) {
+        expect(current.frequency).toBe(lead.frequency)
+        expect(current.lastObservedMs).toBe(20)
+        expect(current.confidence).toBeCloseTo(lead.confidence * (1 - i / 6))
+      } else {
+        expect(current.frequency).toBe(0)
+        expect(current.confidence).toBe(0)
+      }
+    }
+  })
+
+  it.each([16, 33])('times jumps in ms with a %i ms interval', interval => {
+    const tracker = new MusicMelodyTracker()
+    const a = mix(220)
+    const b = mix(370)
+    tracker.analyze(a, sampleRate, fftSize, 0)
+    tracker.analyze(a, sampleRate, fftSize, interval)
+    for (let elapsed = 0; elapsed < 90; elapsed += interval) {
+      const result = tracker.analyze(b, sampleRate, fftSize, 2 * interval + elapsed)
+      expect(Math.abs(result.frequency - (elapsed < 40 ? 220 : 370))).toBeLessThan(3)
+    }
+  })
+
+  it.each([[220, 370], [261.63, 329.63], [220, 329.63, 415.30]])('tracks separate stable notes starting at %f Hz', (...notes) => {
+    const tracker = new MusicMelodyTracker()
+    const bins = mix(...notes)
+    for (let i = 0; i <= 8; i++) {
+      const result = tracker.analyze(bins, sampleRate, fftSize, i * 20)
+      if (i < 4) expect(result.secondary).toHaveLength(0)
+      else {
+        const detected = [result.frequency, ...result.secondary.map(side => midiToHz(side.midi))]
+        expect(detected).toHaveLength(notes.length)
+        for (const note of notes) expect(detected.some(hz => Math.abs(centsBetween(hz, note)) < 35)).toBe(true)
+      }
+    }
+  })
+
+  it.each([[220, 330], [220, 370], [440, 659.3]])('does not merge two pure tones at %f and %f Hz into a phantom bass', (a, b) => {
+    const tracker = new MusicMelodyTracker()
+    const signal = new Float32Array(fftSize)
+    addHarmonicTone(signal, a, 0.18, 1)
+    addHarmonicTone(signal, b, 0.12, 1)
+    const bins = spectrumDbFromSignal(signal)
+    for (let i = 0; i < 6; i++) tracker.analyze(bins, sampleRate, fftSize, i * 20)
+    const result = tracker.analyze(bins, sampleRate, fftSize, 120)
+    const detected = [result.frequency, ...result.secondary.map(side => midiToHz(side.midi))]
+    expect(detected).toHaveLength(2)
+    for (const note of [a, b]) expect(detected.some(hz => Math.abs(centsBetween(hz, note)) < 35)).toBe(true)
+  })
+
+  it.each([110, 165, 220, 330, 440, 523.25])('does not duplicate harmonics of a single %f Hz source', hz => {
+    const tracker = new MusicMelodyTracker()
+    const bins = mix(hz)
+    for (let i = 0; i <= 8; i++) {
+      expect(tracker.analyze(bins, sampleRate, fftSize, i * 20).secondary).toEqual([])
+    }
+  })
+
+  it('fades a lost secondary without refreshing it from the continuing melody', () => {
+    const tracker = new MusicMelodyTracker()
+    const duet = mix(220, 370)
+    const solo = mix(220)
+    for (let i = 0; i < 6; i++) tracker.analyze(duet, sampleRate, fftSize, i * 20)
+    const last = tracker.analyze(duet, sampleRate, fftSize, 120)
+    const fading = tracker.analyze(solo, sampleRate, fftSize, 160)
+    expect(fading.secondary[0].confidence).toBeCloseTo(last.secondary[0].confidence / 2)
+    expect(tracker.analyze(solo, sampleRate, fftSize, 200).secondary).toEqual([])
+  })
+
   it('tracks a lead vocal melody cleanly through bass, accompaniment chord, and drum noise', () => {
     const tracker = new MusicMelodyTracker()
     const melodyMidis = [60, 64, 67, 69] // C4 -> E4 -> G4 -> A4

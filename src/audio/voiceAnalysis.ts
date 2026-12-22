@@ -1,5 +1,6 @@
 import { MpmDetector, SpikeProtector, vocalFryThreshold, VoiceTelemetry } from './mpm'
 import type { PitchEstimate, VoiceFeatures } from './mpm'
+import { PitchLowPass } from './pitchLowPass'
 
 export type VibratoStatus = 'none' | 'healthy' | 'slow-wobble' | 'fast-tremolo'
 export type OnsetKind = 'none' | 'soft' | 'balanced' | 'hard'
@@ -638,10 +639,11 @@ export function analyzePcmClip(samples: Float32Array, sampleRate: number): ClipA
   const pitchSize = Math.ceil(analysisRate * 0.064)
   const frySize = Math.ceil(analysisRate * 0.16)
   const reduced = new Float32Array(Math.floor(samples.length / stride))
+  const filter = new PitchLowPass(stride)
   for (let i = 0; i < reduced.length; i++) {
-    let sum = 0
-    for (let j = 0; j < stride; j++) sum += samples[i * stride + j]
-    reduced[i] = sum / stride
+    let filtered = 0
+    for (let j = 0; j < stride; j++) filtered = filter.filter(samples[i * stride + j])
+    reduced[i] = filtered
   }
   const pitch: PitchEstimate & VoiceFeatures = {
     frequency: 0, clarity: 0, rms: 0, peak: 0, brightness: 0, vocalFry: 0, stability: 0,
@@ -665,8 +667,9 @@ export function analyzePcmClip(samples: Float32Array, sampleRate: number): ClipA
     const pitchWindow = reduced.subarray(Math.max(0, reducedEnd - pitchSize), reducedEnd)
     const fryWindow = reduced.subarray(Math.max(0, reducedEnd - frySize), reducedEnd)
     detector.detect(pitchWindow, pitch)
-    pitch.frequency = spikeProtector.update(pitch.frequency)
-    telemetry.update(pitchWindow, pitch, fryWindow)
+    const candidate = pitch.frequency
+    pitch.frequency = spikeProtector.update(candidate)
+    telemetry.update(pitchWindow, pitch, fryWindow, candidate)
     if (pitch.vocalFry >= vocalFryThreshold) spikeProtector.reset()
     frame = analyzer.analyze(samples.subarray(Math.max(0, end - fftSize), end), pitch.frequency, pitch.clarity,
       end / sampleRate, frame)

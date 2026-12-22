@@ -54,11 +54,11 @@ describe('recording finalization', () => {
     await capture.finished
   })
 
-  it('captures lossless 16-bit PCM WAV when lossless quality is selected', async () => {
+  it('starts the incoming port itself when capturing lossless 16-bit PCM WAV', async () => {
     const create = vi.fn(() => new TestRecorder())
     vi.stubGlobal('MediaRecorder', Object.assign(create, { isTypeSupported: () => true }))
     const channel = new MessageChannel()
-    channel.port1.start()
+    const start = vi.spyOn(channel.port1, 'start')
     channel.port2.onmessage = ({ data }) => {
       if (data.type !== 'record-stop') return
       channel.port2.postMessage({ type: 'record-chunk', samples: new Float32Array([0.25, -0.25]), length: 2 })
@@ -66,6 +66,7 @@ describe('recording finalization', () => {
     }
     try {
       const capture = startRecording({ stream: {} as MediaStream, port: channel.port1, sampleRate: 48000 }, 'lossless')
+      expect(start).toHaveBeenCalledOnce()
       capture.stop()
       const { blob } = await capture.finished
       expect(create).not.toHaveBeenCalled()
@@ -121,7 +122,6 @@ describe('recording finalization', () => {
   it('encodes the last PCM chunk from browsers without a supported MediaRecorder', async () => {
     vi.stubGlobal('MediaRecorder', undefined)
     const channel = new MessageChannel()
-    channel.port1.start()
     channel.port2.onmessage = ({ data }) => {
       if (data.type !== 'record-stop') return
       channel.port2.postMessage({ type: 'record-chunk', samples: new Float32Array([0.5, -0.5, 0]), length: 2 })

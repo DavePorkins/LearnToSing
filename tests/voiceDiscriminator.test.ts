@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { centsBetween, midiToHz } from '../src/audio/pitchMath'
+import { centsBetween, hzToMidi, midiToHz } from '../src/audio/pitchMath'
 import type { PitchCommand, PitchFrame, PitchMessage } from '../src/audio/pitchProtocol'
 import { defaultTrainerConfig, trainerCueDurationSec, trainerPlaybackMode, WaitForMeTrainer } from '../src/curriculum/trainer'
 import { ProgressTracker } from '../src/storage/progress'
@@ -35,12 +35,12 @@ function command(worklet: WorkletHost, data: PitchCommand) {
   worklet.port.onmessage({ data })
 }
 
-function simulate(mode: 'off' | 'aec' | 'nlms', render: (time: number) => [number, number],
+function simulate(mode: 'off' | 'speaker' | 'aec' | 'nlms', render: (time: number) => [number, number],
   reference = { targetHz: speakerHz, glideEnd: 0, stopAt: Infinity }, duration = 2) {
   vi.stubGlobal('currentFrame', 0)
   const worklet = new PitchWorklet()
   command(worklet, { type: 'reference-filter', mode })
-  command(worklet, { type: 'reference-tone', id: 1, referenceHz: speakerHz, at: 0, ...reference })
+  command(worklet, { type: 'reference-tone', id: 1, referenceHz: reference.glideEnd ? speakerHz : reference.targetHz, at: 0, ...reference })
   const mic = new Float32Array(128)
   const speaker = new Float32Array(128)
   for (let start = 0; start + mic.length <= rate * duration; start += mic.length) {
@@ -67,6 +67,24 @@ function trainerForG3() {
 }
 
 describe('speaker mode pitch worklet', () => {
+  it.each([[speakerHz, 1.7, 0], [speakerHz, 2, 0], [65.406, 2, 0], [440, 2, 1.5], [220, 1.7, 0.8]])(
+    'rejects a %f Hz speaker level increase by a factor of %f at phase %f', (hz, factor, phase) => {
+      const frames = simulate('speaker', time => {
+        const reference = 0.1 * Math.sin(2 * Math.PI * hz * time + phase)
+        return [reference * (time < 0.5 ? 1 : factor), reference]
+      }, { targetHz: hz, glideEnd: 0, stopAt: Infinity })
+      const target = Math.round(hzToMidi(hz))
+      const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, minMidi: target, maxMidi: target, holdMs: 350 })
+      trainer.setPlayback(trainerPlaybackMode('speaker', true), 0.2)
+      expect(frames.some(frame => trainer.observe(frame))).toBe(false)
+      expect(frames.every(frame => frame.frequency === 0)).toBe(true)
+    })
+
+  it('rejects a 15560 Hz sine before it can alias to 440 Hz', () => {
+    const frames = simulate('off', time => [Math.sin(2 * Math.PI * 15560 * time), 0])
+    expect(frames.every(frame => frame.frequency === 0)).toBe(true)
+  })
+
   it.each([
     ['aec', 0, false],
     ['aec', 0.08, false],

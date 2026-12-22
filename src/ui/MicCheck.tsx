@@ -76,7 +76,7 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
         setResults({})
       }
     })
-    return () => { unbindFrames(); unbindState() }
+    return () => { unbindFrames(); unbindState(); engine.setCalibrating(false) }
   }, [engine])
 
   useEffect(() => {
@@ -84,10 +84,11 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
     const update = () => {
       const session = calibration.current
       if (!session) return
-      const seconds = Math.min(calibrationSeconds, engine.currentTime - session.startedAt)
+      const seconds = Math.max(0, Math.min(calibrationSeconds, engine.currentTime - session.startedAt))
       setElapsed(seconds)
       setResults(session.readings())
       if (seconds >= calibrationSeconds) {
+        engine.setCalibrating(false)
         calibration.current = undefined
         setCheckStart(undefined)
       }
@@ -102,7 +103,9 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
     const active = mic === 'on' || await studio.beginMic()
     if (!mounted.current) return
     if (active) {
-      const startedAt = engine.currentTime
+      engine.setCalibrating(true)
+      // Discard the gain ramp and the first partially pre-calibration hop.
+      const startedAt = engine.currentTime + 0.08
       calibration.current = new MicCalibration(startedAt)
       setCheckStart(startedAt)
       setElapsed(0)
@@ -164,7 +167,7 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
         </select>
       </label>
       <label className="range-label"><span>{t.gain}<output>{t.gainValue(options.gainDb)}</output></span>
-        <input type="range" min={-12} max={30} value={options.gainDb}
+        <input type="range" min={-12} max={30} value={options.gainDb} disabled={running}
           onChange={event => studio.updateMic({ ...options, gainDb: Number(event.currentTarget.value) })} />
       </label>
       <label className="range-label"><span>{t.gate}<output>{options.gateDb <= -80 ? t.gateOff : t.db(copy.number(options.gateDb))}</output></span>

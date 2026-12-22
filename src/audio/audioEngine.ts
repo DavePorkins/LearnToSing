@@ -60,6 +60,7 @@ export class AudioEngine {
   private readonly referenceTones = new Map<number, ReferenceTone>()
   private options = { ...defaultMicOptions }
   private musicMode = false
+  private calibrating = false
   private state: MicState = 'off'
 
   get isMusicMode() { return this.musicMode }
@@ -67,9 +68,26 @@ export class AudioEngine {
   setMusicMode(enabled: boolean) {
     if (this.musicMode === enabled) return
     this.musicMode = enabled
+    this.resetLeveler()
+    this.session?.analyzer.reset()
+    this.lastAnalysisAt = -Infinity
     const session = this.session
     if (!session) return
     session.input.gain.setTargetAtTime(gainFromDb(this.effectiveInputGainDb()), this.currentTime, 0.03)
+  }
+
+  setCalibrating(active: boolean) {
+    this.calibrating = active
+    if (active) this.resetLeveler()
+  }
+
+  private resetLeveler() {
+    this.boostDb = 0
+    const gain = this.session?.leveler.gain
+    if (!gain) return
+    const now = this.currentTime
+    gain.cancelScheduledValues(now)
+    gain.setTargetAtTime(1, now, 0.01)
   }
 
   private effectiveInputGainDb() {
@@ -277,6 +295,7 @@ export class AudioEngine {
 
   stopMic(state: MicState = 'off') {
     ++this.generation
+    this.calibrating = false
     this.emitState(state)
     const session = this.session
     this.session = undefined
@@ -375,16 +394,18 @@ export class AudioEngine {
     track.addEventListener('ended', () => {
       if (this.session === session) this.stopMic('interrupted')
     }, { once: true })
-    worklet.addEventListener('processorerror', () => {
+    const interrupt = () => {
       if (this.session === session) this.stopMic('interrupted')
-    }, { once: true })
+    }
+    worklet.addEventListener('processorerror', interrupt, { once: true })
+    recorder.addEventListener('processorerror', interrupt, { once: true })
     worklet.port.onmessage = ({ data }: MessageEvent<PitchMessage>) => {
       if (this.session !== session) return
       if (data.type === 'snapshot') this.snapshots.get(data.id)?.(data)
       if (data.type === 'frame') {
         this.updateDynamics(session, data.frame)
         for (const listener of this.frameListeners) listener(data.frame)
-        if (this.analysisListeners.size > 0 && data.frame.timestamp - this.lastAnalysisAt >= 0.032) {
+        if (!this.musicMode && this.analysisListeners.size > 0 && data.frame.timestamp - this.lastAnalysisAt >= 0.032) {
           this.lastAnalysisAt = data.frame.timestamp
           session.analyser.getFloatTimeDomainData(session.analysisBuffer)
           const frequency = data.frame.isLikelyReference ? 0 : data.frame.frequency
@@ -405,14 +426,14 @@ export class AudioEngine {
     const elapsed = this.previousFrame ? Math.min(0.1, timestamp - this.previousFrame) : 0.016
     this.previousFrame = timestamp
     const levelDb = dbFromGain(rms)
-    if (this.options.autoLevel) {
+    if (this.options.autoLevel && !this.calibrating) {
       // Adaptive smart preamp: smoothly lifts quiet raw phone mics (e.g. Android UNPROCESSED)
       // up to a healthy -16 dBFS without pumping noise in silence or distorting loud voices.
       let nextBoost = this.boostDb
       if (peak > 0.78) {
         nextBoost = Math.max(-6, this.boostDb - elapsed * 32)
       } else if (!frame.isLikelyReference && !frame.referenceActive) {
-        const activeSignal = peak >= 0.008 || (frequency > 0 && clarity >= 0.55)
+        const activeSignal = peak >= 0.004 || (frequency > 0 && clarity >= 0.55)
         if (activeSignal && levelDb < -17 && peak < 0.52) {
           const headroomDb = Math.max(0, -4 - dbFromGain(peak))
           const neededDb = Math.min(20 - this.boostDb, -16 - levelDb, headroomDb)

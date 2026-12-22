@@ -119,6 +119,7 @@ function recordPcm({ port, sampleRate }: RecordingInput): ActiveRecording {
       }
     }
     port.addEventListener('message', receive)
+    port.start()
     port.postMessage({ type: 'record-start' } satisfies PitchCommand)
   })
   return {

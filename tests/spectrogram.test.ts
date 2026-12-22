@@ -30,7 +30,9 @@ function setup(fillBins: (bins: Float32Array) => void = () => {}) {
     drawImage, painted, readSpectrum,
     draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true, sensitive = false) {
       time = micOn ? now : undefined
-      spectrogram.draw(context, plot, range, now, duration, mode, sensitive)
+      const sample = spectrogram.update(now, mode, sensitive)
+      spectrogram.draw(context, plot, range, now, duration)
+      return sample
     },
   }
 }
@@ -38,6 +40,15 @@ function setup(fillBins: (bins: Float32Array) => void = () => {}) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('live spectrogram', () => {
+  it('shares each new 20 ms capture with the melody tracker exactly once', () => {
+    const view = setup(bins => { bins[20] = -36 })
+    const first = view.draw(100)
+    expect(first?.binsDb[20]).toBe(-36)
+    expect(view.draw(117)).toBeUndefined()
+    expect(view.draw(133)?.binsDb).toBe(first?.binsDb)
+    expect(view.readSpectrum).toHaveBeenCalledTimes(2)
+  })
+
   it('maps the fundamental and harmonic bins to the same MIDI and time coordinates as the note grid', () => {
     const harmonics = [48, 60, 67, 72, 76]
     const view = setup(bins => {

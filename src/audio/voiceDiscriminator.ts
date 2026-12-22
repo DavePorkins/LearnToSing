@@ -84,10 +84,10 @@ export class VoiceDiscriminator {
     const stepUp = this.baselineRms > 0 && frame.rms > Math.max(this.baselineRms * 1.22, this.baselineRms + minRms)
     const richer = ratio > Math.max(0.018, this.baselineRatio + 0.014, this.baselineRatio * 1.35)
       && overtones > minRms * minRms
-    const strongStepUp = stepUp && frame.rms > 1.65 * this.baselineRms
     // At unison the notch would remove both fundamentals. Keep the unfiltered
     // pitch whenever the mic signal plausibly contains a voice, even a steady one.
-    if (matches && !gliding && (richer || strongStepUp || (stepUp && spread >= 1.5))) return false
+    // A gain change alone can be caused by moving the loudspeaker.
+    if (matches && !gliding && (richer || (stepUp && spread >= 1.5))) return false
     // Near unison, require both harmonic evidence and a level above the speaker baseline.
     if (!gliding && Math.abs(offset) <= nearUnisonTolerance && richer
       && frame.rms > Math.max(this.baselineRms * 1.08, minRms * 3)) return false
@@ -108,6 +108,9 @@ export class VoiceDiscriminator {
     this.detector.detect(this.filteredPitch, this.residual)
     const residualHz = this.residual.frequency
     if (residualHz > 0 && this.residual.rms >= minRms && this.residual.clarity >= 0.78
+      // The notch rings slightly detuned at level steps. Near-unison voice
+      // evidence was already checked above on the unfiltered waveform.
+      && Math.abs(centsBetween(residualHz, referenceHz)) > nearUnisonTolerance
       && !(gliding && residualHz >= glideLow && residualHz <= glideHigh)
       && !this.matchesReference(residualHz, tone, referenceHz, time, otherTones)) {
       frame.frequency = residualHz
@@ -125,15 +128,16 @@ export class VoiceDiscriminator {
     this.cursor = (this.cursor + 1) % this.pitchHistory.length
     let low = Infinity
     let high = -Infinity
-    let count = 0
+    let displaced = 0
     for (let i = 0; i < this.pitchHistory.length; i++) {
       const cents = this.pitchHistory[i]
       if (!Number.isFinite(cents)) continue
       low = Math.min(low, cents)
       high = Math.max(high, cents)
-      count++
+      if (Math.abs(cents) >= 1) displaced++
     }
-    return count >= 4 ? high - low : 0
+    // A gain step perturbs MPM only while it crosses the 64 ms window.
+    return displaced >= 5 ? high - low : 0
   }
 
   private matchesReference(hz: number, selected: ReferenceTone, referenceHz: number, time: number,

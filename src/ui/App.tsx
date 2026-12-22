@@ -74,7 +74,11 @@ export function App() {
   const refresh = <button type="button" className={'icon-button refresh-button' + (updateReady ? ' update-ready' : '')}
     aria-label={refreshLabel} title={refreshLabel} disabled={refreshing} onClick={() => {
       setRefreshing(true)
-      void studio.prepareRefresh().then(refreshPwaApp)
+      void studio.prepareRefresh().then(canReload => {
+        if (canReload) return refreshPwaApp()
+        setRefreshing(false)
+        setTab('journal')
+      })
     }}><HeaderIcon className={refreshing ? 'spin' : undefined}>
       <path d="M19.79 7.5A9 9 0 1 0 21 12M19.79 2.5v5h-5" />
     </HeaderIcon></button>

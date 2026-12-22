@@ -85,14 +85,20 @@ export class LiveSpectrogram {
     this.image = this.raster?.createImageData(1, rows)
   }
 
-  draw(context: CanvasRenderingContext2D, plot: PlotBounds, range: { min: number; max: number },
-    now: number, duration: number, mode: ResolvedMode, sensitive = false) {
-    if (!this.raster) return
-    const changedFrom = this.capture(now, sensitive)
+  /** One read per 20 ms slot. The tracker consumes these bins before the next update. */
+  update(now: number, mode: ResolvedMode, sensitive = false) {
+    const frame = Math.floor(now / columnMs) > this.lastSlot ? this.engine.readSpectrum(this.bins) : undefined
+    const slot = frame ? Math.floor(frame.time / columnMs) : -Infinity
+    const changedFrom = frame && slot > this.lastSlot ? this.capture(slot, frame.sampleRate, sensitive) : Infinity
     const repaintFrom = mode === this.mode ? changedFrom : this.firstSlot
     for (let slot = repaintFrom; slot <= this.lastSlot; slot++) this.paintColumn(slot % columns, mode)
     this.mode = mode
+    if (frame && changedFrom !== Infinity) return { ...frame, binsDb: this.bins }
+  }
 
+  draw(context: CanvasRenderingContext2D, plot: PlotBounds, range: { min: number; max: number },
+    now: number, duration: number) {
+    if (!this.raster) return
     const start = Math.max(now - duration, this.firstSlot * columnMs)
     const end = Math.min(now, (this.lastSlot + 1) * columnMs)
     const high = Math.min(range.max, maxMidi + 0.5 / rowsPerSemitone)
@@ -111,14 +117,9 @@ export class LiveSpectrogram {
     context.restore()
   }
 
-  private capture(now: number, sensitive: boolean) {
-    if (Math.floor(now / columnMs) <= this.lastSlot) return Infinity
-    const frame = this.engine.readSpectrum(this.bins)
-    if (!frame) return Infinity
-    const slot = Math.floor(frame.time / columnMs)
-    if (slot <= this.lastSlot) return Infinity
-    if (frame.sampleRate !== this.sampleRate) {
-      this.sampleRate = frame.sampleRate
+  private capture(slot: number, sampleRate: number, sensitive: boolean) {
+    if (sampleRate !== this.sampleRate) {
+      this.sampleRate = sampleRate
       for (let row = 0; row < rows; row++) {
         this.rowBins[row] = midiToHz(maxMidi - row / rowsPerSemitone) * micFftSize / this.sampleRate
       }

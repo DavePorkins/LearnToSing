@@ -1,8 +1,23 @@
 import { midiToHz } from './pitchMath'
 
+export const musicHoldMs = 120
+
+export interface MusicSideTone {
+  midi: number
+  confidence: number
+}
+
+interface SideTrack extends MusicSideTone {
+  since: number
+  observed: number
+}
+
 export interface MusicMelodyFrame {
   /** Timestamp in milliseconds (matches performance.now() clock). */
   time: number
+  /** Does not advance when the previous note is merely being held for display. */
+  lastObservedMs: number
+  secondary: readonly MusicSideTone[]
   /** Tracked lead melody frequency in Hz, or 0 when unvoiced/noise. */
   frequency: number
   /** Continuous MIDI note number, or 0 when unvoiced. */
@@ -44,22 +59,20 @@ export class MusicMelodyTracker {
   private readonly candidateMidis = new Float64Array(candidateCount)
   private readonly candidateFreqs = new Float64Array(candidateCount)
   private readonly rawSalience = new Float32Array(candidateCount)
-  private readonly biasedSalience = new Float32Array(candidateCount)
   private readonly centroidRatios = new Float32Array(candidateCount)
+  private readonly sideScores = new Float32Array(candidateCount)
+  private readonly sides: SideTrack[] = []
 
   private sanitized = new Float32Array(0)
   private prefix = new Float64Array(0)
   private roughFloor = new Float32Array(0)
   private prominence = new Float32Array(0)
 
-  private activeMidi = 0
-  private visualMidi = 0
-  private lastVoicedMs = -Infinity
+  private lead?: MusicMelodyFrame
   private pendingMidi = 0
   private pendingMs = -Infinity
-  private jumpCandidateMidi = 0
-  private jumpCandidateCount = 0
-  private stableCount = 0
+  private stableSince = 0
+  private lastSampleMs = -Infinity
 
   constructor() {
     for (let i = 0; i < candidateCount; i++) {
@@ -70,19 +83,22 @@ export class MusicMelodyTracker {
   }
 
   reset() {
-    this.activeMidi = 0
-    this.visualMidi = 0
-    this.lastVoicedMs = -Infinity
+    this.lead = undefined
+    this.sides.length = 0
     this.pendingMidi = 0
     this.pendingMs = -Infinity
-    this.jumpCandidateMidi = 0
-    this.jumpCandidateCount = 0
-    this.stableCount = 0
+    this.lastSampleMs = -Infinity
   }
 
   analyze(binsDb: Float32Array, sampleRate: number, fftSize: number, timeMs: number): MusicMelodyFrame {
+    if (timeMs < this.lastSampleMs || timeMs - this.lastSampleMs >= musicHoldMs) this.reset()
+    this.lastSampleMs = timeMs
+    if (this.lead && timeMs - this.lead.lastObservedMs >= musicHoldMs) this.lead = undefined
+    const previous = this.lead
     const empty = (peakDb = -120): MusicMelodyFrame => ({
       time: timeMs,
+      lastObservedMs: previous?.lastObservedMs ?? -Infinity,
+      secondary: [],
       frequency: 0,
       midi: 0,
       visualMidi: 0,
@@ -114,8 +130,7 @@ export class MusicMelodyTracker {
 
     // Silence gate — allows quiet room-speaker playback down to ~ -88 dBFS peak bin.
     if (vocalPeakDb < -88) {
-      this.pendingMidi = 0
-      this.stableCount = 0
+      this.reset()
       return empty(vocalPeakDb)
     }
 
@@ -157,6 +172,7 @@ export class MusicMelodyTracker {
       let oddSum = 0
       let evenSum = 0
       let h1Prom = 0
+      let strongestPartial = 0
       let activeHarmonics = 0
       let centroidNum = 0
       let centroidDen = 0
@@ -171,6 +187,7 @@ export class MusicMelodyTracker {
         const p = this.prominence[lo] + (this.prominence[lo + 1] - this.prominence[lo]) * frac
         if (h === 1) h1Prom = p
         if (p <= 0) continue
+        strongestPartial = Math.max(strongestPartial, p)
 
         // Keep the singing fundamental band (110–600 Hz) strong so phone/room speakers
         // with weaker bass don't get outscored by 2nd/3rd overtones above 650 Hz.
@@ -192,8 +209,11 @@ export class MusicMelodyTracker {
         sum *= 0.45
       }
 
-      // Guard against isolated single-bin tonal artifacts unless very clear.
-      if (activeHarmonics < 2 && h1Prom < 15) {
+      // Two isolated peaks (e.g. a fifth) also support a phantom common
+      // subharmonic. Require more evidence for an absent fundamental.
+      if (activeHarmonics <= 2 && (h1Prom < 0.4 * strongestPartial || !this.hasPeak(f0 * binScale, limit))) {
+        sum *= 0.25
+      } else if (activeHarmonics < 2 && h1Prom < 15) {
         sum *= 0.55
       }
 
@@ -207,18 +227,16 @@ export class MusicMelodyTracker {
     }
 
     const meanSalience = salienceSum / candidateCount
-    const hasRecentVoice = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 280 && timeMs >= this.lastVoicedMs
 
     let bestIdx = 0
     let bestBiased = -1
     for (let i = 0; i < candidateCount; i++) {
       let score = this.rawSalience[i]
-      if (hasRecentVoice) {
-        const diff = this.candidateMidis[i] - this.activeMidi
+      if (previous) {
+        const diff = this.candidateMidis[i] - previous.midi
         // Smooth continuity preference within ±3 semitones so melody lines resist overtone jumps.
         score *= 1 + 0.30 * Math.exp(-(diff * diff) / (2 * 2.6 * 2.6))
       }
-      this.biasedSalience[i] = score
       if (score > bestBiased) {
         bestBiased = score
         bestIdx = i
@@ -239,99 +257,159 @@ export class MusicMelodyTracker {
     const salienceRatio = bestRaw / (meanSalience + 1.0)
     if (bestRaw < 6.5 || salienceRatio < 1.55) {
       this.pendingMidi = 0
-      this.jumpCandidateCount = 0
-      this.stableCount = 0
-      return empty(vocalPeakDb)
+      return this.hold(timeMs) ?? empty(vocalPeakDb)
     }
 
-    // Parabolic refinement on un-biased raw salience so continuity bonus never pulls pitch off-center.
-    let deltaSteps = 0
-    if (bestIdx > 0 && bestIdx < candidateCount - 1) {
-      const left = this.rawSalience[bestIdx - 1]
-      const center = this.rawSalience[bestIdx]
-      const right = this.rawSalience[bestIdx + 1]
-      if (center >= left && center >= right) {
-        const denom = left - 2 * center + right
-        if (denom < -1e-6) deltaSteps = clamp(0.5 * (left - right) / denom, -0.5, 0.5)
-      }
-    }
-
-    let refinedMidi = this.candidateMidis[bestIdx] + deltaSteps / stepsPerSemitone
-    const isContinuing = this.activeMidi > 0 && timeMs - this.lastVoicedMs <= 200 && timeMs >= this.lastVoicedMs
-
-    if (!isContinuing) {
-      // Require 2 consecutive agreeing frames (~20–140 ms apart) to confirm a melody onset and ignore drum clicks.
-      const matchesPending = this.pendingMidi > 0
-        && Math.abs(refinedMidi - this.pendingMidi) <= 3.0
-        && timeMs - this.pendingMs >= 0
-        && timeMs - this.pendingMs <= 140
-      if (!matchesPending) {
-        this.pendingMidi = refinedMidi
+    const midi = this.refine(bestIdx)
+    const interval = previous ? Math.abs(midi - previous.midi) : Infinity
+    const delay = !previous ? 16 : interval > 5 ? 40 : interval > 2.5 ? 16 : 0
+    if (delay) {
+      // Measure a continuous run of agreeing observations, independent of render FPS.
+      if (!this.pendingMidi || Math.abs(midi - this.pendingMidi) > 1.25) {
+        this.pendingMidi = midi
         this.pendingMs = timeMs
-        this.jumpCandidateCount = 0
-        this.stableCount = 0
-        return empty(vocalPeakDb)
       }
-      this.visualMidi = refinedMidi
-      this.jumpCandidateCount = 0
-      this.stableCount = 1
-    } else {
-      const jump = Math.abs(refinedMidi - this.activeMidi)
-      if (jump > 5.0) {
-        // Require 3 consecutive frames (~60 ms) before accepting a large jump (> 5 semitones)
-        // so fleeting overtone/instrument spikes never yank the laser sky-high.
-        if (this.jumpCandidateCount > 0 && Math.abs(refinedMidi - this.jumpCandidateMidi) <= 2.5) {
-          this.jumpCandidateCount++
-          this.jumpCandidateMidi = refinedMidi
-        } else {
-          this.jumpCandidateMidi = refinedMidi
-          this.jumpCandidateCount = 1
-        }
-        if (this.jumpCandidateCount < 3) {
-          refinedMidi = this.activeMidi
-        } else {
-          this.jumpCandidateCount = 0
-          this.visualMidi = refinedMidi
-          this.stableCount = 1
-        }
-      } else {
-        this.jumpCandidateCount = 0
-        const step = refinedMidi - this.visualMidi
-        if (Math.abs(step) < 0.7) {
-          this.visualMidi += step * 0.55
-          this.stableCount = Math.min(20, this.stableCount + 1)
-        } else if (Math.abs(step) < 2.5) {
-          this.visualMidi += step * 0.78
-          this.stableCount = Math.max(1, this.stableCount - 1)
-        } else {
-          this.visualMidi = refinedMidi
-          this.stableCount = 1
-        }
-      }
+      if (timeMs - this.pendingMs < delay) return this.hold(timeMs) ?? empty(vocalPeakDb)
     }
-
-    this.activeMidi = refinedMidi
-    this.lastVoicedMs = timeMs
     this.pendingMidi = 0
 
-    const frequency = midiToHz(refinedMidi)
-    const confidence = clamp((salienceRatio - 1.35) / 3.5, 0.2, 1)
-    const stability = clamp(this.stableCount / 10, 0.15, 0.95)
-    const brightness = clamp((this.centroidRatios[bestIdx] - 1.2) / 3.0, 0, 1)
-    // Visual energy calibrated so room-speaker playback (-65 to -20 dBFS peak bin) glows cleanly.
-    const rms = clamp(Math.pow(10, (vocalPeakDb + 20) / 24), 0.08, 1)
-
-    return {
-      time: timeMs,
-      frequency,
-      midi: refinedMidi,
-      visualMidi: this.visualMidi,
-      confidence,
-      stability,
-      brightness,
-      rms,
-      peakDb: vocalPeakDb,
+    let visualMidi = midi
+    if (!previous || interval >= 0.7) this.stableSince = timeMs
+    if (previous && interval < 2.5) {
+      const dt = timeMs - previous.lastObservedMs
+      const blend = 1 - Math.exp(-dt / (interval < 0.7 ? 25 : 13))
+      visualMidi = previous.visualMidi + (midi - previous.visualMidi) * blend
     }
+    this.lead = {
+      time: timeMs,
+      lastObservedMs: timeMs,
+      frequency: midiToHz(midi),
+      midi,
+      visualMidi,
+      confidence: clamp((salienceRatio - 1.35) / 3.5, 0.2, 1),
+      stability: clamp((timeMs - this.stableSince) / 200, 0.15, 0.95),
+      brightness: clamp((this.centroidRatios[bestIdx] - 1.2) / 3.0, 0, 1),
+      rms: clamp(Math.pow(10, (vocalPeakDb + 20) / 24), 0.08, 1),
+      peakDb: vocalPeakDb,
+      secondary: this.trackSides(bestIdx, meanSalience, binScale, limit, timeMs),
+    }
+    return this.lead
+  }
+
+  private hasPeak(bin: number, limit: number) {
+    // Interpolated prominence on the flank of another note isn't its own peak.
+    for (let k = Math.floor(bin); k <= Math.ceil(bin) && k + 1 < limit; k++) {
+      if (this.sanitized[k] >= this.sanitized[k - 1] && this.sanitized[k] > this.sanitized[k + 1]) return true
+    }
+    return false
+  }
+
+  private hold(time: number): MusicMelodyFrame | undefined {
+    const lead = this.lead
+    if (!lead) return
+    const fade = 1 - (time - lead.lastObservedMs) / musicHoldMs
+    // Derive each preview from the last real measurement, never from another preview.
+    return { ...lead, time, confidence: lead.confidence * fade, stability: lead.stability * fade,
+      rms: lead.rms * fade, secondary: this.visibleSides(time) }
+  }
+
+  private refine(index: number) {
+    const midi = this.candidateMidis[index]
+    if (index === 0 || index === candidateCount - 1) return midi
+    const left = this.rawSalience[index - 1]
+    const center = this.rawSalience[index]
+    const right = this.rawSalience[index + 1]
+    const denom = left - 2 * center + right
+    if (center < left || center < right || denom >= -1e-6) return midi
+    return midi + clamp(0.5 * (left - right) / denom, -0.5, 0.5) / stepsPerSemitone
+  }
+
+  /** Suppress nearby peaks and discount partials already explained by a stronger note.
+   * In particular, a sub-octave needs evidence outside its even harmonics. */
+  private independentScore(index: number, anchor: number, binScale: number, limit: number) {
+    const hz = this.candidateFreqs[index]
+    const other = this.candidateFreqs[anchor]
+    if (Math.abs(index - anchor) <= 1.25 * stepsPerSemitone) return 0
+    let independent = 0
+    let total = 0
+    let odd = 0
+    let fundamental = 0
+    let support = 0
+    for (let h = 1; h <= maxHarmonics && h * hz <= maxAnalysisHz; h++) {
+      const partial = hz * h
+      const bin = partial * binScale
+      const k = Math.floor(bin)
+      if (k + 1 >= limit) break
+      const p = this.prominence[k] + (this.prominence[k + 1] - this.prominence[k]) * (bin - k)
+      const weight = p * harmonicWeights[h - 1]
+      total += weight
+      const nearest = Math.max(1, Math.round(partial / other)) * other
+      if (Math.abs(nearest - partial) <= Math.max(1.6 / binScale, partial * 0.022)) continue
+      independent += weight
+      if (h % 2 === 1) odd += weight
+      if (h === 1) fundamental = p
+      if (p >= 4) support++
+    }
+    if (odd < total * 0.2 || (support < 2 && fundamental < 15) || (support < 3 && fundamental < 4)) return 0
+    // A fifth shares half its harmonics with the lower note. Retain some
+    // shared energy only when there is a clear independent fundamental.
+    const retained = fundamental >= 15 ? 0.2 : 0
+    return this.rawSalience[index] * (retained + (1 - retained) * independent / Math.max(total, 1e-6))
+  }
+
+  private trackSides(best: number, mean: number, binScale: number, limit: number, now: number) {
+    const scores = this.sideScores
+    const threshold = Math.max(10, (mean + 1) * 1.8, this.rawSalience[best] * 0.32)
+    for (let i = 0; i < candidateCount; i++) {
+      const value = this.rawSalience[i]
+      scores[i] = value >= threshold && (i === 0 || value >= this.rawSalience[i - 1])
+        && (i === candidateCount - 1 || value > this.rawSalience[i + 1])
+        ? this.independentScore(i, best, binScale, limit) : 0
+    }
+
+    // Keep established tracks through brief gaps, but never let a missing one
+    // reappear fully confirmed after a long pause.
+    for (let i = this.sides.length - 1; i >= 0; i--) {
+      const side = this.sides[i]
+      if (now - side.observed >= 80 || Math.abs(side.midi - this.candidateMidis[best]) < 1.25) {
+        this.sides.splice(i, 1)
+      }
+    }
+    for (let rank = 0; rank < 2; rank++) {
+      let winner = -1
+      for (let i = 0; i < candidateCount; i++) {
+        if (scores[i] >= threshold && (winner < 0 || scores[i] > scores[winner])) winner = i
+      }
+      if (winner < 0) break
+      const midi = this.refine(winner)
+      const confidence = clamp(scores[winner] / this.rawSalience[best], 0, 1)
+      const match = this.sides.find(side => Math.abs(side.midi - midi) < 0.9 && side.observed < now)
+      if (match) {
+        const blend = 1 - Math.exp(-(now - match.observed) / 55)
+        match.midi += (midi - match.midi) * blend
+        match.confidence += (confidence - match.confidence) * blend
+        match.observed = now
+      } else if (this.sides.length < 2) {
+        this.sides.push({ midi, confidence, since: now, observed: now })
+      }
+      if (rank === 0) {
+        for (let i = 0; i < candidateCount; i++) {
+          if (scores[i] >= threshold) scores[i] = Math.min(scores[i], this.independentScore(i, winner, binScale, limit))
+        }
+      }
+    }
+    return this.visibleSides(now)
+  }
+
+  private visibleSides(now: number) {
+    const visible: MusicSideTone[] = []
+    for (const side of this.sides) {
+      const age = now - side.observed
+      if (side.observed - side.since >= 60 && age < 80) {
+        visible.push({ midi: side.midi, confidence: side.confidence * (1 - age / 80) })
+      }
+    }
+    return visible
   }
 
   private ensureCapacity(size: number) {
