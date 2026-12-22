@@ -271,6 +271,31 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     context.lineJoin = 'round'
     if (isMusic && musicHistory.current) {
       const mHist = musicHistory.current
+      // 1. Draw scrolling continuous harmony/instrument lines for secondary tracked voices first (under the lead laser).
+      const prevSides = new Map<number, { time: number; midi: number }>()
+      context.save()
+      context.strokeStyle = theme.reference
+      context.lineWidth = 2.0
+      context.lineCap = 'round'
+      for (let i = firstMusic; i < mHist.length; i++) {
+        const frame = mHist.at(i)
+        if (!frame) continue
+        if (!frame.secondary.length) continue
+        for (const side of frame.secondary) {
+          const prev = prevSides.get(side.id)
+          if (prev && frame.time - prev.time < musicBridgeMs && Math.abs(side.midi - prev.midi) < 3.5) {
+            context.globalAlpha = Math.max(0.22, Math.min(0.68, 0.65 * side.confidence))
+            context.beginPath()
+            context.moveTo(xFor(prev.time), yFor(prev.midi))
+            context.lineTo(xFor(frame.time), yFor(side.midi))
+            context.stroke()
+          }
+          prevSides.set(side.id, { time: frame.time, midi: side.midi })
+        }
+      }
+      context.restore()
+
+      // 2. Draw primary lead melody laser (breaking cleanly on large discrete jumps instead of vertical zig-zags).
       let previousMusic: MusicMelodyFrame | undefined
       let stroke = ''
       for (let i = firstMusic; i < mHist.length; i++) {
@@ -284,7 +309,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         }
         const color = colorFor(frame.brightness)
         if (previousMusic && frame.time - previousMusic.time < musicBridgeMs
-          && Math.abs(frame.visualMidi - previousMusic.visualMidi) < 9) {
+          && Math.abs(frame.visualMidi - previousMusic.visualMidi) < 4.5) {
           if (stroke !== color) {
             if (stroke) context.stroke()
             context.beginPath()
@@ -299,21 +324,39 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         previousMusic = frame
       }
       if (stroke) context.stroke()
-      if (live && mHist.latest) {
+
+      // 3. Draw live head dots & subtle compact note badges for active secondary tones.
+      if (live && mHist.latest && mHist.latest.secondary.length) {
+        const leadY = pitch !== undefined ? yFor(pitch) : -Infinity
         context.save()
-        context.fillStyle = context.strokeStyle = theme.text
-        context.lineWidth = 1.4
+        context.font = '600 10px system-ui, sans-serif'
         for (const side of mHist.latest.secondary) {
           const y = yFor(side.midi)
           if (y < top || y > bottom) continue
-          context.globalAlpha = 0.65 * side.confidence
+          const alpha = Math.max(0.32, Math.min(0.85, 0.85 * side.confidence))
+          context.globalAlpha = alpha
+          context.strokeStyle = theme.reference
+          context.fillStyle = theme.reference
+          context.lineWidth = 2.0
+          const last = prevSides.get(side.id)
+          if (last && now - last.time < musicBridgeMs) {
+            context.beginPath()
+            context.moveTo(xFor(last.time), y)
+            context.lineTo(tip, y)
+            context.stroke()
+          }
           context.beginPath()
-          context.moveTo(tip - 9, y)
-          context.lineTo(tip, y)
-          context.stroke()
-          context.beginPath()
-          context.arc(tip, y, 2.4, 0, 2 * Math.PI)
+          context.arc(tip, y, 3.0, 0, 2 * Math.PI)
           context.fill()
+          if (Math.abs(y - leadY) >= 24) {
+            const sideLabel = copy.note(Math.round(side.midi))
+            const sw = context.measureText(sideLabel).width + 12
+            const sx = Math.max(left, tip - sw - 10)
+            const sy = Math.max(top, Math.min(bottom - 16, y - 8))
+            pill(context, sx, sy, sw, 16, theme.lilac)
+            context.fillStyle = theme.text
+            context.fillText(sideLabel, sx + sw / 2, sy + 8)
+          }
         }
         context.restore()
       }

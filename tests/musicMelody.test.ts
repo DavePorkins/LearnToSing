@@ -316,4 +316,24 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     const spiked = tracker.analyze(makeVocalFrame(3, 987), sampleRate, fftSize, 140)
     expect(Math.abs(centsBetween(spiked.frequency, targetHz))).toBeLessThan(30)
   })
+
+  it('keeps a stable persistent ID on held secondary harmony notes while lead melody stays steady', () => {
+    const tracker = new MusicMelodyTracker()
+    const harmonyHz = midiToHz(57) // A3 sustained string pad
+    const melodyHz = midiToHz(64) // E4 lead vocal
+    const samples = new Float32Array(fftSize)
+    addHarmonicTone(samples, melodyHz, 0.16, 6, 0.72)
+    addHarmonicTone(samples, harmonyHz, 0.14, 5, 0.68)
+    const bins = spectrumDbFromSignal(samples)
+
+    let firstSideId: number | undefined
+    for (let i = 0; i < 8; i++) {
+      const frame = tracker.analyze(bins, sampleRate, fftSize, i * 20)
+      if (frame.secondary.length > 0) {
+        if (firstSideId === undefined) firstSideId = frame.secondary[0].id
+        else expect(frame.secondary[0].id).toBe(firstSideId)
+      }
+    }
+    expect(firstSideId).toBeDefined()
+  })
 })
