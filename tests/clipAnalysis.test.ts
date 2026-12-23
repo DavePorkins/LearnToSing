@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeClipPcm, reverseSamples } from '../src/audio/clipAnalysis'
+import { analyzeClipPcm, isClipNoteSounding, reverseSamples } from '../src/audio/clipAnalysis'
 import { midiToHz } from '../src/audio/pitchMath'
 
 const melody = [60, 64, 67, 69]
@@ -101,6 +101,27 @@ describe('offline clip analysis', () => {
     expect(result.frames.every(frame => frame.midi === 0 && !frame.secondary.length)).toBe(true)
     expect(result.spectrogram.every(level => level === 0)).toBe(true)
     expect(result.durationSec).toBe(count / 48000)
+    expect(result.bpm).toBeUndefined()
+  })
+
+  it.each([96, 120])('estimates a %i BPM pulse from the spectral flux', bpm => {
+    const rate = 22050
+    const samples = Float32Array.from({ length: 8 * rate }, (_, i) => {
+      const time = (i / rate + 0.1) % (60 / bpm)
+      return time < 0.06 ? 0.5 * Math.exp(-90 * time) * Math.sin(2 * Math.PI * 440 * time) : 0
+    })
+    const result = analyzeClipPcm(samples, rate)
+    expect(result.bpm?.bpm).toBeGreaterThanOrEqual(bpm - 2)
+    expect(result.bpm?.bpm).toBeLessThanOrEqual(bpm + 2)
+  })
+
+  it('switches sounding notes at their shared boundary in either playback direction', () => {
+    const [before, after] = analyzeClipPcm(signal(44100), 44100).notes
+    expect(before.endSec).toBe(after.startSec)
+    expect(isClipNoteSounding(before, before.endSec, false)).toBe(false)
+    expect(isClipNoteSounding(after, after.startSec, false)).toBe(true)
+    expect(isClipNoteSounding(before, before.endSec, true)).toBe(true)
+    expect(isClipNoteSounding(after, after.startSec, true)).toBe(false)
   })
 })
 

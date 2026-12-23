@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { estimateClipKeys } from '../audio/clipAnalysis'
-import type { ClipAnalysisResult, ClipNote } from '../audio/clipAnalysis'
+import { clipHighMidi, clipLowMidi, estimateClipKeys, isClipNoteSounding } from '../audio/clipAnalysis'
+import type { ClipKey, ClipNote } from '../audio/clipAnalysis'
 import { ClipPlayer, monoPcm, setLoopPoint } from '../audio/clipPlayer'
 import type { PlaybackSettings } from '../audio/clipPlayer'
 import { ClipCanvas } from './ClipCanvas'
 import { PianoBar } from './PianoBar'
+import type { ClipDisplayAnalysis, ClipWorkerResponse } from './clipWorker'
 import type { Studio } from './useStudio'
 
 export interface ClipSession {
@@ -21,30 +22,48 @@ interface Props {
   onLive: () => void
 }
 
+type AnalysisMode = 'fast' | 'neural'
+const emptyNotes: ClipNote[] = []
+const keepClipNotes = () => {}
+
 export function ClipStudio({ studio, session, blocked, onLive }: Props) {
   const { copy } = studio
   const { t } = copy
-  const [result, setResult] = useState<ClipAnalysisResult>()
+  const [result, setResult] = useState<ClipDisplayAnalysis>()
   const [failed, setFailed] = useState(false)
-  const [hold, setHold] = useState(false)
-  const [notes, setNotes] = useState<ClipNote[]>([])
-  const [selected, setSelected] = useState<ClipNote>()
+  const [neural, setNeural] = useState<{ notes: ClipNote[]; keys: ClipKey[] }>()
+  const [unavailable, setUnavailable] = useState(false)
+  const [useNeural, setUseNeural] = useState(true)
+  const [edits, setEdits] = useState<Partial<Record<AnalysisMode, ClipNote[]>>>({})
+  const [selection, setSelection] = useState<{ mode: AnalysisMode; note: ClipNote }>()
   const [span, setSpan] = useState(Math.min(6, session.buffer.duration))
   const fullSpan = session.buffer.duration * 2
   const zoom = useCallback((seconds: number) => setSpan(Math.min(fullSpan, Math.max(0.5, seconds))), [fullSpan])
   const audition = useRef(0)
-  const keys = useMemo(() => result?.notes === notes ? result.keys : estimateClipKeys(notes), [notes, result])
+  const mode = useNeural && neural ? 'neural' : 'fast'
+  const analysis = mode === 'neural' ? neural : result
+  const notes = edits[mode] ?? analysis?.notes ?? emptyNotes
+  const selected = selection?.mode === mode ? selection.note : undefined
+  const keys = useMemo(() => analysis?.notes === notes ? analysis.keys : estimateClipKeys(notes), [notes, analysis])
+  const analyzing = useNeural && !neural && !unavailable
 
   useEffect(() => {
     const { buffer } = session
     const worker = new Worker(new URL('./clipWorker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<ClipAnalysisResult>) => {
-      setNotes(data.notes)
-      setResult(data)
+    let fastDelivered = false
+    worker.onmessage = ({ data }: MessageEvent<ClipWorkerResponse>) => {
+      if (data.type === 'fast') {
+        fastDelivered = true
+        setResult(data.result)
+        return
+      }
+      if (data.type === 'polyphonic') setNeural(data)
+      else setUnavailable(true)
       worker.terminate()
     }
     worker.onerror = () => {
-      setFailed(true)
+      if (fastDelivered) setUnavailable(true)
+      else setFailed(true)
       worker.terminate()
     }
     // Transfer only a mono analysis copy. Playback keeps the original channels.
@@ -57,7 +76,7 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
   }, [session])
 
   function choose(note?: ClipNote) {
-    setSelected(note)
+    setSelection(note && { mode, note })
     const request = ++audition.current
     if (note) void studio.getSynth().then(synth => {
       if (request === audition.current) synth?.playNote(note.midi, 0.6)
@@ -67,7 +86,7 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
   function adjust(delta: number) {
     if (!selected) return
     const updated = { ...selected, midi: selected.midi + delta }
-    setNotes(notes.map(note => note === selected ? updated : note))
+    setEdits(current => ({ ...current, [mode]: notes.map(note => note === selected ? updated : note) }))
     choose(updated)
   }
 
@@ -75,31 +94,43 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
     <div className="clip-heading">
       <button type="button" className="studio-pill" onClick={onLive}>{t.backLive}</button>
       <strong title={session.label}>{session.label}</strong>
-      {keys.length > 0 && <span className="clip-keys" title={t.keyEstimate}>
-        {t.keyEstimate} {keys.slice(0, 2).map(key =>
-          copy.pitchClass(key.rootMidi) + t.keySeparator + t.scales[key.kind]).join(' · ')}
-      </span>}
       {result && <button type="button" className="studio-pill" aria-label={t.fullClip} title={t.fullClip}
         onClick={() => zoom(fullSpan)}>{span === fullSpan ? t.zooms.full : t.seconds(copy.number(span, 1))}</button>}
     </div>
     {result ? <>
+      <div className="clip-metadata">
+        <button type="button" className="studio-pill clip-analysis-mode" aria-pressed={useNeural && !unavailable}
+          aria-label={t.clipPolyphonic} aria-busy={analyzing} disabled={unavailable}
+          title={unavailable ? t.clipPolyphonyUnavailable : t.clipPolyphonic}
+          onClick={() => setUseNeural(value => !value)}>
+          {analyzing ? t.clipAnalyzingPolyphony : mode === 'neural' ? t.clipPolyphonic : t.clipFast}
+        </button>
+        <span role="status" className="sr-only">
+          {unavailable ? t.clipPolyphonyUnavailable : analyzing ? t.clipAnalyzingPolyphony : ''}
+        </span>
+        {keys.length > 0 && <span className="clip-keys" title={t.keyEstimate}>
+          <span className="sr-only">{t.keyEstimate} </span>
+          {keys.slice(0, 2).map(key => copy.pitchClass(key.rootMidi) + t.keySeparator + t.scales[key.kind]).join(' · ')}
+        </span>}
+        {result.bpm && <span className="clip-tempo" title={t.clipTempoEstimate}>
+          {t.clipBpm(copy.number(result.bpm.bpm, 0))}
+        </span>}
+      </div>
       <ClipTransport studio={studio} session={session} blocked={blocked} result={result}
         notes={notes} selected={selected} choose={choose} span={span} zoom={zoom}>
         {selected && <div className="clip-edit">
           <strong>{copy.note(selected.midi)}</strong>
-          <button type="button" className="studio-pill" disabled={selected.midi < 36}
+          <button type="button" className="studio-pill" disabled={selected.midi - 12 < clipLowMidi}
             onClick={() => adjust(-12)}>{t.octaveDown}</button>
-          <button type="button" className="studio-pill" disabled={selected.midi > 84}
+          <button type="button" className="studio-pill" disabled={selected.midi + 12 > clipHighMidi}
             onClick={() => adjust(12)}>{t.octaveUp}</button>
           <button type="button" className="studio-pill" onClick={() => {
-            setNotes(notes.filter(note => note !== selected))
+            setEdits(current => ({ ...current, [mode]: notes.filter(note => note !== selected) }))
             choose()
           }}>{t.ignoreNote}</button>
           <button type="button" className="studio-pill" aria-label={t.close} onClick={() => choose()}>×</button>
         </div>}
       </ClipTransport>
-      <PianoBar studio={studio} offline blocked={blocked} target={selected?.midi} hold={hold}
-        onToggleHold={() => setHold(value => !value)} trainerActive={false} />
     </> : <p role="status">{failed ? t.clipFailed : t.clipLoading}</p>}
   </section>
 }
@@ -108,7 +139,7 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
   children: ReactNode
   span: number
   zoom: (seconds: number) => void
-  result: ClipAnalysisResult
+  result: ClipDisplayAnalysis
   notes: ClipNote[]
   selected?: ClipNote
   choose: (note?: ClipNote) => void
@@ -120,11 +151,20 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
     <option key={value} value={value}>{copy.number(value, 2)}×</option>), [copy])
   const [player] = useState(() => new ClipPlayer(session.context, session.buffer))
   const [position, setPosition] = useState(0)
+  const [hold, setHold] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
   const [requestedSpeed, requestSpeed] = useState<number>()
   const [settings, setSettings] = useState<PlaybackSettings>({ speed: 1, reverse: false })
   const { speed, reverse, a, b } = settings
+  const soundingMidis = useMemo(() => {
+    const sounding = new Set<number>()
+    for (const note of notes) {
+      if (note.startSec > position) break
+      if (isClipNoteSounding(note, position, reverse)) sounding.add(note.midi)
+    }
+    return [...sounding]
+  }, [notes, position, reverse])
   // With a centered cursor the full clip fits even when stopped at either end.
   const fullSpan = duration * 2
 
@@ -280,5 +320,8 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
     </div>
     {requestedSpeed !== undefined && <span role="status" className="sr-only">{t.stretching}</span>}
     {failed && <p role="alert">{t.audioFailed}</p>}
+    <PianoBar studio={studio} offline blocked={blocked} target={selected?.midi} hold={hold}
+      custom={{ notes: soundingMidis, toggle: keepClipNotes }}
+      onToggleHold={() => setHold(value => !value)} trainerActive={false} />
   </>
 }

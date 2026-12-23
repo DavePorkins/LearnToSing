@@ -623,3 +623,19 @@ main > .notice {
 @media (max-width: 719px) {
   .clip-actions > * { font-size: .8rem; padding-inline: .5rem; }
 }
+.clip-metadata {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .78rem;
+}
+.clip-metadata .clip-keys { max-width: 100%; }
+.clip-tempo {
+  padding: 5px 9px; border-radius: 14px; white-space: nowrap; color: var(--text);
+  background: var(--lilac); font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.clip-analysis-mode, .clip-pitch-fit { min-width: 44px; min-height: 44px; }
+.clip-analysis-mode[aria-busy="true"] { border-color: var(--accent); }
+.clip-canvas .clip-pitch-fit {
+  position: absolute; left: 48px; bottom: 17px; padding-inline: 8px; background: var(--surface);
+}
+.clip-canvas[data-edit-bottom="true"] .clip-pitch-fit { top: 4px; bottom: auto; }
+.clip-studio .white-key[data-playing="true"] { background: var(--lilac); color: var(--text); }
+.clip-studio .black-key[data-playing="true"] { background: var(--accent); color: var(--accentText); }
