@@ -6,6 +6,7 @@ import { bpmPresets } from '../src/ui/CanvasControls'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
 import { axisLabels, beatPeriod, followPitch, pitchRange, pitchWindowMs, studioScale } from '../src/ui/pitchView'
+import { clipDownloadName } from '../src/ui/Journal'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -153,5 +154,12 @@ describe('pitch canvas axes', () => {
     const gentleStepsC3ToC4 = axisLabels(48, 60, step, { rootMidi: 48, kind: 'off' }, 48, true).map(l => l.midi)
     // Gentle Steps (no scale): all natural white keys D, E, F, G, A, B, C4 cleanly visible
     expect(gentleStepsC3ToC4).toEqual([60, 59, 57, 55, 53, 52, 50])
+  })
+
+  it('builds a clean download filename from the clip title and local timestamp', () => {
+    const at = new Date(2026, 11, 23, 1, 52).getTime()
+    expect(clipDownloadName('Bach: Präludium / C-Dur', at, 'audio/webm;codecs=opus'))
+      .toBe('Bach_Präludium_C-Dur_2026-12-23_01-52.webm')
+    expect(clipDownloadName('   ', at, 'audio/wav')).toBe('learn-to-sing_2026-12-23_01-52.wav')
   })
 })

@@ -11,6 +11,18 @@ function extension(mimeType: string) {
   return 'wav'
 }
 
+export function clipDownloadName(label: string, createdAt: number, mimeType: string) {
+  const clean = label.trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, '_')
+    .replace(/^[_.-]+|[_.-]+$/g, '')
+    .slice(0, 64) || 'learn-to-sing'
+  const date = new Date(createdAt)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}`
+  return `${clean}_${stamp}.${extension(mimeType)}`
+}
+
 function ClipRow({ clip, studio, disabled, analyze }: {
   clip: Clip; studio: Studio; disabled: boolean; analyze: () => void
 }) {
@@ -51,7 +63,7 @@ function ClipRow({ clip, studio, disabled, analyze }: {
     }
   }, [clip.blob, clip.durationMs, clip.mimeType])
 
-  const download = clip.blob instanceof File ? clip.blob.name : 'learn-to-sing-' + clip.createdAt + '.' + extension(clip.mimeType)
+  const download = clipDownloadName(label.trim() || clip.label, clip.createdAt, clip.mimeType)
   return <article className="clip-row">
     <div className="clip-details">
       <form className="clip-label" onSubmit={async event => {
