@@ -435,14 +435,7 @@ export function useStudio(tab: Tab, checking: boolean) {
           ...audio, createdAt, targetMidi, label: copy.t.recording, source: 'recording',
           mimeType: audio.blob.type, id: crypto.randomUUID(),
         }
-        try {
-          await repository.saveClip(clip)
-          setClipSaved(true)
-        } catch {
-          unsavedClips.current.add(clip.id)
-          setNotice('clipUnsaved')
-        }
-        setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
+        if (await addClip(clip)) setClipSaved(true)
       }, () => setNotice('recordingFailed')).finally(() => {
         activeRecording.current = undefined
         savingRecording.current = undefined
@@ -451,6 +444,26 @@ export function useStudio(tab: Tab, checking: boolean) {
     } catch {
       setNotice('recordingFailed')
     }
+  }
+
+  async function addClip(clip: Clip) {
+    try {
+      await repository.saveClip(clip)
+    } catch {
+      unsavedClips.current.add(clip.id)
+      setNotice('clipUnsaved')
+    }
+    setClips(current => [clip, ...current].sort((a, b) => b.createdAt - a.createdAt))
+    return !unsavedClips.current.has(clip.id)
+  }
+
+  async function importClip(file: File, durationSec: number) {
+    const clip: Clip = {
+      id: crypto.randomUUID(), createdAt: Date.now(), source: 'import', blob: file,
+      label: file.name.slice(0, 100), mimeType: file.type, durationMs: Math.round(durationSec * 1000),
+    }
+    await addClip(clip)
+    return clip
   }
 
   async function prepareRefresh() {
@@ -531,7 +544,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     referenceMidi, setReference, trackReferenceCue,
     silence: () => synth.current?.stopAll(),
     mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
-    recording, recordedAt, clipSaved, toggleRecording, clips, renameClip, deleteClip, exportMetadata,
+    recording, recordedAt, clipSaved, toggleRecording, clips, importClip, renameClip, deleteClip, exportMetadata,
     isClipUnsaved: (id: string) => unsavedClips.current.has(id),
     progress, trackedRange, flushProgress, resetProgress,
   }

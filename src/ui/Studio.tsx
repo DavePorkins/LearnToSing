@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { ClipStudio } from './ClipStudio'
+import type { ClipSession } from './ClipStudio'
 import { PianoBar } from './PianoBar'
 import { PitchCanvas } from './PitchCanvas'
 import { studioScale } from './pitchView'
@@ -6,7 +8,8 @@ import { Trainer } from './Trainer'
 import type { useTrainer } from './Trainer'
 import type { Studio as StudioState } from './useStudio'
 
-export function Studio({ studio, blocked, visible, trainer }: {
+export function Studio({ studio, blocked, visible, trainer, clip, onLive }: {
+  clip?: ClipSession; onLive: () => void
   studio: StudioState; blocked: boolean; visible: boolean
   trainer: ReturnType<typeof useTrainer>
 }) {
@@ -16,6 +19,7 @@ export function Studio({ studio, blocked, visible, trainer }: {
   useEffect(() => {
     if (studio.musicMode && (target !== undefined || starting)) trainer.stop()
   }, [studio.musicMode, target, starting, trainer])
+  if (clip) return <ClipStudio studio={studio} blocked={blocked} session={clip} onLive={onLive} />
   let trainerStatus: string | undefined
   if (studio.musicMode) trainerStatus = t.musicModeActive
   else if (mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes

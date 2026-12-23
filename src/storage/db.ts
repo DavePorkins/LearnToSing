@@ -24,8 +24,8 @@ export interface Clip {
   durationMs: number
   mimeType: string
   label: string
-  targetMidi: number
-  source: 'recording' | 'ring5s'
+  targetMidi?: number
+  source: 'recording' | 'ring5s' | 'import'
   blob: Blob
 }
 

@@ -18,8 +18,8 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange }: {
-  studio: Studio; blocked: boolean; target?: number; scaleRoot?: number
+export function PianoBar({ studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange }: {
+  studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
 }) {
@@ -128,7 +128,7 @@ export function PianoBar({ studio, blocked, target, scaleRoot, custom, hold, onT
 
   async function press(midi: number, id: string, discrete = false) {
     if (blocked || keys.current.has(id)) return
-    if (studio.mic === 'off' || studio.mic === 'interrupted') void studio.beginMic()
+    if (!offline && (studio.mic === 'off' || studio.mic === 'interrupted')) void studio.beginMic()
     studio.setReference(midi)
     onRootChange?.(midi)
     custom?.toggle(midi)
@@ -219,7 +219,7 @@ export function PianoBar({ studio, blocked, target, scaleRoot, custom, hold, onT
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
         // On touch, the first trusted activation arrives on release.
-        if (event.pointerType === 'touch' && (studio.mic === 'off' || studio.mic === 'interrupted')) {
+        if (!offline && event.pointerType === 'touch' && (studio.mic === 'off' || studio.mic === 'interrupted')) {
           deferredTouches.current.add(event.pointerId)
         } else {
           void press(midi, 'pointer-' + event.pointerId)

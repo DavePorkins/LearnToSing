@@ -70,6 +70,15 @@ const en = {
   start: 'Start', reset: 'Reset', exportMetadata: 'Export metadata (JSON)',
   recording: 'Recording', download: 'Download', delete: 'Delete',
   deleteConfirm: 'Tap again to delete', cancel: 'Cancel',
+  importAudio: 'Import audio', analyzeClip: 'Analyze', backLive: '← Live',
+  clipLoading: 'Analyzing audio locally…', clipFailed: 'Could not open this clip. Try another audio format.',
+  finishRecording: 'Finish recording before opening a clip.',
+  clipHint: 'Drag to seek · Tap a note to hear or edit it',
+  keyEstimate: 'Likely keys', keySeparator: ' ', ignoreNote: 'Ignore', octaveDown: '−1 oct', octaveUp: '+1 oct',
+  play: 'Play', pause: 'Pause', reverse: '⇄ Reverse', clipSpeed: 'Playback speed (also changes pitch)',
+  lowerPitch: 'Slow playback lowers the pitch. The piano and grid stay at the original pitch.',
+  clipPosition: 'Playback position', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fullClip: 'Show full clip',
+  setA: 'Set A', setB: 'Set B', clearLoop: 'Clear loop',
   clipPlayer: (label: string) => 'Play ' + label,
   usedStorage: (used: string, quota: string) => 'Site storage: ' + used + ' of ' + quota,
   clipStorage: (size: string) => 'Audio clips: ' + size,
@@ -178,6 +187,15 @@ const de: Copy = {
   start: 'Starten', reset: 'Zurücksetzen', exportMetadata: 'Metadaten exportieren (JSON)',
   recording: 'Aufnahme', download: 'Herunterladen', delete: 'Löschen',
   deleteConfirm: 'Nochmal tippen', cancel: 'Abbrechen',
+  importAudio: 'Audio öffnen', analyzeClip: 'Analysieren', backLive: '← Live',
+  clipLoading: 'Audio wird lokal analysiert…', clipFailed: 'Clip konnte nicht geöffnet werden. Versuche ein anderes Audioformat.',
+  finishRecording: 'Beende die Aufnahme, bevor du einen Clip öffnest.',
+  clipHint: 'Ziehen zum Spulen · Ton antippen zum Hören oder Ändern',
+  keyEstimate: 'Vermutlich', keySeparator: '-', ignoreNote: 'Ignorieren', octaveDown: '−1 Okt', octaveUp: '+1 Okt',
+  play: 'Abspielen', pause: 'Pause', reverse: '⇄ Rückwärts', clipSpeed: 'Tempo (ändert auch die Tonhöhe)',
+  lowerPitch: 'Langsameres Abspielen senkt die Tonhöhe. Klavier und Raster zeigen die Originaltöne.',
+  clipPosition: 'Wiedergabeposition', zoomIn: 'Vergrößern', zoomOut: 'Verkleinern', fullClip: 'Ganzen Clip anzeigen',
+  setA: 'A setzen', setB: 'B setzen', clearLoop: 'Schleife löschen',
   clipPlayer: (label) => label + ' abspielen',
   usedStorage: (used, quota) => 'Websitespeicher: ' + used + ' von ' + quota,
   clipStorage: (size) => 'Audioclips: ' + size,
@@ -236,6 +254,11 @@ export function locale(language: Language, notation: Notation) {
       const unit = bytes >= 1024 ** 3 ? 'gigabyte' : bytes >= 1024 ** 2 ? 'megabyte' : bytes >= 1024 ? 'kilobyte' : 'byte'
       const divisor = { gigabyte: 1024 ** 3, megabyte: 1024 ** 2, kilobyte: 1024, byte: 1 }[unit]
       return new Intl.NumberFormat(intl, { style: 'unit', unit, maximumFractionDigits: 1 }).format(bytes / divisor)
+    },
+    clipTime: (seconds: number) => {
+      const tenths = Math.round(seconds * 10)
+      return Math.floor(tenths / 600) + ':' + String(Math.floor(tenths / 10) % 60).padStart(2, '0')
+        + (language === 'de' ? ',' : '.') + tenths % 10
     },
     clock: (value: number) => Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0'),
   }

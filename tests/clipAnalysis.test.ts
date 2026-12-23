@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import { analyzeClipPcm, reverseSamples } from '../src/audio/clipAnalysis'
+import { midiToHz } from '../src/audio/pitchMath'
+
+const melody = [60, 64, 67, 69]
+function signal(rate: number, harmony?: number) {
+  return Float32Array.from({ length: 2 * rate }, (_, i) => {
+    const time = i / rate
+    const phase = 2 * Math.PI * midiToHz(melody[Math.floor(time * 2)]) * time
+    return 0.5 * Math.sin(phase) + 0.15 * Math.sin(phase * 2)
+      + (harmony ? 0.25 * Math.sin(2 * Math.PI * midiToHz(harmony) * time) : 0)
+  })
+}
+
+describe('offline clip analysis', () => {
+  it.each([44100, 48000, 16000])('times four held notes and finds C major at %i Hz', rate => {
+    const result = analyzeClipPcm(signal(rate), rate)
+    expect(result.notes.map(note => note.midi)).toEqual(melody)
+    result.notes.forEach((note, i) => {
+      expect(note.track).toBe('lead')
+      expect(Math.abs(note.startSec - i / 2)).toBeLessThan(0.06)
+      expect(Math.abs(note.endSec - (i + 1) / 2)).toBeLessThan(0.06)
+      expect(result.spectrogram[(i * 25 + 12) * 169 + (108 - note.midi) * 2]).toBeGreaterThan(200)
+    })
+    expect(result.keys.some(key => key.rootMidi % 12 === 0 && key.kind === 'major')).toBe(true)
+    expect(result.columns).toBe(100)
+    expect(result.spectrogram.length).toBe(16900)
+  })
+
+  it.each([48, 53, 55])('keeps harmony %i across the changing lead', harmony => {
+    const result = analyzeClipPcm(signal(48000, harmony), 48000)
+    expect(result.notes.filter(n => n.track === 'lead').map(n => n.midi)).toEqual(melody)
+    expect(result.notes.filter(n => n.track === 'side')).toMatchObject([{ midi: harmony, startSec: 0, endSec: 2 }])
+    expect(result.frames[33].midi).toBeCloseTo(64, 1)
+    expect(result.frames[33].secondary).toHaveLength(1)
+    expect(result.frames[33].secondary[0]).toBeCloseTo(harmony, 1)
+  })
+
+  it('retains the fractional contour while grouping a slightly sharp note', () => {
+    const samples = Float32Array.from({ length: 48000 }, (_, i) => Math.sin(2 * Math.PI * midiToHz(69.25) * i / 48000))
+    const result = analyzeClipPcm(samples, 48000)
+    expect(result.frames[20].midi).toBeCloseTo(69.25, 1)
+    expect(result.notes).toMatchObject([{ midi: 69, startSec: 0, endSec: 1 }])
+  })
+
+  it('separates silent gaps and rejects attacks shorter than a held note', () => {
+    const rate = 16000
+    const samples = Float32Array.from({ length: rate * 2 }, (_, i) => {
+      const t = i / rate
+      return (t >= 0.4 && t < 1) || (t >= 1.3 && t < 1.35) ? 0.5 * Math.sin(2 * Math.PI * 440 * t) : 0
+    })
+    expect(analyzeClipPcm(samples, rate).notes).toMatchObject([{ midi: 69, startSec: 0.4, endSec: 1 }])
+  })
+
+  it('reverses a copy without touching the original', () => {
+    const samples = Float32Array.of(0, -0.5, 0.25)
+    expect([...reverseSamples(samples)]).toEqual([0.25, -0.5, 0])
+    expect([...samples]).toEqual([0, -0.5, 0.25])
+  })
+
+  it.each([0, 48000])('returns finite empty estimates for %i silent samples', count => {
+    const result = analyzeClipPcm(new Float32Array(count), 48000)
+    expect(result.notes).toEqual([])
+    expect(result.keys).toEqual([])
+    expect(result.frames.every(frame => frame.midi === 0 && !frame.secondary.length)).toBe(true)
+    expect(result.spectrogram.every(level => level === 0)).toBe(true)
+    expect(result.durationSec).toBe(count / 48000)
+  })
+})

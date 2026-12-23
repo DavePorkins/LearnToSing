@@ -1,0 +1,244 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
+import { clipHopSec } from '../audio/clipAnalysis'
+import type { ClipAnalysisResult, ClipNote } from '../audio/clipAnalysis'
+import type { PlaybackSettings } from '../audio/clipPlayer'
+import { axisLabels } from './pitchView'
+import { spectrumPalette } from './spectrogram'
+import { themes } from './themes'
+import type { ResolvedMode } from './themes'
+import type { Studio } from './useStudio'
+
+const left = 36
+const tileWidth = 2048
+const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
+
+// Tile long imports so no texture exceeds a mobile browser's canvas width.
+function paintSpectrum({ columns, rows, spectrogram }: ClipAnalysisResult, mode: ResolvedMode) {
+  const palette = new Uint32Array(spectrumPalette(mode).buffer)
+  const tiles: HTMLCanvasElement[] = []
+  for (let start = 0; start < columns; start += tileWidth) {
+    const tile = document.createElement('canvas')
+    tile.width = Math.min(tileWidth, columns - start)
+    tile.height = rows
+    const context = tile.getContext('2d')
+    if (!context) break
+    const image = context.createImageData(tile.width, rows)
+    const pixels = new Uint32Array(image.data.buffer)
+    for (let x = 0; x < tile.width; x++) {
+      for (let y = 0; y < rows; y++) pixels[y * tile.width + x] = palette[spectrogram[(start + x) * rows + y]]
+    }
+    context.putImageData(image, 0, 0)
+    tiles.push(tile)
+  }
+  return tiles
+}
+
+interface Props {
+  studio: Studio
+  result: ClipAnalysisResult
+  notes: ClipNote[]
+  selected?: ClipNote
+  settings: PlaybackSettings
+  position: number
+  span: number
+  zoom: (seconds: number) => void
+  pause: () => void
+  seek: (time: number) => void
+  choose: (note?: ClipNote) => void
+}
+
+interface Gesture {
+  origin: number
+  moved: boolean
+  pinch?: { distance: number; span: number }
+}
+
+export function ClipCanvas({ studio, result, notes, selected, position, span, settings, zoom, pause, seek, choose }: Props) {
+  const { copy, resolvedMode } = studio
+  const colors = themes[studio.settings.palette][resolvedMode]
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [size, setSize] = useState({ width: 1, height: 1 })
+  const pointers = useRef(new Map<number, number>())
+  const gesture = useRef<Gesture>(undefined)
+  const tiles = useMemo(() => paintSpectrum(result, resolvedMode), [result, resolvedMode])
+  const { width, height } = size
+  const duration = result.durationSec
+  // Keep the grid still during playback. Page only at the edges, with a
+  // little overlap for orientation. A zoom centers on the current playhead.
+  const [view, setView] = useState({ start: 0, span })
+  let start = view.start
+  if (span !== view.span) start = position - span / 2
+  else if (position < start) start = position - span * 0.92
+  else if (position > start + span) start = position - span * 0.08
+  start = clamp(start, 0, duration - span)
+  useLayoutEffect(() => {
+    if (view.start !== start || view.span !== span) setView({ start, span })
+  }, [start, span, view])
+  const scale = (width - left - 3) / span
+  const range = useMemo(() => {
+    let min = 108, max = 24
+    for (const note of notes) {
+      min = Math.min(min, note.midi)
+      max = Math.max(max, note.midi)
+    }
+    if (!notes.length) return { low: 24, high: 108 }
+    const center = (max + min) / 2
+    return { low: Math.max(24, Math.floor(Math.min(min - 3, center - 10))),
+      high: Math.min(108, Math.ceil(Math.max(max + 5, center + 10))) }
+  }, [notes])
+  const step = (height - 36) / (range.high - range.low)
+  const yAt = (midi: number) => 12 + (range.high - midi) * step
+  const xAt = (time: number) => left + (time - start) * scale
+  const timeAt = (x: number) => clamp(start + (x - left) / scale, start, Math.min(duration, start + span))
+
+  useLayoutEffect(() => {
+    const element = canvas.current!
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setSize({ width, height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const element = canvas.current!
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      zoom(span * Math.exp(clamp(event.deltaY, -150, 150) * 0.003))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [span, zoom])
+
+  useLayoutEffect(() => {
+    const element = canvas.current!
+    const ctx = element.getContext('2d')
+    if (!ctx || width <= left || height < 44) return
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    if (element.width !== Math.round(width * dpr)) element.width = Math.round(width * dpr)
+    if (element.height !== Math.round(height * dpr)) element.height = Math.round(height * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = colors.canvas
+    ctx.fillRect(0, 0, width, height)
+    ctx.font = '600 11px system-ui'
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'right'
+    for (let midi = range.low; midi <= range.high; midi++) {
+      ctx.fillStyle = midi % 12 ? colors.grid : colors.border
+      ctx.fillRect(left, Math.round(yAt(midi)), width - left, midi % 12 ? 0.65 : 1.5)
+    }
+    const labels = axisLabels(range.low, range.high, step, { kind: 'off', rootMidi: 60 }, undefined, false)
+    for (const label of labels) {
+      ctx.fillStyle = label.isC ? colors.text : colors.muted
+      ctx.fillText(copy.note(label.midi), left - 5, yAt(label.midi))
+    }
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(left, 0, width - left, height - 14)
+    ctx.clip()
+    tiles.forEach((tile, i) => {
+      const x = xAt(i * tileWidth * clipHopSec)
+      const w = tile.width * clipHopSec * scale
+      if (x + w > left && x < width) ctx.drawImage(tile, x, yAt(108.25), w, tile.height * step / 2)
+    })
+    const { a, b } = settings
+    if (a !== undefined && b !== undefined) {
+      ctx.fillStyle = colors.canvas + 'a0'
+      ctx.fillRect(left, 0, xAt(a) - left, height)
+      ctx.fillRect(xAt(b), 0, width - xAt(b), height)
+    }
+    ctx.textAlign = 'center'
+    for (const note of notes) {
+      if (note.endSec < start || note.startSec > start + span) continue
+      const x = Math.max(left, xAt(note.startSec))
+      const w = Math.max(2, Math.min(width, xAt(note.endSec)) - x - 1)
+      const y = yAt(note.midi)
+      const active = note === selected
+      const lead = note.track === 'lead'
+      const h = active ? 18 : lead ? clamp(step, 10, 17) : clamp(step * 0.7, 5, 11)
+      ctx.fillStyle = active ? colors.text : lead ? colors.accent : colors.reference + 'b0'
+      ctx.beginPath()
+      ctx.roundRect(x, y - h / 2, w, h, 4)
+      ctx.fill()
+      if (active) {
+        ctx.strokeStyle = colors.canvas
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+      if ((lead || active) && w >= 22) {
+        ctx.fillStyle = active ? colors.canvas : colors.accentText
+        ctx.fillText(copy.note(note.midi), x + w / 2, y, w - 3)
+      }
+    }
+    for (const mark of [a, b]) {
+      if (mark === undefined) continue
+      ctx.fillStyle = colors.reference
+      ctx.fillRect(xAt(mark), 0, 2, height)
+    }
+    ctx.fillStyle = colors.text
+    ctx.fillRect(xAt(position), 0, 2, height)
+    ctx.restore()
+    ctx.fillStyle = colors.muted
+    ctx.textAlign = 'left'
+    ctx.fillText(copy.clipTime(start), left, height - 8)
+    ctx.textAlign = 'right'
+    ctx.fillText(copy.clipTime(start + span), width - 4, height - 8)
+  })
+
+  function move(event: PointerEvent<HTMLCanvasElement>) {
+    const drag = gesture.current
+    if (!drag || !pointers.current.has(event.pointerId)) return
+    pointers.current.set(event.pointerId, event.clientX)
+    if (drag.pinch) {
+      if (pointers.current.size !== 2) return
+      const [x, y] = pointers.current.values()
+      zoom(drag.pinch.span * drag.pinch.distance / Math.max(1, Math.abs(x - y)))
+    } else if (drag.moved || Math.abs(event.clientX - drag.origin) > 4) {
+      drag.moved = true
+      seek(timeAt(event.clientX - event.currentTarget.getBoundingClientRect().left))
+    }
+  }
+
+  function release(event: PointerEvent<HTMLCanvasElement>) {
+    if (!pointers.current.delete(event.pointerId) || pointers.current.size) return
+    const drag = gesture.current
+    gesture.current = undefined
+    if (!drag || drag.pinch || event.type !== 'pointerup') return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const time = timeAt(event.clientX - rect.left)
+    if (!drag.moved) {
+      let best: ClipNote | undefined
+      let distance = 22
+      for (const note of notes) {
+        const dx = Math.max(0, note.startSec - time, time - note.endSec) * scale
+        const d = Math.hypot(dx, yAt(note.midi) - (event.clientY - rect.top))
+        if (d < distance) {
+          best = note
+          distance = d
+        }
+      }
+      choose(best)
+      if (best) return
+    }
+    seek(time)
+  }
+
+  return <div className="pitch-canvas clip-canvas">
+    <canvas ref={canvas} aria-label={copy.t.clipHint}
+      onPointerDown={event => {
+        if (event.button !== 0 || pointers.current.size >= 2) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        pointers.current.set(event.pointerId, event.clientX)
+        if (pointers.current.size === 1) {
+          gesture.current = { origin: event.clientX, moved: false }
+          pause()
+        } else if (gesture.current) {
+          const [x, y] = pointers.current.values()
+          gesture.current.pinch = { distance: Math.max(1, Math.abs(x - y)), span }
+        }
+      }}
+      onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />
+  </div>
+}

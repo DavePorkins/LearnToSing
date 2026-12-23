@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { ClipSession } from './ClipStudio'
 import { Journal } from './Journal'
 import { InfoModal } from './InfoModal'
 import { MicCheck } from './MicCheck'
@@ -32,6 +33,7 @@ function HeaderIcon({ children, className }: { children: ReactNode; className?: 
 
 export function App() {
   const [tab, setTab] = useState<Tab>('studio')
+  const [clip, setClip] = useState<ClipSession>()
   const [checkOpen, setCheckOpen] = useState(false)
   const [dialog, setDialog] = useState<'info' | 'share'>()
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -39,7 +41,7 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false)
   const studio = useStudio(tab, checkOpen)
   const blocked = checkOpen || paletteOpen || dialog !== undefined
-  const trainer = useTrainer(studio, tab === 'studio' && !blocked)
+  const trainer = useTrainer(studio, tab === 'studio' && !blocked && !clip)
   const { settings, copy } = studio
   const { t } = copy
   const palettePicker = useRef<HTMLDivElement>(null)
@@ -77,6 +79,7 @@ export function App() {
       void studio.prepareRefresh().then(canReload => {
         if (canReload) return refreshPwaApp()
         setRefreshing(false)
+        setClip(undefined)
         setTab('journal')
       })
     }}><HeaderIcon className={refreshing ? 'spin' : undefined}>
@@ -137,6 +140,7 @@ export function App() {
             if (item === tab) return
             studio.silence()
             main.current?.scrollTo(0, 0)
+            setClip(undefined)
             setTab(item)
           }}><span className="tab-label">{t[item]}</span><TabIcon tab={item} />
           {item === 'studio' && tab !== 'studio' && recordingActive &&
@@ -149,10 +153,17 @@ export function App() {
         <button type="button" aria-label={t.close} onClick={studio.dismissNotice}><span aria-hidden="true">×</span></button>
       </div>}
       <div className="studio-area" hidden={tab !== 'studio'}>
-        <Studio studio={studio} blocked={blocked} visible={tab === 'studio'} trainer={trainer} />
+        <Studio studio={studio} blocked={blocked} visible={tab === 'studio'} trainer={trainer}
+          clip={clip} onLive={() => { studio.silence(); setClip(undefined) }} />
       </div>
       {tab === 'progress' && <Progress studio={studio} />}
-      {tab === 'journal' && <Journal studio={studio} />}
+      {tab === 'journal' && <Journal studio={studio} onOpen={session => {
+        studio.silence()
+        studio.stopMic()
+        main.current?.scrollTo(0, 0)
+        setClip(session)
+        setTab('studio')
+      }} />}
     </main>
     {dialog === 'share' && <ShareModal copy={copy} onClose={() => setDialog(undefined)} />}
     {dialog === 'info' && <InfoModal studio={studio} onClose={() => setDialog(undefined)} />}

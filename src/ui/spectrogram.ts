@@ -41,6 +41,10 @@ const makePalettes = () => ({
 })
 let cachedPalettes: ReturnType<typeof makePalettes> | undefined
 
+export function spectrumPalette(mode: ResolvedMode) {
+  return (cachedPalettes ??= makePalettes())[mode]
+}
+
 function finiteDb(db: number) {
   return Number.isFinite(db) ? db : -120
 }
@@ -68,7 +72,6 @@ export class LiveSpectrogram {
   private readonly bins = new Float32Array(micFftSize / 2)
   private readonly rowBins = new Float64Array(rows)
   private readonly levels = new Uint8Array(columns * rows)
-  private readonly palettes = cachedPalettes ??= makePalettes()
   private readonly texture = document.createElement('canvas')
   private readonly raster: CanvasRenderingContext2D | null
   private readonly image: ImageData | undefined
@@ -142,7 +145,7 @@ export class LiveSpectrogram {
 
   private paintColumn(column: number, mode: ResolvedMode) {
     if (!this.image || !this.raster) return
-    const palette = this.palettes[mode]
+    const palette = spectrumPalette(mode)
     const pixels = this.image.data
     const offset = column * rows
     for (let row = 0; row < rows; row++) {

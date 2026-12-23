@@ -44,7 +44,13 @@ const candidateCount = (maxMidi - minMidi) * stepsPerSemitone + 1
 const maxHarmonics = 7
 const maxAnalysisHz = 4400
 const floorRadiusBins = 9
-const harmonicWeights = [1.0, 0.85, 0.72, 0.60, 0.50, 0.42, 0.35] as const
+export const harmonicWeights = [1.0, 0.85, 0.72, 0.60, 0.50, 0.42, 0.35] as const
+
+/** Discount partials already explained by another fundamental. */
+export function sharedPartial(partial: number, other: number, binScale: number) {
+  const nearest = Math.max(1, Math.round(partial / other)) * other
+  return Math.abs(nearest - partial) <= Math.max(1.6 / binScale, partial * 0.022)
+}
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -345,8 +351,7 @@ export class MusicMelodyTracker {
       const p = this.prominence[k] + (this.prominence[k + 1] - this.prominence[k]) * (bin - k)
       const weight = p * harmonicWeights[h - 1]
       total += weight
-      const nearest = Math.max(1, Math.round(partial / other)) * other
-      if (Math.abs(nearest - partial) <= Math.max(1.6 / binScale, partial * 0.022)) continue
+      if (sharedPartial(partial, other, binScale)) continue
       independent += weight
       if (h % 2 === 1) odd += weight
       if (h === 1) fundamental = p

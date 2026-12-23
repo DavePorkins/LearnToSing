@@ -1,3 +1,4 @@
+import { WindowedFft } from './fft'
 import { MpmDetector, SpikeProtector, vocalFryThreshold, VoiceTelemetry } from './mpm'
 import type { PitchEstimate, VoiceFeatures } from './mpm'
 import { PitchLowPass } from './pitchLowPass'
@@ -69,11 +70,7 @@ const vowelCenters = [
 export class VoiceAnalyzer {
   private readonly hann: Float64Array
   private windowLength = 0
-  private readonly real: Float64Array
-  private readonly imag: Float64Array
-  private readonly reverse: Uint32Array
-  private readonly fftCos: Float64Array
-  private readonly fftSin: Float64Array
+  private readonly fft: WindowedFft
   private readonly magnitudes: Float64Array
   private readonly binHz: number
   private readonly bandEdges = new Float64Array(33)
@@ -117,26 +114,11 @@ export class VoiceAnalyzer {
 
   constructor(private readonly sampleRate: number, private readonly fftSize = 2048) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new RangeError('Invalid sample rate')
-    if (!Number.isSafeInteger(fftSize) || fftSize < 2 || !Number.isInteger(Math.log2(fftSize))) {
-      throw new RangeError('FFT size must be a power of two')
-    }
-
+    this.fft = new WindowedFft(fftSize)
     this.hann = new Float64Array(fftSize)
     this.prepareHann(fftSize)
-    this.real = new Float64Array(fftSize)
-    this.imag = new Float64Array(fftSize)
-    this.reverse = new Uint32Array(fftSize)
-    this.fftCos = new Float64Array(fftSize / 2)
-    this.fftSin = new Float64Array(fftSize / 2)
-    this.magnitudes = new Float64Array(fftSize / 2 + 1)
+    this.magnitudes = this.fft.magnitudes
     this.binHz = sampleRate / fftSize
-    for (let i = 1; i < fftSize; i++) {
-      this.reverse[i] = (this.reverse[i >> 1] >> 1) + (i % 2) * (fftSize / 2)
-    }
-    for (let i = 0; i < fftSize / 2; i++) {
-      this.fftCos[i] = Math.cos(2 * Math.PI * i / fftSize)
-      this.fftSin[i] = -Math.sin(2 * Math.PI * i / fftSize)
-    }
     for (let i = 0; i < this.bandEdges.length; i++) {
       this.bandEdges[i] = 80 * (6000 / 80) ** (i / (this.bandEdges.length - 1)) / this.binHz
     }
@@ -199,7 +181,7 @@ export class VoiceAnalyzer {
       && frequencyHz > 0 && frequencyHz < this.sampleRate / 2
     this.updatePitch(frame, frequencyHz)
     this.prepareHann(length)
-    this.transform(samples, start, mean)
+    this.fft.transform(samples, start, this.hann, mean)
     this.measureSpectrum(frame)
     this.measureHarmonics(frame, frequencyHz)
     frame.hnrDb = frame.voiced ? this.measureHnr(samples, start, mean, this.sampleRate / frequencyHz) : 0
@@ -221,34 +203,6 @@ export class VoiceAnalyzer {
       this.hann[i] = length <= 2 ? 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (length - 1))
     }
     this.windowLength = length
-  }
-
-  private transform(samples: Float32Array, start: number, mean: number): void {
-    const { real, imag, reverse, fftCos, fftSin, fftSize } = this
-    real.fill(0)
-    imag.fill(0)
-    for (let i = 0; i < this.windowLength; i++) real[reverse[i]] = (samples[start + i] - mean) * this.hann[i]
-    // Radix-2 decimation in time. Input is already in bit-reversed order.
-    for (let size = 2; size <= fftSize; size *= 2) {
-      const half = size / 2
-      const stride = fftSize / size
-      for (let block = 0; block < fftSize; block += size) {
-        for (let j = 0; j < half; j++) {
-          const even = block + j
-          const odd = even + half
-          const twiddle = j * stride
-          const r = real[odd] * fftCos[twiddle] - imag[odd] * fftSin[twiddle]
-          const im = real[odd] * fftSin[twiddle] + imag[odd] * fftCos[twiddle]
-          real[odd] = real[even] - r
-          imag[odd] = imag[even] - im
-          real[even] += r
-          imag[even] += im
-        }
-      }
-    }
-    for (let i = 0; i < this.magnitudes.length; i++) {
-      this.magnitudes[i] = Math.sqrt(real[i] * real[i] + imag[i] * imag[i])
-    }
   }
 
   private measureSpectrum(frame: VoiceAnalysisFrame): void {

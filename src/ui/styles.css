@@ -487,7 +487,7 @@ main > .notice {
   .header-options { gap: .3rem; }
   .tabs { display: flex; }
   .tabs > button { padding-inline: 1.2rem; }
-  .clip-row { grid-template-columns: minmax(140px, 1fr) minmax(160px, 1fr) auto; align-items: center; }
+  .clip-row { grid-template-columns: minmax(140px, 1fr) minmax(160px, 1fr) minmax(0, 1.7fr); align-items: center; }
   .held-notes li { grid-template-columns: 38px minmax(50px, 1fr) 70px 155px; }
   .held-notes small { grid-column: auto; }
 }
@@ -564,4 +564,38 @@ main > .notice {
 }
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }
+}
+
+
+/* Offline clip studio */
+.clip-studio {
+  display: flex; flex-direction: column; height: 100%; overflow-y: auto;
+  padding-top: 2px; padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+.clip-studio > * { flex-shrink: 0; min-width: 0; }
+.clip-heading, .clip-tools, .clip-group, .clip-timeline, .clip-edit {
+  display: flex; align-items: center; gap: 4px; font-size: .78rem;
+}
+.clip-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-keys {
+  max-width: 65%; padding: 5px 9px; border-radius: 14px; color: var(--accent);
+  background: var(--lilac); font-weight: 650; text-align: center;
+}
+.clip-canvas { flex: 1 0 195px; }
+.clip-canvas canvas { touch-action: none; cursor: crosshair; }
+.clip-timeline { gap: 8px; padding-inline: 5px; font-size: .75rem; }
+.clip-timeline input { flex: 1; min-width: 44px; height: 44px; accent-color: var(--accent); margin: 0; }
+.clip-tools, .clip-edit { flex-wrap: wrap; justify-content: center; gap: 0 8px; }
+.clip-speed-hint { text-align: center; }
+.clip-edit { min-height: 44px; text-align: center; }
+.clip-group { gap: 0; font-variant-numeric: tabular-nums; }
+.clip-group .studio-select { width: 68px; }
+.clip-tools .segmented-control button:nth-child(2) { width: auto; padding: 0 6px; }
+.clip-studio .piano-bar { display: grid; grid-template-columns: minmax(0, 1fr); }
+.clip-studio .piano-controls { grid-column: 1; padding: 0; border: 0; margin: 0; }
+.clip-studio .octave-popover { left: 0; right: auto; }
+@media (max-width: 719px) {
+  .clip-actions > * { font-size: .8rem; padding-inline: .5rem; }
+  .clip-tools, .clip-edit { column-gap: 2px; }
+  .clip-tools .studio-pill { padding-inline: .35rem; }
 }
