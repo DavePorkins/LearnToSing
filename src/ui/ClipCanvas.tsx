@@ -50,6 +50,7 @@ interface Props {
 
 interface Gesture {
   origin: number
+  position: number
   moved: boolean
   pinch?: { distance: number; span: number }
 }
@@ -64,18 +65,9 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   const tiles = useMemo(() => paintSpectrum(result, resolvedMode), [result, resolvedMode])
   const { width, height } = size
   const duration = result.durationSec
-  // Keep the grid still during playback. Page only at the edges, with a
-  // little overlap for orientation. A zoom centers on the current playhead.
-  const [view, setView] = useState({ start: 0, span })
-  let start = view.start
-  if (span !== view.span) start = position - span / 2
-  else if (position < start) start = position - span * 0.92
-  else if (position > start + span) start = position - span * 0.08
-  start = clamp(start, 0, duration - span)
-  useLayoutEffect(() => {
-    if (view.start !== start || view.span !== span) setView({ start, span })
-  }, [start, span, view])
-  const scale = (width - left - 3) / span
+  const scale = Math.max(1, width - left) / span
+  const head = left + (width - left) / 2
+  const start = position - span / 2
   const range = useMemo(() => {
     let min = 108, max = 24
     for (const note of notes) {
@@ -89,8 +81,8 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   }, [notes])
   const step = (height - 36) / (range.high - range.low)
   const yAt = (midi: number) => 12 + (range.high - midi) * step
-  const xAt = (time: number) => left + (time - start) * scale
-  const timeAt = (x: number) => clamp(start + (x - left) / scale, start, Math.min(duration, start + span))
+  const xAt = (time: number) => head + (time - position) * scale
+  const timeAt = (x: number) => clamp(position + (x - head) / scale, 0, duration)
 
   useLayoutEffect(() => {
     const element = canvas.current!
@@ -144,12 +136,13 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       if (x + w > left && x < width) ctx.drawImage(tile, x, yAt(108.25), w, tile.height * step / 2)
     })
     const { a, b } = settings
-    if (a !== undefined && b !== undefined) {
+    if (a !== undefined && b !== undefined && b > a) {
       ctx.fillStyle = colors.canvas + 'a0'
       ctx.fillRect(left, 0, xAt(a) - left, height)
       ctx.fillRect(xAt(b), 0, width - xAt(b), height)
     }
     ctx.textAlign = 'center'
+    let current: ClipNote | undefined
     for (const note of notes) {
       if (note.endSec < start || note.startSec > start + span) continue
       const x = Math.max(left, xAt(note.startSec))
@@ -157,18 +150,27 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       const y = yAt(note.midi)
       const active = note === selected
       const lead = note.track === 'lead'
-      const h = active ? 18 : lead ? clamp(step, 10, 17) : clamp(step * 0.7, 5, 11)
-      ctx.fillStyle = active ? colors.text : lead ? colors.accent : colors.reference + 'b0'
+      const sounding = lead && (settings.reverse
+        ? position > note.startSec && position <= note.endSec
+        : position >= note.startSec && position < note.endSec)
+      if (sounding) current = note
+      const h = active || sounding ? 18 : lead ? clamp(step, 10, 17) : clamp(step * 0.55, 4, 8)
+      if (sounding) {
+        ctx.shadowColor = colors.glow
+        ctx.shadowBlur = 10
+      }
+      ctx.fillStyle = active ? colors.text : sounding ? colors.glow : lead ? colors.accent : colors.reference + '72'
       ctx.beginPath()
       ctx.roundRect(x, y - h / 2, w, h, 4)
       ctx.fill()
+      ctx.shadowBlur = 0
       if (active) {
         ctx.strokeStyle = colors.canvas
         ctx.lineWidth = 2
         ctx.stroke()
       }
       if ((lead || active) && w >= 22) {
-        ctx.fillStyle = active ? colors.canvas : colors.accentText
+        ctx.fillStyle = active ? colors.canvas : sounding && resolvedMode === 'light' ? colors.text : colors.accentText
         ctx.fillText(copy.note(note.midi), x + w / 2, y, w - 3)
       }
     }
@@ -178,13 +180,27 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       ctx.fillRect(xAt(mark), 0, 2, height)
     }
     ctx.fillStyle = colors.text
-    ctx.fillRect(xAt(position), 0, 2, height)
+    ctx.fillRect(head - 1, 0, 2, height)
+    if (current) {
+      const y = yAt(current.midi)
+      const top = y > 45 ? y - 40 : y + 14
+      ctx.fillStyle = colors.text
+      ctx.beginPath()
+      ctx.roundRect(head - 24, top, 48, 23, 8)
+      ctx.fill()
+      ctx.fillStyle = colors.canvas
+      ctx.font = '700 14px system-ui'
+      ctx.fillText(copy.note(current.midi), head, top + 11.5)
+    }
     ctx.restore()
     ctx.fillStyle = colors.muted
     ctx.textAlign = 'left'
-    ctx.fillText(copy.clipTime(start), left, height - 8)
+    if (start > 0) ctx.fillText(copy.clipTime(start), left, height - 8)
     ctx.textAlign = 'right'
-    ctx.fillText(copy.clipTime(start + span), width - 4, height - 8)
+    if (start + span < duration) ctx.fillText(copy.clipTime(start + span), width - 4, height - 8)
+    ctx.textAlign = 'center'
+    ctx.fillStyle = colors.text
+    ctx.fillText(copy.clipTime(position) + ' / ' + copy.clipTime(duration), head, height - 8)
   })
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -197,7 +213,7 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       zoom(drag.pinch.span * drag.pinch.distance / Math.max(1, Math.abs(x - y)))
     } else if (drag.moved || Math.abs(event.clientX - drag.origin) > 4) {
       drag.moved = true
-      seek(timeAt(event.clientX - event.currentTarget.getBoundingClientRect().left))
+      seek(clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration))
     }
   }
 
@@ -206,33 +222,50 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     const drag = gesture.current
     gesture.current = undefined
     if (!drag || drag.pinch || event.type !== 'pointerup') return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const time = timeAt(event.clientX - rect.left)
-    if (!drag.moved) {
-      let best: ClipNote | undefined
-      let distance = 22
-      for (const note of notes) {
-        const dx = Math.max(0, note.startSec - time, time - note.endSec) * scale
-        const d = Math.hypot(dx, yAt(note.midi) - (event.clientY - rect.top))
-        if (d < distance) {
-          best = note
-          distance = d
-        }
-      }
-      choose(best)
-      if (best) return
+    if (drag.moved || Math.abs(drag.origin - event.clientX) > 4) {
+      seek(clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration))
+      return
     }
-    seek(time)
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    let best: ClipNote | undefined
+    let distance = 22
+    for (const note of notes) {
+      const dx = Math.max(0, xAt(note.startSec) - x, x - xAt(note.endSec))
+      const d = Math.hypot(dx, yAt(note.midi) - (event.clientY - rect.top))
+      if (d < distance) {
+        best = note
+        distance = d
+      }
+    }
+    choose(best)
+    if (!best) seek(timeAt(x))
   }
 
   return <div className="pitch-canvas clip-canvas">
-    <canvas ref={canvas} aria-label={copy.t.clipHint}
+    <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition}
+      aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}
+      onKeyDown={event => {
+        let next = position
+        switch (event.key) {
+          case 'ArrowLeft': case 'ArrowDown': next -= clipHopSec; break
+          case 'ArrowRight': case 'ArrowUp': next += clipHopSec; break
+          case 'Home': next = 0; break
+          case 'End': next = duration; break
+          case 'PageUp': next += span / 2; break
+          case 'PageDown': next -= span / 2; break
+          default: return
+        }
+        event.preventDefault()
+        pause()
+        seek(clamp(next, 0, duration))
+      }}
       onPointerDown={event => {
         if (event.button !== 0 || pointers.current.size >= 2) return
         event.currentTarget.setPointerCapture(event.pointerId)
         pointers.current.set(event.pointerId, event.clientX)
         if (pointers.current.size === 1) {
-          gesture.current = { origin: event.clientX, moved: false }
+          gesture.current = { origin: event.clientX, position, moved: false }
           pause()
         } else if (gesture.current) {
           const [x, y] = pointers.current.values()

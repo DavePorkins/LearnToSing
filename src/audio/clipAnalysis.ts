@@ -120,6 +120,36 @@ function scorePitches(bins: Float64Array, scale: number, scores: Float32Array, t
   }
 }
 
+/** Correct local lead glitches before deriving note boundaries. Keep real
+ * silence out of the median so attacks and longer rests stay in place. */
+function smoothLead(frames: ClipAnalysisResult['frames']) {
+  const values = new Float32Array(5)
+  const median = new Float32Array(frames.length)
+  for (let i = 0; i < frames.length; i++) {
+    median[i] = frames[i].midi
+    if (!median[i] || i < 2 || i + 2 >= frames.length) continue
+    for (let j = 0; j < 5; j++) values[j] = frames[i + j - 2].midi
+    values.sort()
+    if (values[0]) median[i] = values[2]
+  }
+  for (let start = 0; start < frames.length;) {
+    const midi = Math.round(median[start])
+    let end = start + 1
+    while (end < frames.length && Math.round(median[end]) === midi) end++
+    const before = start > 0 ? Math.round(median[start - 1]) : 0
+    const after = end < frames.length ? Math.round(median[end]) : 0
+    const gap = !midi && end - start <= 4
+    const octave = Math.abs(midi - before) === 12 && end - start <= 8
+    const repair = before && before === after && (gap || octave)
+    for (let i = start; i < end; i++) {
+      const frame = frames[i]
+      frame.midi = repair ? before + (median[i] - midi) : median[i]
+      frame.secondary = frame.secondary.filter(side => Math.round(side) !== Math.round(frame.midi))
+    }
+    start = end
+  }
+}
+
 function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array, duration: number) {
   // Symmetric low-pass, with no causal tracker delay at an onset or transition.
   for (let i = pitches; i < scores.length; i++) scores[i] += 0.35 * (scores[i - pitches] - scores[i])
@@ -133,9 +163,6 @@ function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array
     rank[i] += 0.8 * Math.max(before, after)
   }
   const frames: ClipAnalysisResult['frames'] = []
-  const notes: ClipNote[] = []
-  const active = new Map<number, ClipNote>()
-  let id = 0
   for (let col = 0; col < audible.length; col++) {
     if (!audible[col]) {
       frames.push({ midi: 0, secondary: [] })
@@ -156,28 +183,44 @@ function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array
     }
     const frame = { midi: 0, secondary: [] as number[] }
     frames.push(frame)
-    const startSec = col * clipHopSec
-    const endSec = Math.min(duration, (col + 1) * clipHopSec)
     for (const index of [first, second, third]) {
       if (index < 0 || scores[index] < 0.2 * scores[first]) continue
       const midi = index - offset + low
       const lead = index === first
       if (lead) frame.midi = midi + tuning[index]
       else frame.secondary.push(midi + tuning[index])
+    }
+  }
+
+  smoothLead(frames)
+  const notes: ClipNote[] = []
+  const active = new Map<number, ClipNote>()
+  for (let col = 0; col < frames.length; col++) {
+    const frame = frames[col]
+    const startSec = col * clipHopSec
+    const endSec = Math.min(duration, (col + 1) * clipHopSec)
+    for (const pitch of [frame.midi, ...frame.secondary]) {
+      if (!pitch) continue
+      const lead = pitch === frame.midi
+      const midi = Math.round(pitch)
       const key = lead ? midi : -midi
-      const confidence = Math.min(1, scores[index])
+      const confidence = Math.min(1, scores[col * pitches + midi - low])
       const previous = active.get(key)
       if (previous && previous.endSec === startSec) {
         previous.endSec = endSec
         previous.confidence += (confidence - previous.confidence) * (endSec - startSec) / (endSec - previous.startSec)
       } else {
-        const note: ClipNote = { id: id++, startSec, endSec, midi, confidence, track: lead ? 'lead' : 'side' }
+        const note: ClipNote = { id: notes.length, startSec, endSec, midi, confidence, track: lead ? 'lead' : 'side' }
         active.set(key, note)
         notes.push(note)
       }
     }
   }
-  return { frames, notes: notes.filter(note => note.endSec - note.startSec >= 0.085) }
+  const held = notes.filter(note => {
+    const durationMs = (note.endSec - note.startSec) * 1000 + 1e-6
+    return note.track === 'lead' ? durationMs >= 120 : durationMs >= 240 && note.confidence >= 0.35
+  })
+  return { frames, notes: held }
 }
 
 export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipAnalysisResult {

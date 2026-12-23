@@ -573,7 +573,7 @@ main > .notice {
   padding-top: 2px; padding-bottom: max(6px, env(safe-area-inset-bottom));
 }
 .clip-studio > * { flex-shrink: 0; min-width: 0; }
-.clip-heading, .clip-tools, .clip-group, .clip-timeline, .clip-edit {
+.clip-heading, .clip-tools, .clip-group, .clip-edit {
   display: flex; align-items: center; gap: 4px; font-size: .78rem;
 }
 .clip-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -582,11 +582,11 @@ main > .notice {
   background: var(--lilac); font-weight: 650; text-align: center;
 }
 .clip-canvas { flex: 1 0 195px; }
-.clip-canvas canvas { touch-action: none; cursor: crosshair; }
-.clip-timeline { gap: 8px; padding-inline: 5px; font-size: .75rem; }
-.clip-timeline input { flex: 1; min-width: 44px; height: 44px; accent-color: var(--accent); margin: 0; }
+.clip-canvas canvas { touch-action: none; cursor: grab; }
+.clip-canvas canvas:active { cursor: grabbing; }
+.clip-canvas canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .clip-tools, .clip-edit { flex-wrap: wrap; justify-content: center; gap: 0 8px; }
-.clip-speed-hint { text-align: center; }
+.clip-group .studio-select[aria-busy="true"]::before { border-color: var(--accent); background: var(--lilac); }
 .clip-edit { min-height: 44px; text-align: center; }
 .clip-group { gap: 0; font-variant-numeric: tabular-nums; }
 .clip-group .studio-select { width: 68px; }

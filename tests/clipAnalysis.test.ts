@@ -67,3 +67,39 @@ describe('offline clip analysis', () => {
     expect(result.durationSec).toBe(count / 48000)
   })
 })
+
+describe('offline contour smoothing', () => {
+  const rate = 48000
+  function analyzeRun(middle: number, ms: number) {
+    const samples = Float32Array.from({ length: rate }, (_, i) => {
+      const pitch = i >= 19200 && i < 19200 + ms * 48 ? middle : 69
+      return pitch ? 0.6 * Math.sin(2 * Math.PI * midiToHz(pitch) * i / rate) : 0
+    })
+    return analyzeClipPcm(samples, rate)
+  }
+
+  it.each([[81, 160], [57, 140], [0, 80], [74, 40]])('repairs a %i MIDI interruption of %i ms', (pitch, ms) => {
+    const result = analyzeRun(pitch, ms)
+    expect(result.notes).toMatchObject([{ midi: 69, startSec: 0, endSec: 1 }])
+    expect(result.frames.every(frame => Math.round(frame.midi) === 69)).toBe(true)
+  })
+
+  it('keeps longer rests and deliberate octave changes', () => {
+    expect(analyzeRun(0, 100).notes.map(n => n.midi)).toEqual([69, 69])
+    expect(analyzeRun(81, 240).notes.map(n => n.midi)).toEqual([69, 81, 69])
+  })
+
+  it('requires 120 ms of lead and 240 ms of sufficiently strong harmony', () => {
+    const samples = signal(rate, 53)
+    const tracks = (ms: number) => analyzeClipPcm(samples.slice(0, ms * 48), rate).notes.map(n => n.track)
+    expect(tracks(100)).toEqual([])
+    expect(tracks(120)).toEqual(['lead'])
+    expect(tracks(220)).toEqual(['lead'])
+    expect(tracks(240)).toEqual(['lead', 'side'])
+    const weak = Float32Array.from({ length: rate }, (_, i) =>
+      0.6 * Math.sin(2 * Math.PI * 440 * i / rate) + 0.15 * Math.sin(2 * Math.PI * 330 * i / rate))
+    const result = analyzeClipPcm(weak, rate)
+    expect(result.frames[10].secondary.length).toBe(1)
+    expect(result.notes.map(n => n.track)).toEqual(['lead'])
+  })
+})

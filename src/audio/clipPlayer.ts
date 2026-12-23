@@ -1,4 +1,5 @@
 import { reverseSamples } from './clipAnalysis'
+import { crossfadeLoop, stretchPcm } from './clipStretch'
 
 export interface PlaybackSettings {
   speed: number
@@ -7,79 +8,172 @@ export interface PlaybackSettings {
   b?: number
 }
 
-/** Positions exposed to the UI are always in original clip seconds. The source
- * and its clock both run forward, even when reading the reversed buffer. */
+export function setLoopPoint(settings: PlaybackSettings, point: 'a' | 'b', time: number) {
+  const a = point === 'a' ? time : settings.a ?? 0
+  const b = point === 'b' ? time : settings.b
+  return b !== undefined && b < a ? { a: b, b: a } : { a, b }
+}
+
+export function monoPcm(buffer: AudioBuffer) {
+  const samples = new Float32Array(buffer.length)
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const input = buffer.getChannelData(channel)
+    for (let i = 0; i < samples.length; i++) samples[i] += input[i] / buffer.numberOfChannels
+  }
+  return samples
+}
+
+const ramp = 0.008
+interface Voice {
+  source: AudioBufferSourceNode
+  gain: GainNode
+  started: number
+  attack: number
+  offset: number
+  length: number
+  speed: number
+  reverse: boolean
+  a: number
+  b: number
+}
+
+/** The UI clock always uses original clip seconds. All rendered buffers play
+ * at unity rate, with an independent envelope per source for soft handovers. */
 export class ClipPlayer {
-  private reversed?: AudioBuffer
-  private source?: AudioBufferSourceNode
-  private startedAt = 0
-  private offset = 0
+  private cache = new Map<number, AudioBuffer>()
+  private loop?: { input: AudioBuffer; start: number; end: number; buffer: AudioBuffer }
+  private voice?: Voice
+  private stoppedAt = 0
 
   constructor(private context: AudioContext, private buffer: AudioBuffer) {}
 
-  private reverseBuffer() {
-    if (this.reversed) return this.reversed
-    const { numberOfChannels, length, sampleRate } = this.buffer
+  hasSpeed(speed: number) {
+    return speed === 1 || this.cache.has(speed) || this.cache.has(-speed)
+  }
+
+  private remember(key: number, buffer: AudioBuffer) {
+    this.cache.set(key, buffer)
+    // Keep both directions for short practice clips, bound derived PCM for
+    // long songs. The currently playing source owns its buffer independently.
+    let bytes = 0
+    for (const [speed, entry] of [...this.cache].reverse()) {
+      bytes += entry.length * entry.numberOfChannels * 4
+      if (bytes > 160 * 1024 * 1024 && speed !== key) this.cache.delete(speed)
+    }
+    return buffer
+  }
+
+  cacheStretch(speed: number, samples: Float32Array) {
+    const buffer = this.context.createBuffer(1, samples.length, this.buffer.sampleRate)
+    buffer.getChannelData(0).set(samples)
+    return this.remember(speed, buffer)
+  }
+
+  private render(speed: number, reverse: boolean) {
+    const key = reverse ? -speed : speed
+    if (key === 1) return this.buffer
+    const cached = this.cache.get(key)
+    if (cached) return cached
+    let input = speed === 1 ? this.buffer : this.cache.get(-key)
+    if (!input) {
+      input = this.cacheStretch(speed, stretchPcm(monoPcm(this.buffer), this.buffer.sampleRate, speed))
+      if (!reverse) return input
+    }
+    const { numberOfChannels, length, sampleRate } = input
     const reversed = this.context.createBuffer(numberOfChannels, length, sampleRate)
     for (let channel = 0; channel < numberOfChannels; channel++) {
-      reversed.getChannelData(channel).set(reverseSamples(this.buffer.getChannelData(channel)))
+      reversed.getChannelData(channel).set(reverseSamples(input.getChannelData(channel)))
     }
-    this.reversed = reversed
-    return reversed
+    return this.remember(key, reversed)
   }
 
-  get playing() { return !!this.source }
+  private loopBuffer(input: AudioBuffer, from: number, to: number) {
+    const { length, sampleRate, numberOfChannels } = input
+    const start = Math.min(length - 1, Math.max(0, Math.round(from * sampleRate)))
+    const end = Math.max(start + 1, Math.min(length, Math.round(to * sampleRate)))
+    const cached = this.loop
+    if (cached && cached.input === input && cached.start === start && cached.end === end) return cached.buffer
+    const buffer = this.context.createBuffer(numberOfChannels, end - start, sampleRate)
+    for (let channel = 0; channel < numberOfChannels; channel++) {
+      const samples = input.getChannelData(channel).subarray(start, end)
+      buffer.getChannelData(channel).set(crossfadeLoop(samples, sampleRate))
+    }
+    this.loop = { input, start, end, buffer }
+    return buffer
+  }
+
+  get playing() { return !!this.voice }
 
   get position() {
-    const source = this.source
-    if (!source) return this.offset
-    const elapsed = Math.max(0, this.context.currentTime - this.startedAt) * source.playbackRate.value
-    let time = this.offset + elapsed
-    if (source.loop) {
-      time = source.loopStart + (time - source.loopStart) % (source.loopEnd - source.loopStart)
-    }
-    time = Math.min(this.buffer.duration, time)
-    return source.buffer === this.reversed ? this.buffer.duration - time : time
+    if (!this.voice) return this.stoppedAt
+    const { source, started, offset, length, speed, reverse, a, b } = this.voice
+    const elapsed = offset + Math.max(0, this.context.currentTime - started)
+    const time = source.loop ? (elapsed % length) * (b - a) / length : Math.min(b - a, elapsed * speed)
+    return reverse ? b - time : a + time
   }
 
-  play(position: number, { speed, reverse, a, b }: PlaybackSettings) {
+  play(position: number, settings: PlaybackSettings) {
+    const { speed, reverse } = settings
+    const duration = this.buffer.duration
+    const { a: start, b: end } = settings
+    const loop = start !== undefined && end !== undefined && end > start
+    const a = loop ? start : 0
+    const b = loop ? end : duration
+    const input = this.render(speed, reverse)
+    const rendered = loop ? this.loopBuffer(input, (reverse ? duration - b : a) / speed,
+      (reverse ? duration - a : b) / speed) : input
+    if (!loop) this.loop = undefined
+    const distance = reverse ? b - position : position - a
+    const offset = distance < 0 || distance >= b - a ? 0 : distance * rendered.duration / (b - a)
     this.pause()
     const source = this.context.createBufferSource()
-    const duration = this.buffer.duration
-    source.buffer = reverse ? this.reverseBuffer() : this.buffer
-    source.playbackRate.value = speed
-    if (a !== undefined && b !== undefined && b > a) {
-      source.loop = true
-      source.loopStart = reverse ? duration - b : a
-      source.loopEnd = reverse ? duration - a : b
+    const gain = this.context.createGain()
+    source.buffer = rendered
+    source.loop = loop
+    source.connect(gain)
+    gain.connect(this.context.destination)
+    const started = this.context.currentTime
+    const remaining = rendered.duration - offset
+    const attack = loop ? ramp : Math.min(ramp, remaining / 2)
+    gain.gain.setValueAtTime(0, started)
+    gain.gain.linearRampToValueAtTime(1, started + attack)
+    if (!loop) {
+      gain.gain.setValueAtTime(1, started + remaining - attack)
+      gain.gain.linearRampToValueAtTime(0, started + remaining)
     }
-    let offset = reverse ? duration - position : position
-    if (offset < source.loopStart || offset >= (source.loop ? source.loopEnd : duration)) offset = source.loopStart
-    this.offset = offset
-    source.connect(this.context.destination)
     source.onended = () => {
-      if (this.source !== source) return
-      this.offset = reverse ? 0 : duration
-      this.source = undefined
       source.disconnect()
+      gain.disconnect()
+      if (this.voice?.source === source) {
+        this.stoppedAt = reverse ? a : b
+        this.voice = undefined
+      }
     }
-    this.startedAt = this.context.currentTime
-    this.source = source
-    source.start(this.startedAt, offset)
+    source.start(started, offset)
+    this.voice = { source, gain, started, offset, length: rendered.duration, speed, reverse, a, b, attack }
   }
 
   pause() {
-    if (!this.source) return this.offset
-    this.offset = this.position
-    this.source.onended = null
-    this.source.stop()
-    this.source.disconnect()
-    this.source = undefined
-    return this.offset
+    if (!this.voice) return this.stoppedAt
+    this.stoppedAt = this.position
+    const { source, gain, started, attack, offset, length } = this.voice
+    this.voice = undefined
+    const now = this.context.currentTime
+    const elapsed = now - started
+    const remaining = source.loop ? Infinity : length - offset - elapsed
+    if (remaining > ramp) {
+      gain.gain.cancelScheduledValues(now)
+      if (elapsed < attack) gain.gain.linearRampToValueAtTime(elapsed / attack, now)
+      else gain.gain.setValueAtTime(1, now)
+      gain.gain.linearRampToValueAtTime(0, now + ramp)
+      source.stop(now + ramp)
+    }
+    return this.stoppedAt
   }
 
   dispose() {
     this.pause()
-    this.reversed = undefined
+    this.cache.clear()
+    this.loop = undefined
   }
 }

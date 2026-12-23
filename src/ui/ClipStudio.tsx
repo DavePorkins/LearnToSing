@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { estimateClipKeys } from '../audio/clipAnalysis'
 import type { ClipAnalysisResult, ClipNote } from '../audio/clipAnalysis'
-import { ClipPlayer } from '../audio/clipPlayer'
+import { ClipPlayer, monoPcm, setLoopPoint } from '../audio/clipPlayer'
 import type { PlaybackSettings } from '../audio/clipPlayer'
 import { ClipCanvas } from './ClipCanvas'
 import { PianoBar } from './PianoBar'
@@ -44,11 +44,7 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
       worker.terminate()
     }
     // Transfer only a mono analysis copy. Playback keeps the original channels.
-    const samples = new Float32Array(buffer.length)
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-      const input = buffer.getChannelData(channel)
-      for (let i = 0; i < samples.length; i++) samples[i] += input[i] / buffer.numberOfChannels
-    }
+    const samples = monoPcm(buffer)
     worker.postMessage({ samples, sampleRate: buffer.sampleRate }, [samples.buffer])
     return () => {
       audition.current++
@@ -83,20 +79,18 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
     {result ? <>
       <ClipTransport studio={studio} session={session} blocked={blocked} result={result}
         notes={notes} selected={selected} choose={choose} />
-      <div className="clip-edit">
-        {selected ? <>
-          <strong>{copy.note(selected.midi)}</strong>
-          <button type="button" className="studio-pill" onClick={() => {
-            setNotes(notes.filter(note => note !== selected))
-            choose()
-          }}>{t.ignoreNote}</button>
-          <button type="button" className="studio-pill" disabled={selected.midi < 36}
-            onClick={() => adjust(-12)}>{t.octaveDown}</button>
-          <button type="button" className="studio-pill" disabled={selected.midi > 96}
-            onClick={() => adjust(12)}>{t.octaveUp}</button>
-          <button type="button" className="studio-pill" aria-label={t.close} onClick={() => choose()}>×</button>
-        </> : <span className="secondary">{t.clipHint}</span>}
-      </div>
+      {selected && <div className="clip-edit">
+        <strong>{copy.note(selected.midi)}</strong>
+        <button type="button" className="studio-pill" onClick={() => {
+          setNotes(notes.filter(note => note !== selected))
+          choose()
+        }}>{t.ignoreNote}</button>
+        <button type="button" className="studio-pill" disabled={selected.midi < 36}
+          onClick={() => adjust(-12)}>{t.octaveDown}</button>
+        <button type="button" className="studio-pill" disabled={selected.midi > 96}
+          onClick={() => adjust(12)}>{t.octaveUp}</button>
+        <button type="button" className="studio-pill" aria-label={t.close} onClick={() => choose()}>×</button>
+      </div>}
       <PianoBar studio={studio} offline blocked={blocked} target={selected?.midi} hold={hold}
         onToggleHold={() => setHold(value => !value)} trainerActive={false} />
     </> : <p role="status">{failed ? t.clipFailed : t.clipLoading}</p>}
@@ -118,10 +112,13 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
   const [position, setPosition] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [requestedSpeed, requestSpeed] = useState<number>()
   const [span, setSpan] = useState(Math.min(6, duration))
   const [settings, setSettings] = useState<PlaybackSettings>({ speed: 1, reverse: false })
   const { speed, reverse, a, b } = settings
-  const zoom = useCallback((seconds: number) => setSpan(Math.min(duration, Math.max(0.5, seconds))), [duration])
+  // With a centered cursor the full clip fits even when stopped at either end.
+  const fullSpan = duration * 2
+  const zoom = useCallback((seconds: number) => setSpan(Math.min(fullSpan, Math.max(0.5, seconds))), [fullSpan])
 
   const pause = useCallback(() => {
     if (player.playing) setPosition(player.pause())
@@ -173,50 +170,73 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
     if (player.playing) play(player.position, next)
   }
 
+  const applySpeed = useEffectEvent((speed: number) => {
+    requestSpeed(undefined)
+    change({ speed })
+  })
+
+  useEffect(() => {
+    if (requestedSpeed === undefined) return
+    if (player.hasSpeed(requestedSpeed)) {
+      applySpeed(requestedSpeed)
+      return
+    }
+    // Keep playing at the previous speed while the worker renders the new one.
+    const worker = new Worker(new URL('./clipWorker.ts', import.meta.url), { type: 'module' })
+    const fail = () => {
+      requestSpeed(undefined)
+      setFailed(true)
+    }
+    worker.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+      try {
+        player.cacheStretch(requestedSpeed, data)
+        applySpeed(requestedSpeed)
+      } catch {
+        fail()
+      }
+    }
+    worker.onerror = fail
+    const samples = monoPcm(session.buffer)
+    worker.postMessage({ samples, sampleRate: session.buffer.sampleRate, speed: requestedSpeed }, [samples.buffer])
+    return () => worker.terminate()
+  }, [requestedSpeed, player, session.buffer])
+
   return <>
     <ClipCanvas studio={studio} result={result} notes={notes} selected={selected} choose={choose}
       settings={settings} position={position} span={span} zoom={zoom} pause={pause} seek={setPosition} />
-    <div className="clip-timeline">
-      <time>{copy.clipTime(position)}</time>
-      <input type="range" min={0} max={duration} step="any" value={position} aria-label={t.clipPosition}
-        aria-valuetext={copy.clipTime(position)} onChange={event => {
-          pause()
-          setPosition(event.currentTarget.valueAsNumber)
-        }} />
-      <time>{copy.clipTime(duration)}</time>
-    </div>
     <div className="clip-tools">
       <div className="clip-group">
-        <button type="button" className="studio-pill primary" aria-label={playing ? t.pause : t.play}
-          onClick={() => playing ? pause() : play(position)}>{playing ? 'Ⅱ' : reverse ? '◀' : '▶'}</button>
+        <button type="button" className="studio-pill primary" disabled={!playing && requestedSpeed !== undefined}
+          aria-label={playing ? t.pause : requestedSpeed !== undefined ? t.stretching : t.play}
+          onClick={() => playing ? pause() : play(position)}>{playing ? 'Ⅱ' : requestedSpeed !== undefined ? '…' : reverse ? '◀' : '▶'}</button>
         <button type="button" className="studio-pill" aria-pressed={reverse}
           onClick={() => change({ reverse: !reverse })}>{t.reverse}</button>
-        <div className="studio-select">
-          <select aria-label={t.clipSpeed} value={speed} title={t.clipSpeed}
-            onChange={event => change({ speed: Number(event.currentTarget.value) })}>
+        <div className="studio-select" aria-busy={requestedSpeed !== undefined}>
+          <select aria-label={t.clipSpeed} value={requestedSpeed ?? speed} title={t.clipSpeed}
+            onChange={event => requestSpeed(Number(event.currentTarget.value))}>
             {speeds}
           </select>
         </div>
       </div>
       <div className="segmented-control">
-        <button type="button" aria-label={t.zoomOut} disabled={span >= duration} onClick={() => zoom(span * 2)}>−</button>
-        <button type="button" aria-label={t.fullClip} title={t.fullClip} onClick={() => zoom(duration)}>
-          {span === duration ? t.zooms.full : copy.number(span, 1) + ' s'}
+        <button type="button" aria-label={t.zoomOut} disabled={span >= fullSpan} onClick={() => zoom(span * 2)}>−</button>
+        <button type="button" aria-label={t.fullClip} title={t.fullClip} onClick={() => zoom(fullSpan)}>
+          {span === fullSpan ? t.zooms.full : copy.number(span, 1) + ' s'}
         </button>
         <button type="button" aria-label={t.zoomIn} disabled={span <= 0.5} onClick={() => zoom(span / 2)}>+</button>
       </div>
       <div className="clip-group">
-        <button type="button" className="studio-pill" aria-pressed={a !== undefined} disabled={position >= duration}
-          onClick={() => change({ a: position, b: undefined })}>{t.setA}{a !== undefined && ' ' + copy.clipTime(a)}</button>
+        <button type="button" className="studio-pill" aria-pressed={a !== undefined}
+          onClick={() => change(setLoopPoint(settings, 'a', position))}>{t.setA}{a !== undefined && ' ' + copy.clipTime(a)}</button>
         <button type="button" className="studio-pill" aria-pressed={b !== undefined}
-          disabled={a === undefined || position <= a} onClick={() => change({ b: position })}>
+          onClick={() => change(setLoopPoint(settings, 'b', position))}>
           {t.setB}{b !== undefined && ' ' + copy.clipTime(b)}
         </button>
-        <button type="button" className="studio-pill" disabled={a === undefined} aria-label={t.clearLoop}
-          title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>
+        {a !== undefined && b !== undefined && b > a && <button type="button" className="studio-pill" aria-label={t.clearLoop}
+          title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>}
       </div>
     </div>
-    {speed < 1 && <p className="secondary small clip-speed-hint">{t.lowerPitch}</p>}
+    {requestedSpeed !== undefined && <span role="status" className="sr-only">{t.stretching}</span>}
     {failed && <p role="alert">{t.audioFailed}</p>}
   </>
 }
