@@ -23,6 +23,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
   const generation = useRef(0)
   const lastPublish = useRef(0)
   const autoZoomed = useRef(false)
+  const autoSustained = useRef(false)
   const { tracked, minMidi, maxMidi, octaveAware } = studio.settings.vocalRange
   const effective = {
     ...config,
@@ -73,8 +74,12 @@ export function useTrainer(studio: Studio, enabled: boolean) {
       autoZoomed.current = true
       studio.setZoom('auto')
     }
-    if ((referenceFilter === 'off' || referenceFilter === 'speaker') && !config.sustain) {
+    if (referenceFilter === 'off' && !config.sustain) {
+      autoSustained.current = true
       setConfig(current => ({ ...current, sustain: true }))
+    } else if (referenceFilter !== 'off' && autoSustained.current && config.sustain) {
+      autoSustained.current = false
+      setConfig(current => ({ ...current, sustain: false }))
     }
     setStarting(true)
     const [synth, mic] = await Promise.all([studio.getSynth(), studio.beginMic()])
@@ -141,8 +146,16 @@ export function useTrainer(studio: Studio, enabled: boolean) {
   })
   const previousFilter = useRef(referenceFilter)
   const syncPlayback = useEffectEvent(() => {
-    if (run.current && (run.current.trainer.playbackMode !== playback || previousFilter.current !== referenceFilter)) cue()
-    previousFilter.current = referenceFilter
+    if (previousFilter.current !== referenceFilter) {
+      if (referenceFilter !== 'off' && autoSustained.current && config.sustain) {
+        autoSustained.current = false
+        setConfig(current => ({ ...current, sustain: false }))
+      }
+      previousFilter.current = referenceFilter
+      if (run.current) cue()
+      return
+    }
+    if (run.current && run.current.trainer.playbackMode !== playback) cue()
   })
   useEffect(() => {
     syncPlayback()
@@ -166,6 +179,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     config: effective, update, setRoot,
     setScale: (scale: TrainerConfig['scale']) => setConfig(current => ({ ...current, scale })),
     toggleSustain: () => {
+      autoSustained.current = false
       const sustain = !config.sustain
       setConfig(current => ({ ...current, sustain }))
       cue(undefined, trainerPlaybackMode(referenceFilter, sustain))

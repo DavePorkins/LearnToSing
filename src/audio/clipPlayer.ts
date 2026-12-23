@@ -178,8 +178,9 @@ export class ClipPlayer {
     }
   }
 
-  /** Velocity is signed clip seconds per real second. Copy only a short
-   * neighbourhood, even when scrubbing backwards through a long import. */
+  /** Pitch-true vocal-freeze scrub preview: short Hann-windowed 1.0x slices
+   * centered at the cursor so dragging lets you hear the exact pitch cleanly
+   * without carnival speed-warping or clicks. */
   scrub(position: number, velocity: number) {
     if (!this.drag) {
       const resume = this.playing
@@ -188,20 +189,24 @@ export class ClipPlayer {
     }
     this.stoppedAt = Math.max(0, Math.min(this.buffer.duration, position))
     const now = this.context.currentTime
-    if (!velocity || now - this.drag.lastGrain < 0.045) return
+    if (!velocity || now - this.drag.lastGrain < 0.075) return
     this.drag.lastGrain = now
-    const rate = Math.max(0.65, Math.min(1.6, Math.sqrt(Math.abs(velocity))))
     const { sampleRate, numberOfChannels, length } = this.buffer
-    const count = Math.min(length, Math.round(0.065 * rate * sampleRate))
+    const count = Math.min(length, Math.round(0.12 * sampleRate))
+    if (count < 2) return
     const start = Math.max(0, Math.min(length - count, Math.round(this.stoppedAt * sampleRate - count / 2)))
     const buffer = this.context.createBuffer(numberOfChannels, count, sampleRate)
+    const denom = count - 1
     for (let channel = 0; channel < numberOfChannels; channel++) {
       const samples = buffer.getChannelData(channel)
       this.buffer.copyFromChannel(samples, channel, start)
-      if (velocity < 0) samples.reverse()
+      for (let i = 0; i < count; i++) {
+        // Raised-cosine Hann bell at gentle preview volume keeps scrub edges silky.
+        samples[i] *= 0.62 * 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom))
+      }
     }
     if (this.grain) this.fade(this.grain)
-    this.grain = this.start(buffer, false, 0, rate)
+    this.grain = this.start(buffer, false, 0, 1)
   }
 
   endScrub(position: number, settings: PlaybackSettings) {

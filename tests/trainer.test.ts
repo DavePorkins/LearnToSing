@@ -135,6 +135,8 @@ describe('Wait-for-Me trainer', () => {
 
   it('keeps continuous speaker practice manual and enables simultaneous headphone scoring', () => {
     const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, minMidi: 49, maxMidi: 51, holdMs: 200 })
+    expect(trainerPlaybackMode('speaker', false)).toBe('cue')
+    expect(trainerPlaybackMode('speaker', true)).toBe('manual')
     expect(trainerPlaybackMode('nlms', false)).toBe('cue')
     expect(trainerPlaybackMode('off', false)).toBe('silent')
     trainer.setPlayback(trainerPlaybackMode('aec', true))

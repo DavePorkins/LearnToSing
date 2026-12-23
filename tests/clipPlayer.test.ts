@@ -32,35 +32,37 @@ function setup(channels = [tone(4 * rate), tone(4 * rate, 220)]) {
   return { player, context, source: () => context.createBufferSource.mock.results.at(-1)!.value }
 }
 
-describe('vinyl scrub preview', () => {
+describe('pitch-true vocal-freeze scrub preview', () => {
   const settings = { speed: 1, reverse: false }
 
-  it('throttles grains without throttling the cursor and ramps each handover', () => {
+  it('throttles Hann-windowed 1x grains without throttling the cursor or warping pitch', () => {
     const input = tone(rate)
     const { player, source, context } = setup([input, tone(rate, 220)])
-    player.scrub(0, 1)
+    player.scrub(0.5, 1)
     const first = source()
     const envelope = context.createGain.mock.results[0].value.gain
     expect(first.buffer.numberOfChannels).toBe(2)
-    expect(first.buffer.duration).toBeCloseTo(0.065)
-    expect(first.buffer.getChannelData(0)[1]).toBe(input[1])
+    expect(first.buffer.duration).toBeCloseTo(0.12)
+    expect(first.playbackRate.value).toBe(1)
+    // Hann window tapers smoothly to 0 at both edges and peaks at 0.62 in the middle.
+    const mid = Math.floor(first.buffer.length / 2)
+    expect(Math.abs(first.buffer.getChannelData(0)[0])).toBeLessThan(1e-6)
+    expect(Math.abs(first.buffer.getChannelData(0).at(-1)!)).toBeLessThan(1e-6)
+    expect(first.buffer.getChannelData(0)[mid]).toBeCloseTo(input[Math.round(0.5 * rate - first.buffer.length / 2) + mid] * 0.62, 3)
     expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(1, 0.008)
-    expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.065)
-    context.currentTime = 0.04
+    context.currentTime = 0.05
     player.scrub(0.75, 4)
     expect(context.createBufferSource).toHaveBeenCalledOnce()
     expect(player.position).toBe(0.75)
-    context.currentTime = 0.046
-    player.scrub(1, -8)
-    expect(first.stop).toHaveBeenCalledWith(0.054)
-    expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.054)
-    const backward = source()
-    expect(backward.playbackRate.value).toBe(1.6)
-    expect(backward.buffer.getChannelData(0)[0]).toBe(input.at(-1))
-    expect(backward.buffer.duration / backward.playbackRate.value).toBeCloseTo(0.065)
+    context.currentTime = 0.08
+    player.scrub(0.9, -8)
+    expect(first.stop).toHaveBeenCalledWith(0.088)
+    const next = source()
+    expect(next.playbackRate.value).toBe(1)
+    expect(next.buffer.duration).toBeCloseTo(0.12)
     first.onended()
     player.endScrub(0.8, settings)
-    expect(backward.stop).toHaveBeenCalledOnce()
+    expect(next.stop).toHaveBeenCalledOnce()
     expect(player.playing).toBe(false)
     expect(player.position).toBe(0.8)
   })
@@ -73,7 +75,7 @@ describe('vinyl scrub preview', () => {
     context.currentTime = 0.1
     player.scrub(1.1, -0.1)
     const grain = source()
-    expect(grain.playbackRate.value).toBe(0.65)
+    expect(grain.playbackRate.value).toBe(1)
     expect(original.stop).toHaveBeenCalledOnce()
     expect(player.playing).toBe(false)
     context.currentTime = 0.12

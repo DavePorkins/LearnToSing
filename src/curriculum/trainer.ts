@@ -19,7 +19,7 @@ type TrainerSynth = Pick<ReferenceSynth, 'playCue' | 'startDrone' | 'stopDrone' 
   & Partial<Pick<ReferenceSynth, 'scheduleProbe'>>
 
 export function trainerPlaybackMode(referenceFilter: ReferenceFilter, sustain: boolean): TrainerPlayback {
-  if (referenceFilter === 'off' || referenceFilter === 'speaker') return sustain ? 'hold' : 'silent'
+  if (referenceFilter === 'off') return sustain ? 'hold' : 'silent'
   return sustain ? 'manual' : 'cue'
 }
 
