@@ -153,3 +153,16 @@ describe('daily singing progress', () => {
     expect(day.landmarks.rangeLow?.midi).toBe(42)
   })
 })
+
+it('preserves a verified streak across a probe without crediting its duration', () => {
+  const tracker = new ProgressTracker()
+  for (const [ms, voiceEvidence] of [[0, 'verified'], [100, 'verified'], [120, 'verifying'], [240, 'verifying'],
+    [350, 'verifying'], [400, 'uncertain'], [450, 'verified'], [550, 'verified'], [560, 'echo'],
+    [580, 'candidate'], [600, 'verified'], [650, 'verified']] as const) {
+    tracker.add({ timestamp: ms / 1000, frequency: midiToHz(55), voiceEvidence }, afternoon + ms)
+  }
+  const [day] = tracker.drain()
+  expect(day.voicedMs).toBeCloseTo(250)
+  expect(day.notes[55].bestStreakMs).toBeCloseTo(200)
+  expect(day.notes[55].count).toBe(2)
+})

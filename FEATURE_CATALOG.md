@@ -26,6 +26,7 @@
 | `AUD-13` | **Gemeinsame Haltestimme für Piano und Trainer** | 2.5 | `done` | Piano und Trainer teilen eine Haltestimme. Bei gleicher Tonhöhe und Klangfarbe läuft der Oszillator bei der Übergabe weiter. Ton- und Klangwechsel blenden weich über, und Oszillatoren stoppen nach der Ausblendung. |
 | `AUD-14` | **Lautsprecher-Modus und Einklang** | 2.15 | `done` | Bei ruhender Referenz bis ±8 Cent gilt eine reichere Obertonstruktur oder eine Kombination aus Pegelanstieg und anhaltender Tonhöhenbewegung als Stimmhinweis. Bis ±22 Cent braucht es stärkere H2–H4 und höheren Pegel. Tests sichern reine Pegelsprünge um Faktor 1,7 und 2 ab. |
 | `AUD-15` | **Live-Musik-Modus mit bis zu drei Tönen** | 2.15 | `done` | Bis +8 dB zusätzlicher Gain, Spektrogramm von −88 bis −26 dBFS. Tracker und Spektrogramm teilen pro 20-ms-Zeitfenster einen FFT-Abruf. Der Tracker bewertet Grundtöne von 110–1046 Hz, schwächt gemeinsame Harmonische ab und zeigt neben dem Melodielaser bis zu zwei dezente Marker. Ohne neue Beobachtung endet der Hauptton spätestens nach 120 ms. Trainer und Stimm-Analyse pausieren. |
+| `AUD-16` | **Aktive Einklangsprüfung über Lautsprecher** | 2.18 | `done` | Beim Trainer-Dauerton spielen H1/H3 und H2/H4 auf getrennten Bussen mit exakten Frequenzverhältnissen. Die automatische Oktavprobe blendet H1/H3 mit 30-ms-Rampen kurz aus. H2/H4 klingen weiter. Der Worklet vergleicht Mikrofon und Synth per I/Q-Analyse und prüft nach 260 ms das Restsignal mit Halbperioden-Kammfilter und MPM. Eine Phasenumkehr steht als zusätzliche Probe zur Verfügung. Für abweichende Tonhöhen verwendet er einen Vierperioden-Kammfilter und Kerbfilter. Trainer und Routine pausieren während der Prüfung und bei Unsicherheit bis 110 ms. Zum Abschluss im Einklang braucht der Trainer eine frische Messung während der Oktavprobe. Freies Klavier und Kopfhörer behalten ihre Klangfarben. |
 
 ---
 
@@ -107,7 +108,7 @@
 
 8. **IndexedDB-Upgrade:** Schema 3 ergänzt fehlende Stores und meldet blockierte Upgrades sofort. Offene Verbindungen schließen bei `versionchange`. Der bisherige Lautstärke-Standard 0,55 wird einmalig auf 0,85 angehoben. Andere gespeicherte Werte bleiben innerhalb von 0 bis 1 erhalten.
 
-9. **Trainer-Referenzton:** Exakter Einklang bleibt am Raummikrofon mehrdeutig. Kopfhörer und Lautsprecher mit DSP erlauben gleichzeitige Wertung beim Dauerton. Bei OS-AEC und NLMS gilt der automatische Hörton mit 450 ms Abklingpause oder der manuell weitergeschaltete Dauerton.
+9. **Trainer-Referenzton:** Die aktive Prüfung wurde mit simulierten Laufzeiten bis 160 ms, Pegelsprüngen, Verzerrung, bewegter Reflexion und leisem Einklang bis −12 dB getestet. Längerer Nachhall, externe Töne auf der Zielfrequenz und ein sehr schwacher Grundton bleiben mehrdeutig. Die obere Oktave überlappt mit H2/H4. Bei OS-AEC und NLMS gilt der automatische Hörton mit 450 ms Abklingpause oder der manuell weitergeschaltete Dauerton.
 
 10. **Polyphone Musik über Raummikrofon:** Die Marker zeigen stabile Tonhöhenkandidaten. Stimmen und Instrumente können sich überlagern und gemeinsame Obertöne haben. Besonders Oktaven, Hall und dichte Akkorde bleiben mehrdeutig. Die App isoliert keine Gesangsspur.
 

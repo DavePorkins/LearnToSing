@@ -119,6 +119,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     let low = Infinity
     let high = -Infinity
     let liveFry = false
+    let verifying = false
 
     if (isMusic && musicHistory.current) {
       const mHist = musicHistory.current
@@ -143,6 +144,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         if (!frame || frame.time < now - duration - bridgeMs) break
         first = i
         if (frame.breakTrace) traceBreak = true
+        if (!traceBreak && !lastVoice && frame.voiceEvidence === 'verifying') verifying = true
         if (!frame.breakTrace && frame.frequency > 0) {
           if (!traceBreak) lastVoice ??= frame
           if (now - frame.time < 700) {
@@ -155,7 +157,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
       liveFry = Boolean(latest && !latest.isLikelyReference && latest.vocalFry >= vocalFryThreshold && now - latest.time < bridgeMs)
     }
 
-    const activeBridgeMs = isMusic ? musicBridgeMs : bridgeMs
+    // A scheduled acoustic check spans the ramp, room decay and pitch window.
+    const probeBridgeMs = 450
+    const activeBridgeMs = isMusic ? musicBridgeMs : verifying ? probeBridgeMs : bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < activeBridgeMs ? lastVoice : undefined
     const recentPitch = now - (lastVoice?.time ?? -Infinity) < 700 ? lastVoice?.visualMidi : undefined
     const range = view.current
@@ -374,6 +378,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
       let previousFry: ReturnType<typeof history.at>
       let fryPath: Path2D | undefined
       let stroke = ''
+      let checking = false
       for (let i = first; i < history.length; i++) {
         const frame = history.at(i)
         if (!frame) continue
@@ -390,7 +395,9 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
         }
         previousFry = fry ? frame : undefined
         if (frame.breakTrace || frame.frequency <= 0) {
+          if (frame.voiceEvidence === 'verifying') checking = true
           if (frame.breakTrace) {
+            checking = false
             if (stroke) context.stroke()
             stroke = ''
             previous = undefined
@@ -398,7 +405,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
           continue
         }
         const color = colorFor(frame.brightness)
-        if (previous && frame.time - previous.time < bridgeMs) {
+        if (previous && frame.time - previous.time < (checking ? probeBridgeMs : bridgeMs)) {
           if (stroke !== color) {
             if (stroke) context.stroke()
             context.beginPath()
@@ -411,6 +418,7 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
           stroke = ''
         }
         previous = frame
+        checking = false
       }
       if (stroke) context.stroke()
       if (fryPath) {

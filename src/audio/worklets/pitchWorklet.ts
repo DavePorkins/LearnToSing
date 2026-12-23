@@ -4,7 +4,7 @@ import { PitchLowPass } from '../pitchLowPass'
 import { referenceFrequency, VoiceDiscriminator } from '../voiceDiscriminator'
 import type { ReferenceFilter } from '../micOptions'
 import { speakerReferenceGuardSec } from '../pitchProtocol'
-import type { PitchCommand, PitchMessage, ReferenceTone } from '../pitchProtocol'
+import type { AcousticProbe, PitchCommand, PitchMessage, ReferenceTone } from '../pitchProtocol'
 
 declare const sampleRate: number
 declare const currentFrame: number
@@ -21,6 +21,9 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly analysis = new Float32Array(Math.ceil(this.analysisRate * 0.16))
   private readonly ordered = new Float32Array(this.analysis.length)
   private readonly pitchWindow = this.ordered.subarray(this.ordered.length - Math.ceil(this.analysisRate * 0.064))
+  private readonly reference = new Float32Array(this.analysis.length)
+  private readonly render = new Float32Array(this.pitchWindow.length)
+  private probe?: AcousticProbe
   private readonly detector = new ContinuousPitchDetector(this.analysisRate)
   private readonly canceller = new ReferenceCanceller(this.analysisRate)
   private readonly spikeProtector = new SpikeProtector()
@@ -33,7 +36,7 @@ class PitchWorklet extends AudioWorkletProcessor {
     type: 'frame',
     frame: {
       frequency: 0, clarity: 0, rms: 0, peak: 0, timestamp: 0, brightness: 0, vocalFry: 0, stability: 0,
-      isLikelyReference: false, referenceActive: false,
+      isLikelyReference: false, referenceActive: false, voiceEvidence: undefined, probeVerified: false,
     },
   }
   private analysisWrite = 0
@@ -60,6 +63,8 @@ class PitchWorklet extends AudioWorkletProcessor {
         samples.set(this.pcm.subarray(0, samples.length - head), head)
         const response = { type: 'snapshot', id: data.id, samples, sampleRate } satisfies PitchMessage
         this.port.postMessage(response, [samples.buffer])
+      } else if (data.type === 'reference-probe') {
+        this.probe = data
       } else if (data.type === 'reference-tone') {
         const now = currentFrame / sampleRate
         for (let i = this.tones.length - 1; i >= 0; i--) {
@@ -101,6 +106,7 @@ class PitchWorklet extends AudioWorkletProcessor {
       const mic = this.micLowPass.filter(value)
       const ref = this.referenceLowPass.filter(reference?.[index] ?? 0)
       if (++this.strideCount === this.stride) {
+        this.reference[this.analysisWrite] = ref
         this.analysis[this.analysisWrite] = cancelReference ? this.canceller.process(mic, ref) : mic
         this.analysisWrite = (this.analysisWrite + 1) % this.analysis.length
         if (this.analysisCount < this.analysis.length) this.analysisCount++
@@ -109,6 +115,8 @@ class PitchWorklet extends AudioWorkletProcessor {
 
       if (++this.hopCount === this.hop) {
         const frame = this.message.frame
+        frame.voiceEvidence = undefined
+        frame.probeVerified = false
         frame.timestamp = (currentFrame + index + 1) / sampleRate
         frame.referenceActive = this.referenceFilter !== 'off'
           && this.findReference(frame.timestamp, 0, speakerReferenceGuardSec) !== undefined
@@ -122,7 +130,14 @@ class PitchWorklet extends AudioWorkletProcessor {
           let recovered = false
           if (tone) {
             const hz = referenceFrequency(tone, frame.timestamp - 0.032)
-            recovered = this.discriminator.analyze(this.ordered, this.pitchWindow, frame, tone, hz, this.analysisCount, this.tones)
+            const active = this.referenceFilter === 'speaker' && tone.activeSustain
+            if (active) {
+              for (let i = 0; i < this.render.length; i++) {
+                this.render[i] = this.reference[(this.analysisWrite + this.reference.length - this.render.length + i) % this.reference.length]
+              }
+            }
+            recovered = this.discriminator.analyze(this.ordered, this.pitchWindow, frame, tone, hz, this.analysisCount,
+              this.tones, active ? this.render : undefined, frame.timestamp - this.strideCount / sampleRate, this.probe)
           } else if (this.hadReference) {
             this.discriminator.reset()
           }
@@ -133,6 +148,14 @@ class PitchWorklet extends AudioWorkletProcessor {
           const pulses = !recovered && this.analysisCount === this.analysis.length ? this.ordered : samples
           this.telemetry.update(samples, frame, pulses, candidate)
           if (frame.vocalFry >= vocalFryThreshold) this.spikeProtector.reset()
+          if (frame.voiceEvidence === 'verified' && !frame.frequency) {
+            frame.voiceEvidence = frame.probeVerified ? 'verifying' : 'uncertain'
+            frame.isLikelyReference = true
+            frame.probeVerified = false
+          }
+          if (this.referenceFilter === 'speaker' && !frame.referenceActive && frame.frequency > 0) {
+            frame.voiceEvidence = 'verified'
+          }
         }
         frame.rms = Math.sqrt(this.nativeEnergy / this.hop)
         frame.peak = this.nativePeak
@@ -151,7 +174,11 @@ class PitchWorklet extends AudioWorkletProcessor {
     for (let i = this.tones.length - 1; i >= 0; i--) {
       const tone = this.tones[i]
       if (time < tone.at || time >= tone.stopAt + tail) continue
-      if (!(pitch > 0)) return tone
+      if (tone.activeSustain && time < tone.stopAt) return tone
+      if (!(pitch > 0)) {
+        best ??= tone
+        continue
+      }
       const hz = referenceFrequency(tone, time - 0.032)
       const difference = Math.abs(Math.log2(pitch / hz))
       if (difference < distance) {

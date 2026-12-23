@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { centsBetween, hzToMidi, midiToHz } from '../src/audio/pitchMath'
-import type { PitchCommand, PitchFrame, PitchMessage } from '../src/audio/pitchProtocol'
+import { fakeContext } from './fakeContext'
+import { ReferenceSynth } from '../src/audio/synth'
+import type { AcousticProbe, PitchCommand, PitchFrame, PitchMessage } from '../src/audio/pitchProtocol'
 import { defaultTrainerConfig, trainerCueDurationSec, trainerPlaybackMode, WaitForMeTrainer } from '../src/curriculum/trainer'
 import { ProgressTracker } from '../src/storage/progress'
 
@@ -273,5 +275,145 @@ describe('speaker mode pitch worklet', () => {
     }
     expect(frames.at(-1)?.vocalFry).toBe(0)
     expect(frames.at(-1)?.frequency).toBeCloseTo(220, 0)
+  })
+})
+
+interface Scene {
+  sampleRate?: number
+  delay?: number
+  gain?: number
+  jumpAt?: number
+  vibrato?: number
+  ignoreProbe?: boolean
+  distortion?: 'tanh' | 'reflection' | 'h2' | 'sine' | 'warm'
+  amplitude?: number
+  phase?: number
+  onset?: number
+  stop?: number
+  cents?: number
+  holdMs?: number
+  phaseFirst?: boolean
+  midi?: number
+}
+
+// Close the loop: actual synth commands drive a delayed virtual speaker.
+// Feed every posted frame back to the trainer, including transition frames.
+function practice(scene: Scene) {
+  const rate = scene.sampleRate ?? 48000
+  vi.stubGlobal('sampleRate', rate)
+  vi.stubGlobal('currentFrame', 0)
+  const { context, time } = fakeContext()
+  const worklet = new PitchWorklet()
+  command(worklet, { type: 'reference-filter', mode: 'speaker' })
+  const probes: AcousticProbe[] = []
+  const synth = new ReferenceSynth(context, undefined,
+    (referenceHz, tone) => command(worklet, { type: 'reference-tone', referenceHz, ...tone }),
+    probe => {
+      probes.push(probe)
+      command(worklet, { type: 'reference-probe', ...probe })
+    })
+  const midi = scene.midi ?? 55
+  const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, minMidi: midi, maxMidi: midi,
+    holdMs: scene.holdMs ?? 500 })
+  trainer.playTarget(synth, 'hold', 0, undefined, true)
+  const mic = new Float32Array(128), speaker = new Float32Array(128)
+  const omega = 2 * Math.PI * midiToHz(midi)
+  const delay = scene.delay ?? 0.028
+  const reference = (at: number) => {
+    if (at < 0) return 0
+    const p = omega * at
+    let odd = 1
+    for (const probe of probes) {
+      if (scene.ignoreProbe) continue
+      const weight = Math.max(0, Math.min(1, (at - probe.start) / 0.03, (probe.end - at) / 0.03))
+      odd -= weight * (probe.kind === 'phase' ? 2 : 1)
+    }
+    const envelope = 0.2 * Math.min(1, at / 0.04)
+    if (scene.distortion === 'sine') return envelope * odd * Math.sin(p)
+    const stretch = scene.distortion === 'warm' ? 0.0015 : 0
+    return envelope * (odd * (0.78 * Math.sin(p) + 0.11 * Math.sin(3 * p * (1 + 2 * stretch)))
+      + 0.3 * Math.sin(2 * p * (1 + stretch)) + 0.04 * Math.sin(4 * p * (1 + 3 * stretch)))
+  }
+  let completion = 0, peakHold = 0
+  for (let start = 0; start < rate * 3.6 && !completion; start += mic.length) {
+    vi.stubGlobal('currentFrame', start)
+    time.currentTime = start / rate
+
+    for (let i = 0; i < mic.length; i++) {
+      const t = (start + i) / rate
+      speaker[i] = reference(t)
+      let echo = reference(t - delay) * (t > (scene.jumpAt ?? 0.405) ? scene.gain ?? 1 : 1)
+      if (scene.distortion === 'tanh') echo = 0.25 * Math.tanh(12 * echo)
+      if (scene.distortion === 'h2') echo += 0.06 * t * Math.sin(2 * omega * t)
+      if (scene.distortion === 'reflection') echo += 0.5 * reference(t - 0.14 - 0.03 / 343 * Math.sin(7 * t))
+      const p = (t - delay) * omega * 2 ** ((scene.cents ?? 0) / 1200) + (scene.phase ?? 0)
+        + (scene.vibrato ?? 0) * Math.cos(2 * Math.PI * 6 * t) * omega * Math.LN2 / (1200 * 2 * Math.PI * 6)
+      const voice = 0.2 * (scene.amplitude ?? 0) * (0.78 * Math.sin(p) + 0.30 * Math.sin(2 * p)
+        + 0.11 * Math.sin(3 * p) + 0.04 * Math.sin(4 * p))
+      mic[i] = echo + (t >= (scene.onset ?? 0.08) && t < (scene.stop ?? Infinity) ? voice : 0)
+    }
+    const index = worklet.frames.length
+    worklet.process([[mic], [speaker]])
+    const frame = worklet.frames[index]
+    if (scene.phaseFirst && !probes.length && frame?.voiceEvidence === 'candidate') synth.scheduleProbe('phase')
+    if (frame && trainer.observe(frame)) completion = frame.timestamp
+    peakHold = Math.max(peakHold, trainer.heldMs)
+  }
+  vi.stubGlobal('sampleRate', 48000)
+  return { frames: worklet.frames, probes, completion, peakHold }
+}
+
+describe('active acoustic verification', () => {
+  it.each<Scene>([{}, { gain: 1.7 }, { gain: 2 }, { delay: 0.08 }, { delay: 0.16 },
+    { sampleRate: 44100, midi: 60, delay: 0.16, distortion: 'reflection' },
+    { midi: 36, distortion: 'tanh', gain: 2, jumpAt: 1.4 },
+    { midi: 84, distortion: 'tanh', gain: 1.7, jumpAt: 1.4 },
+    { jumpAt: 1.4, gain: 2, delay: 0.16 }, { jumpAt: 1.4, gain: 1.7, distortion: 'tanh' },
+    { ignoreProbe: true }, { distortion: 'reflection', midi: 69 }, { distortion: 'h2', midi: 36 },
+    { distortion: 'tanh', gain: 2 }, { distortion: 'h2' }, { distortion: 'reflection' },
+    { distortion: 'warm' }, { distortion: 'sine' }, { phaseFirst: true, distortion: 'tanh' },
+  ])('never credits speaker-only playback %j', scene => {
+    const run = practice(scene)
+    expect(run.probes.length).toBeGreaterThan(0)
+    if (scene.phaseFirst) expect(run.probes.map(p => p.kind)).toEqual(['phase'])
+    expect(run.completion).toBe(0)
+    expect(run.peakHold).toBe(0)
+    expect(run.frames.filter(frame => frame.voiceEvidence === 'verified')).toHaveLength(0)
+  })
+
+  it.each<Scene>([{ amplitude: 1, phase: Math.PI }, { amplitude: 0.25 }, { amplitude: 0.25, phase: 1.57 },
+    { amplitude: 0.25, phase: Math.PI, delay: 0.16 }, { amplitude: 0.5, onset: 1.2 },
+    { amplitude: 0.25, sampleRate: 44100, midi: 60, phase: Math.PI },
+    { amplitude: 0.25, sampleRate: 96000, midi: 84, phase: 2.4 },
+    { amplitude: 0.25, onset: 0.4 }, { amplitude: 0.25, onset: 1.4, vibrato: 12 },
+    { amplitude: 0.25, onset: 0.08, vibrato: 12 }, { amplitude: 0.25, holdMs: 2000 },
+    { amplitude: 0.25, phaseFirst: true }, { amplitude: 0.25, midi: 36 }, { amplitude: 0.25, midi: 69 },
+  ])('completes sung unison %j', scene => {
+    const run = practice(scene)
+    expect(run.completion).toBeGreaterThan(0)
+    expect(run.frames.at(-1)?.probeVerified).toBe(true)
+    expect(Math.abs(centsBetween(run.frames.at(-1)!.frequency, midiToHz(scene.midi ?? 55)))).toBeLessThan(3 + (scene.vibrato ?? 0))
+  })
+
+  it('preserves the actual sung lower octave for octave-aware scoring', () => {
+    const run = practice({ amplitude: 0.25, cents: -1200 })
+    expect(run.completion).toBeGreaterThan(0)
+    expect(Math.abs(centsBetween(run.frames.at(-1)!.frequency, speakerHz / 2))).toBeLessThan(5)
+  })
+
+  it('does not finish on the echo when singing ends 200 ms before completion', () => {
+    const continuous = practice({ amplitude: 0.25 })
+    expect(continuous.completion).toBeGreaterThan(0)
+    const stopped = practice({ amplitude: 0.25, stop: continuous.completion - 0.2 })
+    expect(stopped.peakHold).toBeGreaterThan(300)
+    expect(stopped.completion).toBe(0)
+  })
+
+  it.each([-700, -500, -200, -100, 100, 200, 500, 700])('tracks %i cents through loud playback', cents => {
+    const run = practice({ amplitude: 0.25, cents })
+    const tracked = run.frames.filter(f => f.timestamp > 0.6 && f.frequency > 0
+      && Math.abs(centsBetween(f.frequency, speakerHz) - cents) < 14)
+    expect(tracked.length).toBeGreaterThan(160)
+    expect(run.completion).toBe(0)
   })
 })

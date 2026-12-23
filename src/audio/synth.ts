@@ -1,11 +1,13 @@
 import { midiToHz } from './pitchMath'
-import type { ReferenceAutomation } from './pitchProtocol'
+import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
 export type Timbre = typeof timbres[number]
 
 interface Voice {
   readonly midi: number
+  readonly oddBus?: GainNode
+  readonly id: number
   readonly glideEnd: number
   readonly stopAt: number
   pitchAt(at: number): number
@@ -83,12 +85,14 @@ export class ReferenceSynth {
   private readonly transient = new Set<Voice>()
   private drone?: Drone
   private timbre: Timbre = 'warmPiano'
+  private probeUntil = 0
   private nextReferenceId = 0
   private audible = true
   private volume = 0.85
 
   constructor(private readonly context: AudioContext, destination: AudioNode = context.destination,
-    private readonly setReferenceFrequency?: (hz: number, automation: ReferenceAutomation) => void) {
+    private readonly setReferenceFrequency?: (hz: number, automation: ReferenceAutomation) => void,
+    private readonly reportProbe?: (probe: AcousticProbe) => void) {
     this.output = context.createGain()
     this.output.gain.value = this.volume * masterGain
     const rumbleFilter = context.createBiquadFilter()
@@ -129,7 +133,7 @@ export class ReferenceSynth {
     this.timbre = timbre
     for (const pressed of this.voices.values()) pressed.voice = this.crossfade(pressed.voice, false)
     const drone = this.drone
-    if (drone && drone.timbre === undefined && (drone.releaseAt ?? Infinity) > this.context.currentTime) {
+    if (drone && !drone.voice.oddBus && drone.timbre === undefined && (drone.releaseAt ?? Infinity) > this.context.currentTime) {
       drone.voice = this.crossfade(drone.voice, true)
       if (drone.releaseAt !== undefined) drone.voice.release(drone.releaseAt)
     }
@@ -173,10 +177,11 @@ export class ReferenceSynth {
     this.voices.delete(id)
   }
 
-  startDrone(midi: number, timbre?: Timbre, channel: ReferenceChannel = 'studio') {
+  startDrone(midi: number, timbre?: Timbre, channel: ReferenceChannel = 'studio', activeSustain = false) {
     const now = this.context.currentTime
     const drone = this.drone
-    if (drone && drone.releaseAt === undefined && drone.voice.glideEnd <= now && drone.voice.midi === midi
+    if (drone && Boolean(drone.voice.oddBus) === activeSustain && drone.releaseAt === undefined
+      && drone.voice.glideEnd <= now && drone.voice.midi === midi
       && (drone.timbre ?? this.timbre) === (timbre ?? this.timbre)) {
       // Hand over unison without restarting its phase.
       drone.channel = studioOwner(channel)
@@ -185,11 +190,31 @@ export class ReferenceSynth {
       this.releaseDrone()
       this.drone = {
         channel: studioOwner(channel),
-        voice: this.createVoice(midi, timbre ?? this.timbre, true, drone ? timbreFade : undefined),
+        voice: this.createVoice(midi, timbre ?? this.timbre, true, drone ? timbreFade : undefined, activeSustain),
         timbre,
       }
     }
     return now
+  }
+
+  /** Keep H2/H4 ringing. Publish the exact AudioParam schedule on the same clock. */
+  scheduleProbe(kind: AcousticProbe['kind']) {
+    const voice = this.drone?.voice
+    const now = this.context.currentTime
+    if (!voice?.oddBus || !this.audible || now < this.probeUntil || now < voice.glideEnd) return
+    const start = now + 0.024
+    const plateau = start + 0.030
+    const restore = plateau + (kind === 'octave' ? 0.440 : 0.320)
+    const end = restore + 0.030
+    const gain = voice.oddBus.gain
+    gain.setValueAtTime(1, start)
+    gain.linearRampToValueAtTime(kind === 'phase' ? -1 : 0, plateau)
+    gain.setValueAtTime(kind === 'phase' ? -1 : 0, restore)
+    gain.linearRampToValueAtTime(1, end)
+    this.probeUntil = end + probeSettleSec
+    const probe = { id: voice.id, kind, start, plateau, restore, end }
+    this.reportProbe?.(probe)
+    return probe
   }
 
   glideTo(midi: number, durationSec: number, holdSec?: number, channel: ReferenceChannel = 'studio') {
@@ -256,13 +281,13 @@ export class ReferenceSynth {
     return voice
   }
 
-  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number): Voice {
+  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false): Voice {
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)
-    const attackTime = attack ?? (timbre === 'softPad' ? 0.085 : minRamp)
-    const amplitude = voiceLevels[timbre]
-    const piano = timbre === 'warmPiano'
+    const attackTime = attack ?? (activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
+    const amplitude = activeSustain ? 0.56 : voiceLevels[timbre]
+    const piano = !activeSustain && timbre === 'warmPiano'
     const floor = sustained ? amplitude * 0.64 : 0.018
     const decayTime = sustained ? 0.65 : 1.65
     const envelope = this.context.createGain()
@@ -273,7 +298,7 @@ export class ReferenceSynth {
     envelope.gain.setValueAtTime(0, rampStart)
     envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
     if (piano) envelope.gain.exponentialRampToValueAtTime(floor, now + attackTime + decayTime)
-    const filter = timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
+    const filter = !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
       filter.frequency.value = Math.max(650, frequency * 2.4)
@@ -289,27 +314,37 @@ export class ReferenceSynth {
     registerGain.gain.setValueAtTime(registerFrom, now)
     envelope.connect(releaseGate).connect(registerGain).connect(this.output)
 
-    const partials = harmonics[timbre].map((amplitude, i) => {
+    const oddBus = activeSustain ? this.context.createGain() : undefined
+    const evenBus = activeSustain ? this.context.createGain() : undefined
+    oddBus?.connect(envelope)
+    evenBus?.connect(envelope)
+    const spectrum = activeSustain ? [0.78, 0.30, 0.11, 0.04] : harmonics[timbre]
+    const partials = spectrum.map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
       oscillator.frequency.value = frequency * (i + 1) * (piano ? 1 + i * 0.0015 : 1)
       gain.gain.value = amplitude
       if (piano && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
-      oscillator.connect(gain).connect(filter ?? envelope)
+      oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
-    const bass = this.context.createOscillator()
-    const bassMix = this.context.createGain()
-    bass.frequency.value = frequency
-    bass.setPeriodicWave(this.bassHarmonics)
-    bass.connect(bassMix).connect(envelope)
+    const bass = activeSustain ? undefined : this.context.createOscillator()
+    const bassMix = bass ? this.context.createGain() : undefined
+    if (bass && bassMix) {
+      bass.frequency.value = frequency
+      bass.setPeriodicWave(this.bassHarmonics)
+      bass.connect(bassMix).connect(envelope)
+    }
     let bassFrom = bassLevel(midi)
     let bassTarget = bassFrom
     let cutoffFrom = Math.max(650, frequency * 2.4)
     let cutoffTarget = cutoffFrom
-    bassMix.gain.value = bassFrom
-    bassMix.gain.setValueAtTime(bassFrom, now)
-    const oscillators = [...partials.map(({ oscillator }) => oscillator), bass]
+    if (bassMix) {
+      bassMix.gain.value = bassFrom
+      bassMix.gain.setValueAtTime(bassFrom, now)
+    }
+    const oscillators = partials.map(({ oscillator }) => oscillator)
+    if (bass) oscillators.push(bass)
     for (const oscillator of oscillators) {
       oscillator.detune.setValueAtTime(0, now)
       oscillator.start(now)
@@ -325,6 +360,7 @@ export class ReferenceSynth {
       ? Math.max(0, (at - glideStart) / (glideEnd - glideStart)) : 1
     const detuneAt = (at: number) => glideFrom + (glideTarget - glideFrom) * glideProgress(at)
     const voice: Voice = {
+      id: referenceId, oddBus,
       get midi() { return midi + glideTarget / 100 },
       get glideEnd() { return glideEnd },
       get stopAt() { return stopAt },
@@ -333,7 +369,7 @@ export class ReferenceSynth {
       reportReference: silenceAt => {
         if (!this.setReferenceFrequency || (!this.audible && silenceAt === undefined)) return
         this.setReferenceFrequency(midiToHz(midi + glideFrom / 100), {
-          id: referenceId, at: glideStart, targetHz: midiToHz(midi + glideTarget / 100),
+          id: referenceId, ...(activeSustain && { activeSustain }), at: glideStart, targetHz: midiToHz(midi + glideTarget / 100),
           glideEnd, stopAt: Math.min(stopAt, silenceAt ?? Infinity),
         })
       },
@@ -352,8 +388,10 @@ export class ReferenceSynth {
         glideTarget = (target - midi) * 100
         glideStart = at
         glideEnd = at + Math.max(minRamp, durationSec)
-        holdAutomation(bassMix.gain, at, bassFrom, ramping)
-        bassMix.gain.linearRampToValueAtTime(bassTarget, glideEnd)
+        if (bassMix) {
+          holdAutomation(bassMix.gain, at, bassFrom, ramping)
+          bassMix.gain.linearRampToValueAtTime(bassTarget, glideEnd)
+        }
         holdAutomation(registerGain.gain, at, registerFrom, ramping)
         registerGain.gain.linearRampToValueAtTime(registerTarget, glideEnd)
         if (filter) {
@@ -384,7 +422,9 @@ export class ReferenceSynth {
     partials[0].oscillator.onended = () => {
       for (const oscillator of oscillators) oscillator.disconnect()
       for (const { gain } of partials) gain.disconnect()
-      bassMix.disconnect()
+      bassMix?.disconnect()
+      oddBus?.disconnect()
+      evenBus?.disconnect()
       envelope.disconnect()
       releaseGate.disconnect()
       registerGain.disconnect()

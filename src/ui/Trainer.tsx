@@ -57,7 +57,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     const midi = current?.trainer.target
     if (!current || midi === undefined) return
     const now = studio.engine.currentTime
-    current.cueUntil = current.trainer.playTarget(current.synth, mode, now, previous)
+    current.cueUntil = current.trainer.playTarget(current.synth, mode, now, previous, referenceFilter === 'speaker')
     studio.trackReferenceCue(midi, current.trainer.canAutoAdvance ? current.cueUntil : Infinity)
     setTarget(midi)
     setProgress(0)
@@ -139,12 +139,14 @@ export function useTrainer(studio: Studio, enabled: boolean) {
       setProgress(current.trainer.heldMs / current.trainer.config.holdMs)
     }
   })
+  const previousFilter = useRef(referenceFilter)
   const syncPlayback = useEffectEvent(() => {
-    if (run.current && run.current.trainer.playbackMode !== playback) cue()
+    if (run.current && (run.current.trainer.playbackMode !== playback || previousFilter.current !== referenceFilter)) cue()
+    previousFilter.current = referenceFilter
   })
   useEffect(() => {
     syncPlayback()
-  }, [playback, target])
+  }, [playback, target, referenceFilter])
 
   const interrupt = useEffectEvent(stop)
   useEffect(() => {

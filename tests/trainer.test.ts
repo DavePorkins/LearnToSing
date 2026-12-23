@@ -246,3 +246,34 @@ describe('Wait-for-Me trainer', () => {
     expect(trainer.heldMs).toBe(0)
   })
 })
+
+describe('speaker hold evidence', () => {
+  it('pauses through probes and short uncertainty without giving credit for either gap', () => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs: 200 })
+    trainer.setPlayback('hold')
+    const verified = (ms: number) => trainer.observe({ ...frame(trainer.target!, ms),
+      voiceEvidence: 'verified', referenceActive: true })
+    verified(0)
+    verified(100)
+    for (const ms of [120, 200, 300, 400]) {
+      trainer.observe({ timestamp: ms / 1000, frequency: 0, voiceEvidence: 'verifying', isLikelyReference: true })
+    }
+    expect(verified(450)).toBe(false)
+    expect(trainer.heldMs).toBeCloseTo(100)
+    verified(530)
+    trainer.observe({ timestamp: 0.55, frequency: 0, voiceEvidence: 'uncertain' })
+    expect(verified(650)).toBe(false)
+    expect(trainer.heldMs).toBeCloseTo(180)
+    expect(verified(670)).toBe(true)
+  })
+
+  it.each(['candidate', 'echo', 'uncertain', undefined] as const)('rejects stale credit after %s', voiceEvidence => {
+    const trainer = new WaitForMeTrainer({ ...defaultTrainerConfig, holdMs: 200 })
+    trainer.setPlayback('hold')
+    const target = trainer.target!
+    for (const ms of [0, 100]) trainer.observe({ ...frame(target, ms), voiceEvidence: 'verified' })
+    expect(trainer.observe({ ...frame(target, 200), voiceEvidence, referenceActive: true })).toBe(false)
+    expect(trainer.observe({ ...frame(target, 311), voiceEvidence: 'verified' })).toBe(false)
+    expect(trainer.heldMs).toBe(0)
+  })
+})

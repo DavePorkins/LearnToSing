@@ -1,5 +1,5 @@
 import { nearestMidiAndCents } from '../audio/pitchMath'
-import type { PitchFrame } from '../audio/pitchProtocol'
+import { uncertaintySec, type PitchFrame } from '../audio/pitchProtocol'
 
 export interface NoteProgress {
   holdMs: number
@@ -75,13 +75,30 @@ interface VoicedFrame {
 export class ProgressTracker {
   private pending = new Map<string, DailyProgress>()
   private previous?: VoicedFrame
+  private paused = false
+  private uncertainSince?: number
   private dateKey = ''
   private midnight = 0
   private nextMidnight = 0
 
-  add(frame: Pick<PitchFrame, 'timestamp' | 'frequency'> & Partial<Pick<PitchFrame, 'isLikelyReference'>>,
+  add(frame: Pick<PitchFrame, 'timestamp' | 'frequency'> & Partial<Pick<PitchFrame, 'isLikelyReference' | 'voiceEvidence'>>,
     at = Date.now(), options?: { excludedMidi?: number }) {
-    if (frame.isLikelyReference) {
+    if (this.uncertainSince !== undefined && frame.timestamp - this.uncertainSince > uncertaintySec + 1e-6) this.breakStreak()
+    if (frame.voiceEvidence === 'verifying' || frame.voiceEvidence === 'uncertain') {
+      if (frame.voiceEvidence === 'uncertain') this.uncertainSince ??= frame.timestamp
+      else this.uncertainSince = undefined
+      if (this.previous) {
+        const gap = frame.timestamp - this.previous.timestamp
+        if (gap <= 0 || gap > 0.160001) this.breakStreak()
+        else {
+          this.previous.timestamp = frame.timestamp
+          this.paused = true
+        }
+      }
+      return
+    }
+    this.uncertainSince = undefined
+    if (frame.isLikelyReference || (frame.voiceEvidence && frame.voiceEvidence !== 'verified')) {
       this.breakStreak()
       return
     }
@@ -94,7 +111,11 @@ export class ProgressTracker {
     const excludedMidi = options?.excludedMidi
     if (reading && excludedMidi !== undefined &&
       Math.abs(reading.midi - excludedMidi + reading.cents / 100) <= 0.400001) reading = undefined
-    if (previous && consecutive) {
+    const paused = this.paused
+    this.paused = false
+    if (previous && consecutive && paused) {
+      if (reading?.midi === previous.midi && previous.day === day) streakMs = previous.streakMs
+    } else if (previous && consecutive) {
       const newDayMs = day === previous.day ? 0 : Math.min(elapsed, at - this.midnight)
       const oldDayMs = elapsed - newDayMs
       this.credit(previous, previous.day, oldDayMs, previous.streakMs + oldDayMs)
@@ -114,7 +135,11 @@ export class ProgressTracker {
     this.previous = { ...reading, day, at, timestamp: frame.timestamp, streakMs }
   }
 
-  breakStreak() { this.previous = undefined }
+  breakStreak() {
+    this.previous = undefined
+    this.paused = false
+    this.uncertainSince = undefined
+  }
 
   mark(kind: LandmarkKind, midi: number, at = Date.now()) {
     this.get(this.dayAt(at)).landmarks[kind] = { midi, at }

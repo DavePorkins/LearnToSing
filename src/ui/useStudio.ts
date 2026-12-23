@@ -57,7 +57,9 @@ export class PitchHistory {
     let visualMidi = midi
     // The hop meter is newer than the 64 ms pitch window. True silence ends
     // the trace immediately, while an audible unconfirmed jump can be bridged.
-    const breakTrace = frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold
+    const checking = frame.voiceEvidence === 'verifying' || frame.voiceEvidence === 'uncertain'
+    const breakTrace = frame.voiceEvidence === 'echo'
+      || (!checking && (frame.isLikelyReference || frame.vocalFry >= vocalFryThreshold))
       || (frame.rms < 0.0005 && frame.peak < 0.0012)
     if (breakTrace) {
       this.lastVoice = undefined
@@ -368,7 +370,8 @@ export function useStudio(tab: Tab, checking: boolean) {
   async function getSynth() {
     try {
       const context = await engine.resumeFromGesture()
-      synth.current ??= new ReferenceSynth(context, engine.referenceOutput, engine.setReferenceFrequency.bind(engine))
+      synth.current ??= new ReferenceSynth(context, engine.referenceOutput, engine.setReferenceFrequency.bind(engine),
+        engine.reportProbe.bind(engine))
       synth.current.setVolume(settingsRef.current.referenceMuted ? 0 : settingsRef.current.referenceVolume)
       synth.current.setTimbre(settingsRef.current.timbre)
       return synth.current

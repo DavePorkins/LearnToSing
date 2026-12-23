@@ -1,6 +1,6 @@
 import pitchWorkletUrl from './worklets/pitchWorklet.ts?worker&url'
 import { speakerReferenceGuardSec } from './pitchProtocol'
-import type { PcmSnapshot, PitchCommand, PitchFrame, PitchMessage, ReferenceAutomation, ReferenceTone } from './pitchProtocol'
+import type { AcousticProbe, PcmSnapshot, PitchCommand, PitchFrame, PitchMessage, ReferenceAutomation, ReferenceTone } from './pitchProtocol'
 
 import { dbFromGain, defaultMicOptions, gainFromDb } from './micOptions'
 import type { MicOptions } from './micOptions'
@@ -121,6 +121,10 @@ export class AudioEngine {
 
   get recordingInput(): RecordingInput | undefined {
     return this.session
+  }
+
+  reportProbe(probe: AcousticProbe) {
+    this.session?.worklet.port.postMessage({ type: 'reference-probe', ...probe } satisfies PitchCommand)
   }
 
   onFrame(listener: (frame: PitchFrame) => void) {

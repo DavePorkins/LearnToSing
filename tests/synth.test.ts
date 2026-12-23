@@ -4,31 +4,7 @@ import { midiToHz } from '../src/audio/pitchMath'
 import type { ReferenceAutomation } from '../src/audio/pitchProtocol'
 import { referenceFrequency } from '../src/audio/voiceDiscriminator'
 import { pianoNoteInOctave } from '../src/ui/pianoRange'
-
-function fakeContext(nativeHold = true) {
-  const param = () => ({
-    value: 0, setTargetAtTime: vi.fn(), setValueAtTime: vi.fn(),
-    linearRampToValueAtTime: vi.fn<(value: number, at: number) => void>(),
-    exponentialRampToValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(),
-    cancelAndHoldAtTime: nativeHold ? vi.fn() : undefined,
-  })
-  const node = () => ({ connect: <T>(destination: T) => destination, disconnect: vi.fn() })
-  const time = { currentTime: 0 }
-  const context = {
-    get currentTime() { return time.currentTime },
-    destination: node(),
-    createGain: vi.fn(() => ({ ...node(), gain: param() })),
-    createBiquadFilter: vi.fn(() => ({ ...node(), type: '', frequency: param(), Q: param() })),
-    createPeriodicWave: vi.fn<(real: Float32Array, imaginary: Float32Array, options: PeriodicWaveConstraints) => object>(() => ({})),
-    createDynamicsCompressor: () => ({
-      ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
-    }),
-    createOscillator: vi.fn(() => ({
-      ...node(), frequency: param(), detune: param(), start: vi.fn(), stop: vi.fn(), setPeriodicWave: vi.fn(),
-    })),
-  }
-  return { context: context as unknown as AudioContext, nodes: context, time }
-}
+import { fakeContext } from './fakeContext'
 
 describe('reference synth octave carry', () => {
   it('glides a piano Hold through octave 0 and 6', () => {
@@ -266,5 +242,39 @@ describe('reference synth transitions', () => {
     expect(at).toBe(0.11)
     expect(endLevel).toBe(0)
     expect(end - at).toBeCloseTo(0.03)
+  })
+})
+
+describe('speaker trainer sustain', () => {
+  it.each(['phase', 'octave'] as const)('routes exact partials and schedules %s only on the odd bus', kind => {
+    const { context, nodes, time } = fakeContext()
+    const publish = vi.fn()
+    const report = vi.fn()
+    const synth = new ReferenceSynth(context, undefined, publish, report)
+    synth.startDrone(36, undefined, 'trainer', true)
+    const oscillators = nodes.createOscillator.mock.results.map(result => result.value)
+    expect(oscillators.map(o => o.frequency.value)).toEqual([1, 2, 3, 4].map(h => h * midiToHz(36)))
+    expect(publish.mock.lastCall![1].activeSustain).toBe(true)
+    type Gain = ReturnType<typeof nodes.createGain>
+    const partials = oscillators.map(o => o.connect.mock.calls[0][0] as Gain)
+    expect(partials.map(g => g.gain.value)).toEqual([0.78, 0.30, 0.11, 0.04])
+    const buses = partials.map(g => g.connect.mock.calls[0][0] as Gain)
+    expect(buses[0]).toBe(buses[2])
+    expect(buses[1]).toBe(buses[3])
+    expect(buses[0]).not.toBe(buses[1])
+    time.currentTime = 0.5
+    const probe = synth.scheduleProbe(kind)!
+    expect(report).toHaveBeenCalledWith(probe)
+    expect(probe.plateau - probe.start).toBeCloseTo(0.030)
+    expect(probe.end - probe.restore).toBeCloseTo(0.030)
+    expect(buses[0].gain.linearRampToValueAtTime.mock.calls).toEqual([
+      [kind === 'phase' ? -1 : 0, probe.plateau], [1, probe.end],
+    ])
+    expect(buses[1].gain.linearRampToValueAtTime).not.toHaveBeenCalled()
+    expect(synth.scheduleProbe(kind)).toBeUndefined()
+    synth.setTimbre('organ')
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(4)
+    synth.stopDrone('trainer')
+    expect(synth.scheduleProbe(kind)).toBeUndefined()
   })
 })

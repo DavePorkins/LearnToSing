@@ -107,3 +107,16 @@ it('bridges audible candidate gaps, takes confirmed octave drops immediately and
   history.push({ ...frame(1.144, 220), isLikelyReference: true }, 1.15)
   expect(history.latest?.breakTrace).toBe(true)
 })
+
+it('bridges evidence pauses while breaking the trace on echo and silence', () => {
+  const history = new PitchHistory()
+  history.push(frame(1, 220), 1)
+  for (const voiceEvidence of ['verifying', 'uncertain'] as const) {
+    history.push({ ...frame(1.05), voiceEvidence, isLikelyReference: true }, 1.05)
+    expect(history.latest?.breakTrace).toBe(false)
+  }
+  history.push({ ...frame(1.1), voiceEvidence: 'echo' }, 1.1)
+  expect(history.latest?.breakTrace).toBe(true)
+  history.push({ ...frame(1.2), voiceEvidence: 'verifying', rms: 0, peak: 0 }, 1.2)
+  expect(history.latest?.breakTrace).toBe(true)
+})
