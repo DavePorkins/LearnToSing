@@ -48,6 +48,68 @@ describe('reference synth octave carry', () => {
   })
 })
 
+describe('fractional reference pitches', () => {
+  it('starts exact fractional cues, held notes and drones and carries them across octaves', () => {
+    const { context, time, nodes } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('sine')
+    synth.playNote(63.8631, 0.25)
+    synth.noteOn(60.5, 'quarter-tone')
+    synth.startDrone(67.0196)
+    for (const [index, midi] of [63.8631, 60.5, 67.0196].entries()) {
+      expect(nodes.createOscillator.mock.results[index * 2].value.frequency.value).toBe(midiToHz(midi))
+    }
+
+    time.currentTime = 0.2
+    synth.shiftHeldOctave(12)
+    expect(synth.soundingMidi(72.5, 0.25)).toBeCloseTo(72.5, 10)
+    expect(synth.soundingMidi(79.0196, 0.25)).toBeCloseTo(79.0196, 10)
+    time.currentTime = 0.26
+    synth.noteOff(72.5, 'quarter-tone')
+    expect(synth.soundingMidi(72.5, 0.3)).toBeCloseTo(79.0196, 10)
+  })
+
+  it('keeps adjacent fractional keys independent when their default IDs are used', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('sine')
+    synth.noteOn(60.5)
+    synth.noteOn(60.5001)
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(4)
+    synth.noteOff(60.5)
+    expect(nodes.createOscillator.mock.results[2].value.stop).not.toHaveBeenCalled()
+    time.currentTime = 0.05
+    expect(synth.soundingMidi(60.5, 0.05)).toBe(60.5001)
+  })
+
+  it.each([true, false])('smooths and interrupts one identified voice (native hold: %s)', nativeHold => {
+    const { context, time, nodes } = fakeContext(nativeHold)
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('sine')
+    synth.noteOn(60.5, 'finger-1', true)
+    synth.noteOn(60.5, 'finger-2', true)
+    const first = nodes.createOscillator.mock.results[0].value
+    const other = nodes.createOscillator.mock.results[2].value
+    time.currentTime = 0.2
+    synth.updateVoicePitch('finger-1', 64.5)
+    expect(first.detune.setTargetAtTime).toHaveBeenLastCalledWith(400, 0.2, 0.012)
+    expect(other.detune.setTargetAtTime).not.toHaveBeenCalled()
+    expect(synth.soundingMidi(60.5, 0.212)).toBe(60.5)
+    const intermediate = 60.5 + 4 * (1 - Math.exp(-1))
+    expect(synth.soundingMidi(65, 0.212)).toBeCloseTo(intermediate, 10)
+
+    time.currentTime = 0.212
+    synth.updateVoicePitch('finger-1', 66.75)
+    expect(first.detune.setValueAtTime.mock.calls.at(-2)?.[0]).toBeCloseTo((intermediate - 60.5) * 100)
+    expect(first.detune.setTargetAtTime).toHaveBeenLastCalledWith(625, 0.212, 0.012)
+    expect(synth.soundingMidi(67, 0.32)).toBe(66.75)
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(4)
+    time.currentTime = 0.32
+    synth.noteOff(66.75, 'finger-1')
+    expect(synth.soundingMidi(67, 0.36)).toBe(60.5)
+  })
+})
+
 describe('reference synth transitions', () => {
   it('smooths rapid slider changes and mute on the audio clock without snapping the gain', () => {
     const { context, nodes, time } = fakeContext()

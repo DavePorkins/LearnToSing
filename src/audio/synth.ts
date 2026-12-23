@@ -9,17 +9,19 @@ interface Voice {
   readonly oddBus?: GainNode
   readonly id: number
   readonly glideEnd: number
+  readonly glideTimeConstant: number
   readonly stopAt: number
   pitchAt(at: number): number
   soundsAt(at: number): boolean
   release(at?: number, fade?: number): void
-  glideTo(midi: number, durationSec: number): void
+  glideTo(midi: number, durationSec: number, timeConstant?: number): void
   reportReference(silenceAt?: number): void
 }
 
 interface PressedVoice {
   voice: Voice
   releaseAt: number
+  sustained: boolean
 }
 
 interface Drone {
@@ -51,6 +53,8 @@ const minRelease = 0.03
 const cueRelease = 0.035
 const stopPadding = 0.001
 const timbreFade = 0.055
+const pitchSmoothing = 0.012
+const pitchSettle = 8 * pitchSmoothing
 
 function holdAutomation(param: AudioParam, at: number, value: number, ramping: boolean) {
   if (typeof param.cancelAndHoldAtTime === 'function') {
@@ -131,7 +135,7 @@ export class ReferenceSynth {
   setTimbre(timbre: Timbre) {
     if (timbre === this.timbre) return
     this.timbre = timbre
-    for (const pressed of this.voices.values()) pressed.voice = this.crossfade(pressed.voice, false)
+    for (const pressed of this.voices.values()) pressed.voice = this.crossfade(pressed.voice, pressed.sustained)
     const drone = this.drone
     if (drone && !drone.voice.oddBus && drone.timbre === undefined && (drone.releaseAt ?? Infinity) > this.context.currentTime) {
       drone.voice = this.crossfade(drone.voice, true)
@@ -162,11 +166,17 @@ export class ReferenceSynth {
     return voice.stopAt
   }
 
-  noteOn(midi: number, id = String(midi)) {
+  noteOn(midi: number, id = String(midi), sustained = false) {
     this.noteOff(midi, id)
-    const voice = this.createVoice(midi, this.timbre)
+    const voice = this.createVoice(midi, this.timbre, sustained)
     const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.16 : 0)
-    this.voices.set(id, { voice, releaseAt })
+    this.voices.set(id, { voice, releaseAt, sustained })
+  }
+
+  /** Retarget a pressed voice without restarting its envelope or changing its ID. */
+  updateVoicePitch(id: string, midi: number) {
+    const voice = this.voices.get(id)?.voice
+    if (voice && Number.isFinite(midi) && voice.midi !== midi) voice.glideTo(midi, pitchSettle, pitchSmoothing)
   }
 
   noteOff(midi: number, id = String(midi)) {
@@ -275,7 +285,9 @@ export class ReferenceSynth {
   private crossfade(oldVoice: Voice, sustained: boolean) {
     const now = this.context.currentTime
     const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade)
-    if (oldVoice.glideEnd > now) voice.glideTo(oldVoice.midi, oldVoice.glideEnd - now)
+    if (oldVoice.glideEnd > now) {
+      voice.glideTo(oldVoice.midi, oldVoice.glideEnd - now, oldVoice.glideTimeConstant)
+    }
     this.transient.add(oldVoice)
     oldVoice.release(now, timbreFade)
     return voice
@@ -356,13 +368,18 @@ export class ReferenceSynth {
     let glideEnd = now
     let glideFrom = 0
     let glideTarget = 0
-    const glideProgress = (at: number) => at < glideEnd
-      ? Math.max(0, (at - glideStart) / (glideEnd - glideStart)) : 1
+    let glideTimeConstant = 0
+    const glideProgress = (at: number) => {
+      if (at >= glideEnd) return 1
+      const elapsed = Math.max(0, at - glideStart)
+      return glideTimeConstant > 0 ? -Math.expm1(-elapsed / glideTimeConstant) : elapsed / (glideEnd - glideStart)
+    }
     const detuneAt = (at: number) => glideFrom + (glideTarget - glideFrom) * glideProgress(at)
     const voice: Voice = {
       id: referenceId, oddBus,
       get midi() { return midi + glideTarget / 100 },
       get glideEnd() { return glideEnd },
+      get glideTimeConstant() { return glideTimeConstant },
       get stopAt() { return stopAt },
       pitchAt: at => midi + detuneAt(at) / 100,
       soundsAt: at => at >= now && at < stopAt,
@@ -373,9 +390,9 @@ export class ReferenceSynth {
           glideEnd, stopAt: Math.min(stopAt, silenceAt ?? Infinity),
         })
       },
-      glideTo: (target, durationSec) => {
+      glideTo: (target, durationSec, timeConstant = 0) => {
         const at = this.context.currentTime
-        const ramping = at > glideStart && at <= glideEnd
+        const ramping = glideTimeConstant === 0 && at > glideStart && at <= glideEnd
         const progress = glideProgress(at)
         const targetHz = midiToHz(target)
         bassFrom += (bassTarget - bassFrom) * progress
@@ -388,20 +405,20 @@ export class ReferenceSynth {
         glideTarget = (target - midi) * 100
         glideStart = at
         glideEnd = at + Math.max(minRamp, durationSec)
-        if (bassMix) {
-          holdAutomation(bassMix.gain, at, bassFrom, ramping)
-          bassMix.gain.linearRampToValueAtTime(bassTarget, glideEnd)
+        glideTimeConstant = timeConstant
+        const retarget = (param: AudioParam, from: number, to: number) => {
+          holdAutomation(param, at, from, ramping)
+          if (timeConstant > 0) {
+            param.setTargetAtTime(to, at, timeConstant)
+            param.setValueAtTime(to, glideEnd)
+          } else {
+            param.linearRampToValueAtTime(to, glideEnd)
+          }
         }
-        holdAutomation(registerGain.gain, at, registerFrom, ramping)
-        registerGain.gain.linearRampToValueAtTime(registerTarget, glideEnd)
-        if (filter) {
-          holdAutomation(filter.frequency, at, cutoffFrom, ramping)
-          filter.frequency.linearRampToValueAtTime(cutoffTarget, glideEnd)
-        }
-        for (const oscillator of oscillators) {
-          holdAutomation(oscillator.detune, at, glideFrom, ramping)
-          oscillator.detune.linearRampToValueAtTime(glideTarget, glideEnd)
-        }
+        if (bassMix) retarget(bassMix.gain, bassFrom, bassTarget)
+        retarget(registerGain.gain, registerFrom, registerTarget)
+        if (filter) retarget(filter.frequency, cutoffFrom, cutoffTarget)
+        for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget)
         voice.reportReference()
       },
       release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbreFade) => {

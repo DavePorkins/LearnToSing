@@ -1,5 +1,7 @@
 import { defaultMicOptions } from '../audio/micOptions'
 import type { MicOptions } from '../audio/micOptions'
+import { defaultTuning, defaultTuningRootMidi, normalizeTuning } from '../audio/microtonal'
+import type { TuningId } from '../audio/microtonal'
 import type { Notation, ScaleKind } from '../audio/pitchMath'
 import type { Timbre } from '../audio/synth'
 import type { Language } from '../i18n'
@@ -39,6 +41,8 @@ export interface UserSettings {
   referenceMuted: boolean
   vocalRange: VocalRangeSettings
   timbre: Timbre
+  tuning: TuningId
+  tuningRootMidi: number
   pianoScale: ScaleKind
   bpm: number
   volumeMode: VolumeMode
@@ -58,6 +62,8 @@ export const defaultSettings: UserSettings = {
     tracked: false, octaveAware: defaultTrainerConfig.octaveAware,
   },
   timbre: 'warmPiano',
+  tuning: defaultTuning,
+  tuningRootMidi: defaultTuningRootMidi,
   pianoScale: 'off',
   bpm: 200,
   volumeMode: 'apartment',
@@ -70,6 +76,11 @@ export const maxBpm = 200
 export function normalizeBpm(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.max(minBpm, Math.min(maxBpm, Math.round(value))) : defaultSettings.bpm
+}
+
+function normalizeTuningRoot(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value)
+    && value >= defaultTuningRootMidi && value < defaultTuningRootMidi + 12 ? value : defaultTuningRootMidi
 }
 
 function resultOf<T>(request: IDBRequest<T>): Promise<T> {
@@ -152,9 +163,11 @@ export class ClipRepository {
 
   async loadSettings(): Promise<UserSettings> {
     const db = await this.open()
-    type SavedSettings = Omit<Partial<UserSettings>, 'timbre' | 'mic'> & {
+    type SavedSettings = Omit<Partial<UserSettings>, 'timbre' | 'mic' | 'tuning' | 'tuningRootMidi'> & {
       timbre?: Timbre | 'drone' | 'epiano'
       mic?: Partial<MicOptions> & { speakerAecMode?: boolean }
+      tuning?: unknown
+      tuningRootMidi?: unknown
       referenceVolumeVersion?: number
       recordingGateVersion?: number
       recordingGainVersion?: number
@@ -181,6 +194,8 @@ export class ClipRepository {
       ...defaultSettings,
       ...preferences,
       bpm: normalizeBpm(preferences.bpm),
+      tuning: normalizeTuning(preferences.tuning),
+      tuningRootMidi: normalizeTuningRoot(preferences.tuningRootMidi),
       vocalRange: { ...defaultSettings.vocalRange, ...preferences.vocalRange },
       referenceVolume: referenceVolumeVersion === undefined && volume === 0.55
         ? defaultSettings.referenceVolume : Math.max(0, Math.min(1, volume)),
@@ -202,6 +217,8 @@ export class ClipRepository {
       store.put({
         ...settings,
         bpm: normalizeBpm(settings.bpm),
+        tuning: normalizeTuning(settings.tuning),
+        tuningRootMidi: normalizeTuningRoot(settings.tuningRootMidi),
         referenceVolumeVersion: 1,
         recordingGateVersion: 1,
         recordingGainVersion: 1,

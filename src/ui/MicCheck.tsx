@@ -4,6 +4,7 @@ import { calibrationSeconds, MicCalibration } from '../audio/calibration'
 import { dbFromGain } from '../audio/micOptions'
 import type { RecordingQuality, ReferenceFilter } from '../audio/micOptions'
 import type { AudioDevices } from '../audio/audioEngine'
+import { defaultTuningRootMidi, normalizeTuning, tuningIds } from '../audio/microtonal'
 import { formatPitchClass, scaleNotesInRange } from '../audio/pitchMath'
 import { trainerMaxMidi, trainerMinMidi } from '../curriculum/trainer'
 import { timbres } from '../audio/synth'
@@ -207,6 +208,24 @@ export function MicCheck({ studio, onClose, compactPreferences, trainer }: {
           {formatPitchClass(71, notation)}
         </button>)}
       </div>
+    </div>
+    <div className="tuning-settings">
+      <label className="filter-field">{t.tuning}
+        <select value={settings.tuning} aria-describedby="tuning-description"
+          onChange={event => studio.updateSettings({ tuning: normalizeTuning(event.currentTarget.value) })}>
+          {tuningIds.map(tuning => <option value={tuning} key={tuning}>{t.tunings[tuning]}</option>)}
+        </select>
+      </label>
+      <p className="secondary" id="tuning-description">{t.tuningDescriptions[settings.tuning]}</p>
+      {settings.tuning === 'just-5' && <label className="filter-field">{t.tuningRoot}
+        <select value={settings.tuningRootMidi}
+          onChange={event => studio.updateSettings({ tuningRootMidi: Number(event.currentTarget.value) })}>
+          {Array.from({ length: 12 }, (_, index) => {
+            const midi = defaultTuningRootMidi + index
+            return <option value={midi} key={midi}>{copy.pitchClass(midi)}</option>
+          })}
+        </select>
+      </label>}
     </div>
     <VocalRange studio={studio} />
     <TrainerOptions studio={studio} trainer={trainer} />
