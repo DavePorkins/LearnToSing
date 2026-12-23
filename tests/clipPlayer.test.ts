@@ -35,31 +35,32 @@ function setup(channels = [tone(4 * rate), tone(4 * rate, 220)]) {
 describe('pitch-true vocal-freeze scrub preview', () => {
   const settings = { speed: 1, reverse: false }
 
-  it('throttles Hann-windowed 1x grains without throttling the cursor or warping pitch', () => {
+  it('throttles Hann-windowed 1x grains with smooth 50% overlap without pitch warping', () => {
     const input = tone(rate)
     const { player, source, context } = setup([input, tone(rate, 220)])
     player.scrub(0.5, 1)
     const first = source()
     const envelope = context.createGain.mock.results[0].value.gain
     expect(first.buffer.numberOfChannels).toBe(2)
-    expect(first.buffer.duration).toBeCloseTo(0.12)
+    expect(first.buffer.duration).toBeCloseTo(0.16)
     expect(first.playbackRate.value).toBe(1)
-    // Hann window tapers smoothly to 0 at both edges and peaks at 0.62 in the middle.
+    // Hann window tapers smoothly to 0 at both edges and peaks at 0.55 in the middle.
     const mid = Math.floor(first.buffer.length / 2)
     expect(Math.abs(first.buffer.getChannelData(0)[0])).toBeLessThan(1e-6)
     expect(Math.abs(first.buffer.getChannelData(0).at(-1)!)).toBeLessThan(1e-6)
-    expect(first.buffer.getChannelData(0)[mid]).toBeCloseTo(input[Math.round(0.5 * rate - first.buffer.length / 2) + mid] * 0.62, 3)
+    expect(first.buffer.getChannelData(0)[mid]).toBeCloseTo(input[Math.round(0.5 * rate - first.buffer.length / 2) + mid] * 0.55, 3)
     expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(1, 0.008)
     context.currentTime = 0.05
     player.scrub(0.75, 4)
     expect(context.createBufferSource).toHaveBeenCalledOnce()
     expect(player.position).toBe(0.75)
-    context.currentTime = 0.08
+    context.currentTime = 0.085
     player.scrub(0.9, -8)
-    expect(first.stop).toHaveBeenCalledWith(0.088)
+    // Previous Hann grain rings out naturally (50% overlap-add) instead of being chopped abruptly.
+    expect(first.stop).not.toHaveBeenCalled()
     const next = source()
     expect(next.playbackRate.value).toBe(1)
-    expect(next.buffer.duration).toBeCloseTo(0.12)
+    expect(next.buffer.duration).toBeCloseTo(0.16)
     first.onended()
     player.endScrub(0.8, settings)
     expect(next.stop).toHaveBeenCalledOnce()

@@ -47,8 +47,9 @@ export class ClipPlayer {
   private cache = new Map<number, AudioBuffer>()
   private loop?: { input: AudioBuffer; start: number; end: number; buffer: AudioBuffer }
   private voice?: Voice
-  private drag?: { resume: boolean; lastGrain: number }
-  private grain?: Envelope
+  private drag?: { resume: boolean; lastGrain: number; lastPos: number }
+  private readonly grains = new Set<Envelope>()
+  private scrubFilter?: BiquadFilterNode
   private stoppedAt = 0
 
   constructor(private context: AudioContext, private buffer: AudioBuffer) {}
@@ -136,14 +137,14 @@ export class ClipPlayer {
     this.voice = { ...voice, offset, length: rendered.duration, speed, reverse, a, b }
   }
 
-  private start(rendered: AudioBuffer, loop: boolean, offset: number, rate: number): Envelope {
+  private start(rendered: AudioBuffer, loop: boolean, offset: number, rate: number, destination: AudioNode = this.context.destination): Envelope {
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
     source.buffer = rendered
     source.loop = loop
     source.playbackRate.value = rate
     source.connect(gain)
-    gain.connect(this.context.destination)
+    gain.connect(destination)
     const started = this.context.currentTime
     const remaining = loop ? Infinity : (rendered.duration - offset) / rate
     const attack = Math.min(ramp, remaining / 2)
@@ -153,17 +154,18 @@ export class ClipPlayer {
       gain.gain.setValueAtTime(1, started + remaining - attack)
       gain.gain.linearRampToValueAtTime(0, started + remaining)
     }
+    const envelope: Envelope = { source, gain, started, attack, remaining }
     source.onended = () => {
       source.disconnect()
       gain.disconnect()
-      if (this.grain?.source === source) this.grain = undefined
+      this.grains.delete(envelope)
       if (this.voice?.source === source) {
         this.stoppedAt = this.voice.reverse ? this.voice.a : this.voice.b
         this.voice = undefined
       }
     }
     source.start(started, offset)
-    return { source, gain, started, attack, remaining }
+    return envelope
   }
 
   private fade({ source, gain, started, attack, remaining }: Envelope) {
@@ -178,21 +180,22 @@ export class ClipPlayer {
     }
   }
 
-  /** Pitch-true vocal-freeze scrub preview: short Hann-windowed 1.0x slices
-   * centered at the cursor so dragging lets you hear the exact pitch cleanly
-   * without carnival speed-warping or clicks. */
+  /** Silky 50% overlap-add Hann vocal-freeze scrub preview with a warm soft-blur
+   * low-pass filter (3.2 kHz). Letting consecutive 160 ms Hann bells overlap at
+   * 80 ms gives constant energy (no rhythmic flutter or harsh cuts). */
   scrub(position: number, velocity: number) {
     if (!this.drag) {
       const resume = this.playing
       this.pause()
-      this.drag = { resume, lastGrain: -Infinity }
+      this.drag = { resume, lastGrain: -Infinity, lastPos: -Infinity }
     }
     this.stoppedAt = Math.max(0, Math.min(this.buffer.duration, position))
     const now = this.context.currentTime
-    if (!velocity || now - this.drag.lastGrain < 0.075) return
+    if (!velocity || now - this.drag.lastGrain < 0.08 || Math.abs(this.stoppedAt - this.drag.lastPos) < 0.015) return
     this.drag.lastGrain = now
+    this.drag.lastPos = this.stoppedAt
     const { sampleRate, numberOfChannels, length } = this.buffer
-    const count = Math.min(length, Math.round(0.12 * sampleRate))
+    const count = Math.min(length, Math.round(0.16 * sampleRate))
     if (count < 2) return
     const start = Math.max(0, Math.min(length - count, Math.round(this.stoppedAt * sampleRate - count / 2)))
     const buffer = this.context.createBuffer(numberOfChannels, count, sampleRate)
@@ -201,12 +204,20 @@ export class ClipPlayer {
       const samples = buffer.getChannelData(channel)
       this.buffer.copyFromChannel(samples, channel, start)
       for (let i = 0; i < count; i++) {
-        // Raised-cosine Hann bell at gentle preview volume keeps scrub edges silky.
-        samples[i] *= 0.62 * 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom))
+        // Raised-cosine Hann bell sums to constant amplitude at 50% overlap.
+        samples[i] *= 0.55 * 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom))
       }
     }
-    if (this.grain) this.fade(this.grain)
-    this.grain = this.start(buffer, false, 0, 1)
+    if (!this.scrubFilter && typeof this.context.createBiquadFilter === 'function') {
+      const filter = this.context.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = 3200
+      filter.Q.value = 0.6
+      filter.connect(this.context.destination)
+      this.scrubFilter = filter
+    }
+    const grain = this.start(buffer, false, 0, 1, this.scrubFilter ?? this.context.destination)
+    this.grains.add(grain)
   }
 
   endScrub(position: number, settings: PlaybackSettings) {
@@ -220,15 +231,17 @@ export class ClipPlayer {
   pause() {
     this.stoppedAt = this.position
     if (this.voice) this.fade(this.voice)
-    if (this.grain) this.fade(this.grain)
+    for (const grain of this.grains) this.fade(grain)
     this.voice = undefined
-    this.grain = undefined
+    this.grains.clear()
     this.drag = undefined
     return this.stoppedAt
   }
 
   dispose() {
     this.pause()
+    this.scrubFilter?.disconnect()
+    this.scrubFilter = undefined
     this.cache.clear()
     this.loop = undefined
   }
