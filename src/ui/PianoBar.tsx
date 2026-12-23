@@ -208,6 +208,21 @@ export function PianoBar({
   const releaseHeld = useEffectEvent(stopHeld)
   useEffect(() => { if (trainerActive) releaseHeld() }, [trainerActive])
 
+  function slideKey(pointerId: number, clientX: number, clientY: number) {
+    if (blocked || custom || (hold && !trainerActive)) return
+    const id = 'pointer-' + pointerId
+    const key = keys.current.get(id)
+    if (!key || key.ended || key.cancel) return
+    const hit = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-midi]')
+    const nextMidi = hit?.dataset.midi !== undefined ? Number(hit.dataset.midi) : NaN
+    if (!Number.isFinite(nextMidi) || nextMidi === key.midi) return
+    key.midi = nextMidi
+    key.reference?.updateVoicePitch(id, nextMidi)
+    studio.setReference(nextMidi)
+    onRootChange?.(nextMidi)
+    setPressed(Array.from(keys.current.values()).filter(value => !value.ended).map(value => value.midi))
+  }
+
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
     const targetKey = midi === target
@@ -217,6 +232,7 @@ export function PianoBar({
     return <button type="button" className={'piano-key ' + className} key={offset}
       style={{ '--key-position': position } as CSSProperties}
       aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={custom ? custom.notes.includes(midi) : active}
+      data-midi={midi}
       data-selected={!custom && midi === selected} data-target={targetKey} data-playing={active}
       data-detected={detectedMidis?.includes(midi) || undefined}
       onPointerDown={event => {
@@ -229,6 +245,7 @@ export function PianoBar({
           void press(midi, 'pointer-' + event.pointerId)
         }
       }}
+      onPointerMove={event => slideKey(event.pointerId, event.clientX, event.clientY)}
       onPointerUp={event => {
         const id = 'pointer-' + event.pointerId
         if (deferredTouches.current.delete(event.pointerId)) {
@@ -305,7 +322,8 @@ export function PianoBar({
         </svg>
       </button>
     </div>
-    <div className="keyboard" style={{ '--white-keys': octaveCount * white.length } as CSSProperties}>
+    <div className="keyboard" onContextMenu={event => event.preventDefault()}
+      style={{ '--white-keys': octaveCount * white.length } as CSSProperties}>
       {Array.from({ length: octaveCount }, (_, index) =>
         white.map((offset, position) => key(index * 12 + offset, 'white-key', index * 7 + position)))}
       {Array.from({ length: octaveCount }, (_, index) =>

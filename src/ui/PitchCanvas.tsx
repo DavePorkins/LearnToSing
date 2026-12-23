@@ -7,6 +7,7 @@ import { musicHoldMs as musicBridgeMs, MusicMelodyTracker } from '../audio/music
 import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
+import type { ReferenceSynth } from '../audio/synth'
 import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
 import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
@@ -127,7 +128,24 @@ export function PitchCanvas({
   const peek = useRef<{ range: PitchView; outsideSince?: number } | undefined>(undefined)
   const [peeking, setPeeking] = useState(false)
   const audition = useRef<{ x: number; y: number; midi: number; time: number } | undefined>(undefined)
+  const holdVoice = useRef<{ x: number; y: number; midi: number; token: number; synth?: ReferenceSynth; active: boolean }>({
+    x: 0, y: 0, midi: 60, token: 0, active: false,
+  })
   const beatGrid = useRef({ anchor: 0, period: 0 })
+
+  function stopHoldVoice() {
+    const state = holdVoice.current
+    state.token++
+    if (!state.active) return
+    state.active = false
+    state.synth?.noteOff(state.midi, 'canvas-hold')
+    state.synth = undefined
+  }
+
+  useEffect(() => {
+    if (!visible) stopHoldVoice()
+    return () => stopHoldVoice()
+  }, [visible])
 
   function clearPeek() {
     peek.current = undefined
@@ -172,6 +190,33 @@ export function PitchCanvas({
       audition.current = { ...point, midi, time: performance.now() }
       void studio.getSynth().then(synth => synth?.playNote(midi, 0.45))
     },
+    onHoldStart: (point, exactMidi) => {
+      const { tuning, tuningRootMidi } = studio.settings
+      const startMidi = tuning === 'ribbon' ? exactMidi
+        : tuning === '12-edo' ? Math.round(exactMidi)
+          : (nearestTuningStep(exactMidi, tuning, tuningRootMidi)?.step.midi ?? exactMidi)
+      const state = holdVoice.current
+      const token = ++state.token
+      state.x = point.x
+      state.y = point.y
+      state.midi = startMidi
+      state.active = true
+      state.synth = undefined
+      void studio.getSynth().then(synth => {
+        if (!synth || state.token !== token || !state.active) return
+        state.synth = synth
+        synth.noteOn(state.midi, 'canvas-hold')
+      })
+    },
+    onHoldMove: (point, exactMidi) => {
+      const state = holdVoice.current
+      if (!state.active) return
+      state.x = point.x
+      state.y = point.y
+      state.midi = exactMidi
+      state.synth?.updateVoicePitch('canvas-hold', exactMidi)
+    },
+    onHoldEnd: () => stopHoldVoice(),
   })
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
@@ -668,6 +713,33 @@ export function PitchCanvas({
         context.fillText(label, labelX, Math.max(top + 6, ping.y - 20))
         context.restore()
       }
+    }
+    const held = holdVoice.current
+    if (held.active) {
+      const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
+      const hx = Math.max(left, Math.min(tip, held.x))
+      context.save()
+      context.strokeStyle = theme.accent
+      context.globalAlpha = 0.6
+      context.lineWidth = 1.25
+      context.setLineDash([4, 4])
+      context.beginPath()
+      context.moveTo(left, hy)
+      context.lineTo(tip, hy)
+      context.stroke()
+      context.setLineDash([])
+      context.globalAlpha = 1
+      drawHead(context, hx, hy, 5.5, 0.9, theme.accent)
+      const noteText = formatMicrotonalNote(held.midi, settings.tuning === '12-edo' ? 'ribbon' : settings.tuning,
+        settings.notation, settings.tuningRootMidi)
+      const text = `${noteText} · ${Math.round(midiToHz(held.midi))} Hz`
+      const pillW = context.measureText(text).width + 16
+      const pillX = Math.max(left, Math.min(tip - pillW, hx - pillW / 2))
+      const pillY = hy - top < 34 ? hy + 14 : hy - 34
+      pill(context, pillX, pillY, pillW, 20, theme.accent)
+      context.fillStyle = theme.accentText
+      context.fillText(text, pillX + pillW / 2, pillY + 10)
+      context.restore()
     }
   })
 

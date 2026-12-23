@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
-import type { PointerEvent, RefObject, SetStateAction } from 'react'
+import type { MouseEvent, PointerEvent, RefObject, SetStateAction } from 'react'
 import { clampPitchView, zoomPitchView } from './pitchView'
 import type { PitchView } from './pitchView'
 
@@ -7,9 +7,12 @@ interface Point { x: number; y: number }
 export interface LivePlot { left: number; tip: number; top: number; bottom: number }
 
 const tapSlop = 8
+const holdDelayMs = 200
 const gap = (a: Point, b: Point) => ({ x: Math.abs(a.x - b.x), y: Math.abs(a.y - b.y) })
 
-export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, onTime, onTap }: {
+export function usePitchGestures({
+  canvas, plot, range, timeSpanSec, onPitch, onTime, onTap, onHoldStart, onHoldMove, onHoldEnd,
+}: {
   canvas: RefObject<HTMLCanvasElement | null>
   plot: RefObject<LivePlot | undefined>
   range: RefObject<PitchView>
@@ -17,11 +20,34 @@ export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, on
   onPitch: (range: PitchView) => void
   onTime: (seconds: SetStateAction<number>) => void
   onTap: (point: Point, pitch: number) => void
+  onHoldStart?: (point: Point, exactMidi: number) => void
+  onHoldMove?: (point: Point, exactMidi: number) => void
+  onHoldEnd?: () => void
 }) {
   const pointers = useRef(new Map<number, Point>())
   const tap = useRef<{ origin: Point; start: number } | undefined>(undefined)
   const pan = useRef<Point | undefined>(undefined)
   const pinch = useRef<{ distance: Point; view: PitchView; seconds: number; axis?: 'x' | 'y' } | undefined>(undefined)
+  const holdTimer = useRef<number | undefined>(undefined)
+  const holding = useRef(false)
+  const holdStartEvent = useEffectEvent((p: Point, midi: number) => onHoldStart?.(p, midi))
+  const holdEndEvent = useEffectEvent(() => onHoldEnd?.())
+
+  function clearHoldTimer() {
+    if (holdTimer.current !== undefined) {
+      window.clearTimeout(holdTimer.current)
+      holdTimer.current = undefined
+    }
+  }
+
+  function endHold() {
+    clearHoldTimer()
+    if (!holding.current) return
+    holding.current = false
+    holdEndEvent()
+  }
+
+  useEffect(() => () => endHold(), [])
 
   function point(event: PointerEvent<HTMLCanvasElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -32,16 +58,41 @@ export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, on
     return Math.max(0, Math.min(1, (bounds.bottom - y) / (bounds.bottom - bounds.top)))
   }
 
+  function exactMidiAt(y: number, bounds: LivePlot) {
+    const { min, max } = range.current
+    return min + pitchFraction(y, bounds) * (max - min)
+  }
+
+  function insidePlot(p: Point, bounds: LivePlot) {
+    return p.x >= bounds.left && p.x <= bounds.tip && p.y >= bounds.top && p.y <= bounds.bottom
+  }
+
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0 || !plot.current) return
+    const bounds = plot.current
     const current = point(event)
-    if (!pointers.current.size && (current.y < plot.current.top || current.y > plot.current.bottom)) return
+    if (!pointers.current.size && (current.y < bounds.top || current.y > bounds.bottom)) return
     event.currentTarget.setPointerCapture(event.pointerId)
     pointers.current.set(event.pointerId, current)
     if (pointers.current.size === 1) {
       tap.current = { origin: current, start: performance.now() }
       pan.current = current
+      clearHoldTimer()
+      if (onHoldStart && insidePlot(current, bounds)) {
+        const pointerId = event.pointerId
+        holdTimer.current = window.setTimeout(() => {
+          holdTimer.current = undefined
+          const latest = pointers.current.get(pointerId)
+          const activeBounds = plot.current
+          if (!latest || !activeBounds || pointers.current.size !== 1 || !tap.current) return
+          tap.current = undefined
+          pan.current = undefined
+          holding.current = true
+          holdStartEvent(latest, exactMidiAt(latest.y, activeBounds))
+        }, holdDelayMs)
+      }
     } else {
+      endHold()
       tap.current = pan.current = undefined
       if (pointers.current.size === 2) {
         const [a, b] = pointers.current.values()
@@ -57,6 +108,10 @@ export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, on
     if (!bounds || !pointers.current.has(event.pointerId)) return
     const current = point(event)
     pointers.current.set(event.pointerId, current)
+    if (holding.current && pointers.current.size === 1) {
+      onHoldMove?.(current, exactMidiAt(current.y, bounds))
+      return
+    }
     const plotHeight = bounds.bottom - bounds.top
     if (pinch.current && pointers.current.size === 2) {
       const start = pinch.current
@@ -75,6 +130,7 @@ export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, on
       if (tap.current) {
         const delta = gap(tap.current.origin, current)
         if (Math.hypot(delta.x, delta.y) < tapSlop) return
+        clearHoldTimer()
         tap.current = undefined
       }
       const span = range.current.max - range.current.min
@@ -86,21 +142,22 @@ export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, on
 
   function cancelPointer(event: PointerEvent<HTMLCanvasElement>) {
     if (!pointers.current.delete(event.pointerId)) return
+    endHold()
     tap.current = pan.current = pinch.current = undefined
   }
 
   function onPointerUp(event: PointerEvent<HTMLCanvasElement>) {
     if (!pointers.current.has(event.pointerId)) return
+    const wasHolding = holding.current
     const pending = tap.current
     const bounds = plot.current
     const current = point(event)
     cancelPointer(event)
-    if (!pending || !bounds || performance.now() - pending.start > 450
-      || current.x < bounds.left || current.x > bounds.tip || current.y < bounds.top || current.y > bounds.bottom) return
+    if (wasHolding || !pending || !bounds || performance.now() - pending.start > 450
+      || !insidePlot(current, bounds)) return
     const delta = gap(pending.origin, current)
     if (Math.hypot(delta.x, delta.y) >= tapSlop) return
-    const { min, max } = range.current
-    onTap(current, Math.round(min + pitchFraction(current.y, bounds) * (max - min)))
+    onTap(current, Math.round(exactMidiAt(current.y, bounds)))
   }
 
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -129,8 +186,13 @@ export function usePitchGestures({ canvas, plot, range, timeSpanSec, onPitch, on
     return () => element?.removeEventListener('wheel', handleWheel)
   }, [canvas])
 
+  const onContextMenu = (event: MouseEvent<HTMLCanvasElement>) => event.preventDefault()
+
   return {
-    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancelPointer, onLostPointerCapture: cancelPointer },
+    handlers: {
+      onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancelPointer,
+      onLostPointerCapture: cancelPointer, onContextMenu,
+    },
     isInteracting: () => pointers.current.size > 0,
   }
 }

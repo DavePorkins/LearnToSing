@@ -10,8 +10,8 @@ const minMidi = pitchMinMidi
 const maxMidi = pitchMaxMidi
 const rowsPerSemitone = 2
 const rows = (maxMidi - minMidi) * rowsPerSemitone + 1
-const floorDb = -82
-const peakDb = -18
+const floorDb = -86
+const peakDb = -22
 const sensitiveFloorDb = -88
 const sensitivePeakDb = -26
 
@@ -58,7 +58,7 @@ function spectrumLevel(bins: Float32Array, bin: number, sensitive = false) {
   const floor = sensitive ? sensitiveFloorDb : floorDb
   const peak = sensitive ? sensitivePeakDb : peakDb
   const level = Math.max(0, Math.min(1, (db - floor) / (peak - floor)))
-  return Math.round(255 * level ** (sensitive ? 0.78 : 0.85))
+  return Math.round(255 * level ** (sensitive ? 0.78 : 0.80))
 }
 
 interface PlotBounds {

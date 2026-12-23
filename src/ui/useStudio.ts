@@ -116,7 +116,7 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [recording, setRecording] = useState<'idle' | 'active' | 'saving'>('idle')
   const [recordedAt, setRecordedAt] = useState(0)
   const [clipSaved, setClipSaved] = useState(false)
-  const [referenceMidi, setReferenceMidi] = useState<number>()
+  const [referenceMidi, setReferenceMidi] = useState<number>(48)
   const [zoom, setZoom] = useState<ZoomMode>('full')
   const [manualPitchView, setManualPitchView] = useState(fullPitchView)
   const [timeSpanSec, setTimeSpan] = useState(defaultTimeSpan)

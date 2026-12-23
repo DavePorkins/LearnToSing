@@ -85,7 +85,7 @@ describe('live spectrogram', () => {
     const bin = midiToHz(60) * micFftSize / rate
     const lower = Math.floor(bin)
     const view = setup(bins => {
-      bins.fill(-82)
+      bins.fill(-86)
       bins[lower] = -76
       bins[lower + 1] = -30
     })
@@ -93,7 +93,7 @@ describe('live spectrogram', () => {
     view.draw(110)
     const dark = view.painted.get(5)
     const db = -76 + 46 * (bin - lower)
-    const level = Math.round(255 * ((db + 82) / 64) ** 0.85)
+    const level = Math.round(255 * ((db + 86) / 64) ** 0.80)
     expect(dark?.[pixel + 3]).toBe(Math.round(255 * 0.78 * (level / 255) ** 1.3))
     expect(dark?.[3]).toBe(0)
     view.draw(115, full, 5400, 'light')
@@ -142,14 +142,14 @@ describe('live spectrogram', () => {
     const bin = Math.floor(midiToHz(60) * micFftSize / rate)
     const view = setup(bins => {
       bins.fill(-100)
-      bins[bin] = -83
-      bins[bin + 1] = -83
+      bins[bin] = -86.5
+      bins[bin + 1] = -86.5
     })
     const pixel = (108 - 60) * 2 * 4
     view.draw(100, full, 5400, 'dark', true, false)
     expect(view.painted.get(5)?.[pixel + 3]).toBe(0)
     view.draw(120, full, 5400, 'dark', true, true)
-    expect(view.painted.get(6)?.[pixel + 3]).toBeGreaterThan(10)
+    expect(view.painted.get(6)?.[pixel + 3]).toBeGreaterThan(2)
   })
 
   it('defaults the live spectrogram to on and persists its toggle', () => {

@@ -25,7 +25,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   }, [studio.musicMode, target, starting, trainer])
   if (clip) return <ClipStudio studio={studio} blocked={blocked} session={clip} onLive={onLive} />
   let trainerStatus: string | undefined
-  if (studio.musicMode) trainerStatus = t.musicModeActive
+  if (studio.musicMode) trainerStatus = undefined
   else if (studio.trainerOpen && mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes
   else if (studio.trainerOpen && mode === 'custom' && target === undefined) {
     trainerStatus = customNotes.length ? t.customNoteCount(customNotes.length) : t.pickTrainingNotes
