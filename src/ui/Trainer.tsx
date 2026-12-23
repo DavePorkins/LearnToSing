@@ -43,7 +43,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     run.current = undefined
     if (autoZoomed.current) {
       autoZoomed.current = false
-      studio.setZoom('full')
+      studio.setZoom(mode => mode === 'auto' ? 'full' : mode)
     }
     setActiveSynth(undefined)
     setTarget(undefined)
@@ -88,7 +88,7 @@ export function useTrainer(studio: Studio, enabled: boolean) {
     else {
       if (autoZoomed.current) {
         autoZoomed.current = false
-        studio.setZoom('full')
+        studio.setZoom(mode => mode === 'auto' ? 'full' : mode)
       }
       setStarting(false)
     }

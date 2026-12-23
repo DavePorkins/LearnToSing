@@ -4,6 +4,32 @@ import type { TrainerConfig } from '../curriculum/trainer'
 
 const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 
+export const pitchMinMidi = 24
+export const pitchMaxMidi = 108
+export const fullPitchView = { min: 35.5, max: 79.5 }
+export const minTimeSpan = 2
+export const maxTimeSpan = 12
+export const defaultTimeSpan = 4.5
+
+export type ZoomMode = 'auto' | 'full' | 'manual'
+export type PitchView = { min: number; max: number }
+
+export function clampPitchView(min: number, span: number): PitchView {
+  const width = Math.min(pitchMaxMidi - pitchMinMidi, span)
+  const low = Math.max(pitchMinMidi, Math.min(pitchMaxMidi - width, min))
+  return { min: low, max: low + width }
+}
+
+export function zoomPitchView(range: PitchView, factor: number, anchor = 0.5): PitchView {
+  const span = range.max - range.min
+  const width = Math.max(12, Math.min(pitchMaxMidi - pitchMinMidi, span * factor))
+  return clampPitchView(range.min + anchor * (span - width), width)
+}
+
+export function clampTimeSpan(seconds: number) {
+  return Math.max(minTimeSpan, Math.min(maxTimeSpan, seconds))
+}
+
 export interface AxisLabel {
   midi: number
   offsetY: number
@@ -29,19 +55,23 @@ export function axisLabels(firstNote: number, lastNote: number, step: number,
   const guideMidis: number[] = []
   const octaveMidis: number[] = []
   for (let midi = lastNote; midi >= firstNote; midi--) {
+    if (scale.kind !== 'off' && !isNoteInScale(midi, scale.rootMidi, scale.kind)) continue
     if (isGuide(midi)) guideMidis.push(midi)
     else if (midi % 12 === 0) octaveMidis.push(midi)
   }
 
   const labels: AxisLabel[] = []
   // An off-screen target is drawn at the nearest edge of the axis.
-  const target = reference === undefined ? undefined : Math.max(firstNote, Math.min(lastNote, reference))
+  const targetOnAxis = reference !== undefined
+    && (scale.kind === 'off' || isNoteInScale(reference, scale.rootMidi, scale.kind))
+  const target = targetOnAxis ? Math.max(firstNote, Math.min(lastNote, reference)) : undefined
   let lastY = -Infinity
   for (let midi = lastNote; midi >= firstNote; midi--) {
     if (midi === target) continue
     const guided = isGuide(midi)
     const isC = midi % 12 === 0
     const inScale = scale.kind !== 'off' && isNoteInScale(midi, scale.rootMidi, scale.kind)
+    if (scale.kind !== 'off' && !inScale) continue
     // Keep the grid exact. Nudge the neighbouring text just outside the pill
     // at phone densities, dropping it only when that would cross half a row.
     const halfLabel = guided ? guideHeight(step) / 2 : compact ? 4 : inScale ? 7 : 5
@@ -61,10 +91,7 @@ export function axisLabels(firstNote: number, lastNote: number, step: number,
     if (!guided) {
       if (guideMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap)) continue
       if (!isC && (y - lastY < minGap || octaveMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap))) continue
-      if (scale.kind !== 'off') {
-        // When a scale is active, never draw non-scale notes (e.g. no F in C-Pentatonic).
-        if (!inScale && !isC) continue
-      } else if (!isC) {
+      if (scale.kind === 'off' && !isC) {
         if (step < 7) continue
         if (!naturalNotes.has((midi + 120) % 12) && step < 20) continue
       }
@@ -82,10 +109,6 @@ export function studioScale(config: Pick<TrainerConfig, 'mode' | 'rootMidi' | 's
 
 export function beatPeriod(bpm: number) {
   return 60_000 / bpm
-}
-
-export function pitchWindowMs(period: number) {
-  return Math.max(3400, Math.min(5400, period * 5))
 }
 
 export function pitchRange(center: number, anchor: number, low: number, high: number, steady: boolean) {

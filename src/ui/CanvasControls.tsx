@@ -1,17 +1,28 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { maxBpm, minBpm, normalizeBpm } from '../storage/db'
+import { maxTimeSpan, minTimeSpan } from './pitchView'
+import type { ZoomMode } from './pitchView'
 import { analysisLayers, hasActiveAnalysisLayer } from './VoiceAnalysisOverlay'
 import type { AnalysisLayer, AnalysisLayersState } from './VoiceAnalysisOverlay'
 import type { Studio } from './useStudio'
 
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 const quickFilters = ['off', 'speaker'] as const
+const zoomModes = ['auto', 'full', 'manual'] as const
 
-export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
+export function CanvasControls({
+  studio, visible, layers, onToggleLayer, toolbar, detectedBpm, onZoomMode, importBusy, onImport,
+}: {
   studio: Studio
   visible: boolean
   layers: AnalysisLayersState
   onToggleLayer: (layer: AnalysisLayer) => void
+  toolbar: RefObject<HTMLDivElement | null>
+  detectedBpm?: number
+  onZoomMode: (mode: ZoomMode) => void
+  importBusy: boolean
+  onImport: (file: File) => void
 }) {
   const { t } = studio.copy
   const { mic, engine, settings } = studio
@@ -20,6 +31,7 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
   const micPicker = useRef<HTMLDivElement>(null)
   const bpmPicker = useRef<HTMLDivElement>(null)
   const labPicker = useRef<HTMLDivElement>(null)
+  const filePicker = useRef<HTMLInputElement>(null)
   const micToggle = useRef<HTMLButtonElement>(null)
   const bpmToggle = useRef<HTMLButtonElement>(null)
   const labToggle = useRef<HTMLButtonElement>(null)
@@ -89,39 +101,65 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
   const selectedDevice = settings.mic.inputDeviceId ?? ''
   const activeName = engine.activeMicLabel || devices.find(device => device.deviceId === currentDevice)?.label || t.inputDevice
   const pickDevice = (id: string) => studio.pickInput(id)
-  const nextZoom = studio.zoom === 'auto' ? 'full' : 'auto'
-  const zoomLabel = t.zoomToggle(t.zooms[studio.zoom], t.zooms[nextZoom])
   const speakerMode = settings.mic.referenceFilter !== 'off'
   const nextFilter = speakerMode ? 'off' : 'speaker'
   const filterLabel = t.audioOutputToggle(t.quickFilters[speakerMode ? 'speaker' : 'off'], t.quickFilters[nextFilter])
 
   return <>
-    <div className="canvas-controls">
-      <button type="button" className="studio-pill zoom-pill" aria-label={zoomLabel} title={zoomLabel}
-        onClick={() => studio.setZoom(nextZoom)}>{t.zooms[studio.zoom]}</button>
+    <div className="canvas-controls" ref={toolbar}>
+      <button type="button" className="studio-pill trainer-pill" aria-label={t.trainer} title={t.trainer}
+        aria-expanded={studio.trainerOpen} onClick={() => studio.setTrainerOpen(!studio.trainerOpen)}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 19h16M9 15h11m-6-4h6m-2-4h2M4 15v4m5-8v4m5-8v4" />
+        </svg>
+        <span className="trainer-pill-label">{t.trainer}</span>
+      </button>
       <div className="canvas-picker" ref={bpmPicker}>
-        <button ref={bpmToggle} type="button" className="bpm-pill" title={t.tempo}
-          aria-label={t.tempo + ' · ' + t.bpm(bpm)} aria-expanded={panel === 'bpm'}
+        <button ref={bpmToggle} type="button" className="bpm-pill" title={t.tempoView}
+          aria-label={t.tempoView + ' · ' + t.bpm(bpm)} aria-expanded={panel === 'bpm'}
           aria-controls={panel === 'bpm' ? bpmId : undefined}
           onClick={() => { setDraft(undefined); setPanel(panel === 'bpm' ? undefined : 'bpm') }}>
           {t.bpm(bpm)}
         </button>
-        {panel === 'bpm' && <div className="canvas-popover bpm-popover" id={bpmId} role="group" aria-label={t.tempo}>
+        {panel === 'bpm' && <div className="canvas-popover bpm-popover" id={bpmId} role="group" aria-label={t.tempoView}>
           <div className="bpm-stepper">
-            <button type="button" aria-label={t.slowerTempo} disabled={bpm <= minBpm} onClick={() => changeBpm(bpm - 1)}>−</button>
+            <button type="button" aria-label={t.slowerTempo} disabled={studio.autoBpm || bpm <= minBpm}
+              onClick={() => changeBpm(bpm - 1)}>−</button>
             <input name="bpm" type="number" inputMode="numeric" min={minBpm} max={maxBpm} step={1}
-              aria-label={t.tempo} value={draft ?? bpm} onChange={event => setDraft(event.currentTarget.value)}
+              aria-label={t.tempo} disabled={studio.autoBpm} value={draft ?? bpm} onChange={event => setDraft(event.currentTarget.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter') event.currentTarget.blur()
               }}
               onBlur={event => {
-                if (!discardDraft.current && Number.isFinite(event.currentTarget.valueAsNumber)) changeBpm(event.currentTarget.valueAsNumber)
-                else setDraft(undefined)
+                if (!discardDraft.current && draft !== undefined && Number.isFinite(event.currentTarget.valueAsNumber)) {
+                  changeBpm(event.currentTarget.valueAsNumber)
+                } else setDraft(undefined)
               }} />
-            <button type="button" aria-label={t.fasterTempo} disabled={bpm >= maxBpm} onClick={() => changeBpm(bpm + 1)}>+</button>
+            <button type="button" aria-label={t.fasterTempo} disabled={studio.autoBpm || bpm >= maxBpm}
+              onClick={() => changeBpm(bpm + 1)}>+</button>
           </div>
           <div className="bpm-presets">{bpmPresets.map(value => <button key={value} type="button"
-            aria-pressed={bpm === value} onClick={() => changeBpm(value)}>{value}</button>)}</div>
+            aria-pressed={bpm === value} disabled={studio.autoBpm} onClick={() => changeBpm(value)}>{value}</button>)}</div>
+          <div className="bpm-detection">
+            <button type="button" aria-pressed={studio.autoBpm}
+              onClick={() => studio.setAutoBpm(!studio.autoBpm)}>{t.autoBpm}</button>
+            {detectedBpm !== undefined && (studio.autoBpm
+              ? <output className="detected-bpm" aria-live="off">{t.detectedBpm(detectedBpm)}</output>
+              : <button type="button" onClick={() => changeBpm(detectedBpm)}>{t.applyDetectedBpm(detectedBpm)}</button>)}
+          </div>
+          <div className="bpm-view">
+            <div className="pitch-mode-buttons" role="group" aria-label={t.zoom}>
+              {zoomModes.map(mode => <button key={mode} type="button" aria-pressed={studio.zoom === mode}
+                onClick={() => onZoomMode(mode)}>{t.zooms[mode]}</button>)}
+            </div>
+            <label className="time-span">
+              <span>{t.timeWidth}</span><span>{t.timeWidthValue(studio.timeSpanSec)}</span>
+              <input type="range" min={minTimeSpan} max={maxTimeSpan} step={0.1} value={studio.timeSpanSec}
+                aria-label={t.timeWidth} aria-valuetext={t.timeWidthValue(studio.timeSpanSec)}
+                onChange={event => studio.setTimeSpanSec(event.currentTarget.valueAsNumber)} />
+            </label>
+          </div>
         </div>}
       </div>
       <div className="canvas-picker" ref={labPicker}>
@@ -214,7 +252,21 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
             </div>
           </div>}
         </div>
-        <RecordButton studio={studio} />
+        <input hidden ref={filePicker} type="file" accept="audio/*" disabled={importBusy || studio.recording !== 'idle'}
+          onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) onImport(file)
+          }} />
+        <button type="button" className="studio-pill import-pill" disabled={importBusy || studio.recording !== 'idle'}
+          aria-label={t.importAudio} title={t.importAudio} onClick={() => filePicker.current?.click()}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 19V6h6l2 2h10v2m-18 9 3-8h16l-3 8H3Z" />
+          </svg>
+          <span className="import-pill-label">{t.importAudio}</span>
+        </button>
+        <RecordButton studio={studio} disabled={importBusy} />
       </div>
     </div>
     {!studio.micUsed && !micOn && !panel && <button type="button" className="start-mic" disabled={starting}
@@ -225,7 +277,7 @@ export function CanvasControls({ studio, visible, layers, onToggleLayer }: {
   </>
 }
 
-function RecordButton({ studio }: { studio: Studio }) {
+function RecordButton({ studio, disabled }: { studio: Studio; disabled: boolean }) {
   const { t, clock } = studio.copy
   const active = studio.recording === 'active'
   const saving = studio.recording === 'saving'
@@ -241,7 +293,7 @@ function RecordButton({ studio }: { studio: Studio }) {
   return <>
     {active && <output className="record-timer" aria-live="off">{clock(seconds)}</output>}
     <span className="sr-only" role="status">{studio.clipSaved && t.clipSaved}</span>
-    <button type="button" className="record-button" disabled={saving || (!active && studio.mic !== 'on')}
+    <button type="button" className="record-button" disabled={disabled || saving || (!active && studio.mic !== 'on')}
       aria-pressed={active} aria-label={label} title={label} onClick={studio.toggleRecording}>
       {studio.clipSaved ? <span className="record-check" aria-hidden="true">✓</span>
         : <span className={active || saving ? 'record-square' : 'record-dot'} aria-hidden="true" />}

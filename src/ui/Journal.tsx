@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { patchWebmDuration } from '../audio/webmDuration'
 import type { Clip } from '../storage/db'
-import type { ClipSession } from './ClipStudio'
 import type { Studio } from './useStudio'
 
 function extension(mimeType: string) {
@@ -108,29 +107,13 @@ function ClipRow({ clip, studio, disabled, analyze }: {
   </article>
 }
 
-export function Journal({ studio, onOpen }: { studio: Studio; onOpen: (session: ClipSession) => void }) {
+export function Journal({ studio, openStatus, onOpen }: {
+  studio: Studio; openStatus?: 'loading' | 'failed'; onOpen: (source: File | Clip) => void
+}) {
   const { copy, clips } = studio
   const { t } = copy
   const picker = useRef<HTMLInputElement>(null)
-  const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const disabled = loading || studio.recording !== 'idle'
-  async function open(source: File | Clip) {
-    if (disabled) return
-    setLoading(true)
-    setFailed(false)
-    try {
-      const context = await studio.engine.resumeFromGesture()
-      const blob = source instanceof File ? source : source.blob
-      const buffer = await context.decodeAudioData(await blob.arrayBuffer())
-      const clip = source instanceof File ? await studio.importClip(source, buffer.duration) : source
-      if (picker.current) onOpen({ context, buffer, label: clip.label })
-    } catch {
-      setFailed(true)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const disabled = openStatus === 'loading' || studio.recording !== 'idle'
 
   const [storage, setStorage] = useState<StorageEstimate>()
   useEffect(() => {
@@ -150,16 +133,16 @@ export function Journal({ studio, onOpen }: { studio: Studio; onOpen: (session: 
         <input hidden ref={picker} type="file" accept="audio/*" onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
-          if (file) void open(file)
+          if (file) onOpen(file)
         }} />
         <button type="button" disabled={disabled} onClick={() => picker.current?.click()}>{t.importAudio}</button>
         <button type="button" onClick={() => void studio.exportMetadata()}>{t.exportMetadata}</button>
       </div>
-      {loading && <p role="status">{t.clipLoading}</p>}
-      {failed && <p role="alert">{t.clipFailed}</p>}
+      {openStatus === 'loading' && <p role="status">{t.clipLoading}</p>}
+      {openStatus === 'failed' && <p role="alert">{t.clipFailed}</p>}
       {studio.recording !== 'idle' && <p role="status">{t.finishRecording}</p>}
       {clips.length ? clips.map(clip => <ClipRow key={clip.id} clip={clip} studio={studio}
-        disabled={disabled} analyze={() => void open(clip)} />)
+        disabled={disabled} analyze={() => onOpen(clip)} />)
         : <p className="empty-state">{t.noRecordings}</p>}
     </section>
   </section>

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { micFftSize } from '../src/audio/audioEngine'
 import { midiToHz } from '../src/audio/pitchMath'
+import { fullPitchView, maxTimeSpan } from '../src/ui/pitchView'
 import { loadAnalysisLayers, saveAnalysisLayers } from '../src/ui/VoiceAnalysisOverlay'
 import { LiveSpectrogram } from '../src/ui/spectrogram'
 
 const plot = { left: 10, tip: 650, top: 50, bottom: 450 }
-const full = { min: 35.5, max: 86.5 }
+const full = fullPitchView
 const rate = 48000
 
 function setup(fillBins: (bins: Float32Array) => void = () => {}) {
@@ -14,7 +15,7 @@ function setup(fillBins: (bins: Float32Array) => void = () => {}) {
     createImageData: vi.fn((width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) })),
     putImageData: vi.fn((image: ImageData, x: number) => painted.set(x, image.data.slice())),
   }
-  const texture = { getContext: vi.fn(() => textureContext) }
+  const texture = { width: 0, height: 0, getContext: vi.fn(() => textureContext) }
   vi.stubGlobal('document', { createElement: vi.fn(() => texture) })
   const drawImage = vi.fn((_texture: unknown, ..._rectangles: number[]) => {})
   const context = { save: vi.fn(), restore: vi.fn(), drawImage } as unknown as CanvasRenderingContext2D
@@ -27,11 +28,11 @@ function setup(fillBins: (bins: Float32Array) => void = () => {}) {
   })
   const spectrogram = new LiveSpectrogram({ readSpectrum })
   return {
-    drawImage, painted, readSpectrum,
-    draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true, sensitive = false) {
+    drawImage, painted, readSpectrum, texture,
+    draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true, sensitive = false, paint = true) {
       time = micOn ? now : undefined
-      const sample = spectrogram.update(now, mode, sensitive)
-      spectrogram.draw(context, plot, range, now, duration)
+      const sample = spectrogram.update(now, mode, sensitive, paint)
+      if (paint) spectrogram.draw(context, plot, range, now, duration)
       return sample
     },
   }
@@ -104,22 +105,37 @@ describe('live spectrogram', () => {
 
   it('scrolls across the ring seam, leaves inactive gaps transparent, and drops expired history', () => {
     const view = setup(bins => bins.fill(-18))
-    view.draw(6370)
-    view.draw(6410)
-    expect(view.painted.get(319)?.[3]).toBeGreaterThan(0)
-    expect(view.painted.get(320)).toEqual(view.painted.get(0))
+    const columns = view.texture.width / 2
+    const seam = columns * 20
+    view.draw(seam - 30)
+    view.draw(seam + 10)
+    expect(view.painted.get(columns - 1)?.[3]).toBeGreaterThan(0)
+    expect(view.painted.get(columns)).toEqual(view.painted.get(0))
     const wrapped = view.drawImage.mock.lastCall
-    expect(wrapped?.[1]).toBe(318)
+    expect(wrapped?.[1]).toBe(columns - 2)
     expect(wrapped?.[3]).toBe(2.5)
-    view.draw(6570)
+    view.draw(seam + 170)
     expect(view.painted.get(2)?.[3]).toBe(0)
-    view.draw(13000, full, 5400, 'dark', false)
+    view.draw(seam * 2 + 200, full, maxTimeSpan * 1000, 'dark', false)
     expect(view.drawImage).toHaveBeenCalledTimes(3)
 
-    view.draw(13010)
+    view.draw(seam * 2 + 210)
     const reset = view.drawImage.mock.lastCall
     expect(reset?.[1]).toBe(10)
     expect(reset?.[3]).toBe(0.5)
+  })
+
+  it('fills the full 12-second window and shares spectra without painting when hidden', () => {
+    const view = setup(bins => bins.fill(-18))
+    const duration = maxTimeSpan * 1000
+    for (let time = 0; time <= duration; time += 20) {
+      expect(view.draw(time, full, duration, 'dark', true, false, false)?.time).toBe(time)
+    }
+    expect(view.painted.size).toBe(0)
+    view.draw(duration + 10, full, duration)
+    const drawn = view.drawImage.mock.lastCall
+    expect(drawn?.[5]).toBeCloseTo(plot.left)
+    expect(drawn?.[7]).toBeCloseTo(plot.tip - plot.left)
   })
 
   it('boosts quiet room-speaker frequencies when sensitive music mode is enabled', () => {

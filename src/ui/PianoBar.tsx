@@ -18,10 +18,13 @@ interface KeyPress {
   cancel: boolean
 }
 
-export function PianoBar({ studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange }: {
+export function PianoBar({
+  studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, detectedMidis,
+}: {
   studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
+  detectedMidis?: readonly number[]
 }) {
   const { copy, settings } = studio
   const { t } = copy
@@ -215,6 +218,7 @@ export function PianoBar({ studio, blocked, offline = false, target, scaleRoot, 
       style={{ '--key-position': position } as CSSProperties}
       aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={custom ? custom.notes.includes(midi) : active}
       data-selected={!custom && midi === selected} data-target={targetKey} data-playing={active}
+      data-detected={detectedMidis?.includes(midi) || undefined}
       onPointerDown={event => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)

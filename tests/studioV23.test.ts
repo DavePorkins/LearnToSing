@@ -5,7 +5,8 @@ import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db
 import { bpmPresets } from '../src/ui/CanvasControls'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
-import { axisLabels, beatPeriod, followPitch, guideHeight, pitchRange, pitchWindowMs, studioScale, targetHeight } from '../src/ui/pitchView'
+import { axisLabels, beatPeriod, clampPitchView, clampTimeSpan, defaultTimeSpan, followPitch, fullPitchView, guideHeight,
+  pitchRange, studioScale, targetHeight, zoomPitchView } from '../src/ui/pitchView'
 import { clipRange } from '../src/ui/ClipCanvas'
 import { clipDownloadName } from '../src/ui/Journal'
 
@@ -122,10 +123,14 @@ describe('Studio piano range', () => {
 })
 
 describe('pitch canvas axes', () => {
-  it('fits the visible history in a comfortable window while keeping more beats at high tempos', () => {
-    const at = (bpm: number) => pitchWindowMs(beatPeriod(bpm))
-    expect([at(40), at(60), at(120), at(160), at(200)]).toEqual([5400, 5000, 3400, 3400, 3400])
-    expect(at(200) / beatPeriod(200)).toBeGreaterThan(at(120) / beatPeriod(120))
+  it('sets timeline density independently and bounds gestures to the available pitch and time history', () => {
+    expect(defaultTimeSpan).toBe(4.5)
+    expect([clampTimeSpan(0.1), clampTimeSpan(7.7), clampTimeSpan(18)]).toEqual([2, 7.7, 12])
+    expect(clampPitchView(-100, 44)).toEqual({ min: 24, max: 68 })
+    expect(clampPitchView(108, 44)).toEqual({ min: 64, max: 108 })
+    expect(zoomPitchView(fullPitchView, 0.1, 0)).toEqual({ min: 35.5, max: 47.5 })
+    expect(zoomPitchView(fullPitchView, 0.1, 1)).toEqual({ min: 67.5, max: 79.5 })
+    expect(zoomPitchView(fullPitchView, 3)).toEqual({ min: 24, max: 108 })
   })
   it('uses the exact beat period at supported tempos', () => {
     expect(beatPeriod(30)).toBe(2000)
@@ -183,6 +188,14 @@ describe('pitch canvas axes', () => {
     const gentleStepsC3ToC4 = axisLabels(48, 60, step, { rootMidi: 48, kind: 'off' }, 48, true).map(l => l.midi)
     // Gentle Steps (no scale): all natural white keys D, E, F, G, A, B, C4 cleanly visible
     expect(gentleStepsC3ToC4).toEqual([60, 59, 57, 55, 53, 52, 50])
+  })
+
+  it('omits octave markers and guide labels outside the selected scale', () => {
+    const dMajor = { rootMidi: 62, kind: 'major' } as const
+    const labels = axisLabels(48, 84, 15, dMajor, 72, true)
+    expect(labels.every(label => label.inScale)).toBe(true)
+    expect(labels.some(label => label.isC)).toBe(false)
+    expect(labels.some(label => label.midi === 73)).toBe(true)
   })
 
   it('builds a clean download filename from the clip title and local timestamp', () => {

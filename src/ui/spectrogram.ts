@@ -1,12 +1,13 @@
 import { micFftSize } from '../audio/audioEngine'
 import type { AudioEngine } from '../audio/audioEngine'
 import { midiToHz } from '../audio/pitchMath'
+import { maxTimeSpan, pitchMaxMidi, pitchMinMidi } from './pitchView'
 import type { ResolvedMode } from './themes'
 
-const columns = 320
 const columnMs = 20
-const minMidi = 24
-const maxMidi = 108
+const columns = Math.ceil(1000 * maxTimeSpan / columnMs) + 1
+const minMidi = pitchMinMidi
+const maxMidi = pitchMaxMidi
 const rowsPerSemitone = 2
 const rows = (maxMidi - minMidi) * rowsPerSemitone + 1
 const floorDb = -82
@@ -89,13 +90,15 @@ export class LiveSpectrogram {
   }
 
   /** One read per 20 ms slot. The tracker consumes these bins before the next update. */
-  update(now: number, mode: ResolvedMode, sensitive = false) {
+  update(now: number, mode: ResolvedMode, sensitive = false, paint = true) {
     const frame = Math.floor(now / columnMs) > this.lastSlot ? this.engine.readSpectrum(this.bins) : undefined
     const slot = frame ? Math.floor(frame.time / columnMs) : -Infinity
     const changedFrom = frame && slot > this.lastSlot ? this.capture(slot, frame.sampleRate, sensitive) : Infinity
-    const repaintFrom = mode === this.mode ? changedFrom : this.firstSlot
-    for (let slot = repaintFrom; slot <= this.lastSlot; slot++) this.paintColumn(slot % columns, mode)
-    this.mode = mode
+    if (paint) {
+      const repaintFrom = mode === this.mode ? changedFrom : this.firstSlot
+      for (let slot = repaintFrom; slot <= this.lastSlot; slot++) this.paintColumn(slot % columns, mode)
+    }
+    this.mode = paint ? mode : undefined
     if (frame && changedFrom !== Infinity) return { ...frame, binsDb: this.bins }
   }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import type { SetStateAction } from 'react'
 import { AudioEngine } from '../audio/audioEngine'
 import type { MicOptions } from '../audio/micOptions'
 import { hzToMidi } from '../audio/pitchMath'
@@ -13,11 +14,13 @@ import { ClipRepository, defaultSettings, normalizeBpm } from '../storage/db'
 import type { Clip, UserSettings } from '../storage/db'
 import { ProgressTracker } from '../storage/progress'
 import type { DailyProgress } from '../storage/progress'
+import { clampTimeSpan, defaultTimeSpan, fullPitchView } from './pitchView'
+import type { ZoomMode } from './pitchView'
 import { applyTheme, resolveColorMode } from './themes'
 
 export type Tab = 'studio' | 'progress' | 'journal'
 export type MicState = Parameters<Parameters<AudioEngine['onMicState']>[0]>[0]
-export type ZoomMode = 'auto' | 'full'
+export type { ZoomMode } from './pitchView'
 type Notice = 'micDenied' | 'micMissing' | 'micFailed' | 'audioFailed' | 'recordingFailed' | 'storageFailed' | 'clipUnsaved'
 
 interface StudioDebug {
@@ -115,6 +118,10 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [clipSaved, setClipSaved] = useState(false)
   const [referenceMidi, setReferenceMidi] = useState<number>()
   const [zoom, setZoom] = useState<ZoomMode>('full')
+  const [manualPitchView, setManualPitchView] = useState(fullPitchView)
+  const [timeSpanSec, setTimeSpan] = useState(defaultTimeSpan)
+  const [trainerOpen, setTrainerOpen] = useState(false)
+  const [autoBpm, setAutoBpm] = useState(false)
   const [musicMode, setMusicModeState] = useState(false)
   const musicModeRef = useRef(false)
   const [resolvedMode, setResolvedMode] = useState(() => resolveColorMode('auto',
@@ -320,9 +327,24 @@ export function useStudio(tab: Tab, checking: boolean) {
     const value = { ...settingsRef.current, ...update }
     settingsRef.current = value
     setSettings(value)
-    engine.updateOptions(value.mic)
-    synth.current?.setVolume(value.referenceMuted ? 0 : value.referenceVolume)
-    synth.current?.setTimbre(value.timbre)
+    if (update.mic) engine.updateOptions(value.mic)
+    if (update.referenceMuted !== undefined || update.referenceVolume !== undefined) {
+      synth.current?.setVolume(value.referenceMuted ? 0 : value.referenceVolume)
+    }
+    if (update.timbre !== undefined) synth.current?.setTimbre(value.timbre)
+  }
+
+  function setTimeSpanSec(seconds: SetStateAction<number>) {
+    setTimeSpan(current => clampTimeSpan(typeof seconds === 'function' ? seconds(current) : seconds))
+  }
+
+  function followBpm(bpm: number) {
+    if (!autoBpm) return
+    const current = settingsRef.current.bpm
+    const delta = Math.round(bpm) - current
+    if (!delta) return
+    const step = Math.min(10, Math.max(1, Math.round(Math.abs(delta) * 0.23)))
+    updateSettings({ bpm: current + Math.sign(delta) * step })
   }
 
   function beginMic() {
@@ -390,7 +412,7 @@ export function useStudio(tab: Tab, checking: boolean) {
     tracker.breakStreak()
     if (enabled) {
       synth.current?.stopAll()
-      setZoom('full')
+      setZoom(mode => mode === 'manual' ? mode : 'full')
       if (mic === 'off') void beginMic()
     }
   }
@@ -543,6 +565,7 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   return {
     settings, copy, updateSettings, engine, updateMic, pickInput, pickOutput, getSynth, history, resolvedMode, zoom, setZoom,
+    manualPitchView, setManualPitchView, timeSpanSec, setTimeSpanSec, trainerOpen, setTrainerOpen, autoBpm, setAutoBpm, followBpm,
     musicMode, setMusicMode, toggleMusicMode,
     referenceMidi, setReference, trackReferenceCue,
     silence: () => synth.current?.stopAll(),

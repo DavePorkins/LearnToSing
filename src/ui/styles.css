@@ -137,8 +137,10 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--canvas);
 }
 .pitch-canvas canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.live-pitch-canvas > canvas { touch-action: none; user-select: none; }
 .canvas-controls {
-  position: absolute; z-index: 2; display: flex; align-items: flex-start; gap: 3px; inset: 2px 4px auto; pointer-events: none;
+  position: absolute; z-index: 3; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 3px;
+  inset: 2px 4px auto; pointer-events: none;
 }
 .canvas-controls > * { pointer-events: auto; }
 .pills { display: flex; align-items: center; gap: 0; }
@@ -159,6 +161,16 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 :is(.pills button, .studio-pill)[aria-pressed="true"]::before {
   border-color: var(--accent); background: var(--lilac);
 }
+.trainer-pill { gap: .28rem; }
+.trainer-pill[aria-expanded="true"] { color: var(--accent); }
+.trainer-pill[aria-expanded="true"]::before { border-color: var(--accent); background: var(--lilac); }
+.viewport-controls {
+  position: absolute; z-index: 2; display: flex; align-items: center; gap: 0;
+  inset: auto auto 2px 4px;
+}
+.pitch-canvas:has(.canvas-status) .viewport-controls { bottom: 24px; }
+.fit-pill { color: var(--text); font-weight: 650; }
+.fit-pill::before { border-color: var(--accent); }
 button.studio-pill.primary { color: var(--accentText); }
 button.studio-pill.primary::before { border-color: var(--accent); background: var(--accent); }
 button.studio-pill.stop-pill { color: var(--accent); }
@@ -246,7 +258,7 @@ button.studio-pill.stop-pill::before {
 .harmonic-bar { width: 100%; border-radius: 2px 2px 0 0; background: var(--accent); }
 .harmonic-col small { font-size: .56rem; line-height: 1; color: var(--muted); }
 .canvas-popover {
-  position: absolute; inset: 46px auto auto 0; z-index: 2; display: grid; gap: 4px; padding: 5px;
+  position: absolute; inset: calc(100% + 2px) auto auto 0; z-index: 2; display: grid; gap: 4px; padding: 5px;
   width: min(244px, 100%); max-height: calc(100cqh - 50px); overflow: auto; overscroll-behavior: contain;
   background: var(--surface); border: 1px solid var(--border); border-radius: 13px;
   box-shadow: 0 5px 16px #211a3022; font-size: .78rem;
@@ -261,8 +273,18 @@ button.studio-pill.stop-pill::before {
   color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
 }
 .bpm-stepper input::-webkit-inner-spin-button, .bpm-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.mic-picker { position: relative; }
-.mic-popover { right: 0; left: auto; width: min(275px, calc(100cqw - 60px)); }
+.bpm-detection { display: flex; gap: 4px; align-items: center; }
+.bpm-detection > button:first-child { flex: none; }
+.bpm-detection > :nth-child(2) { flex: 1; }
+.detected-bpm { padding-inline: .45rem; color: var(--muted); }
+.bpm-view { display: grid; gap: 4px; padding-top: 5px; border-top: 1px solid var(--border); }
+.pitch-mode-buttons { display: grid; gap: 3px; grid-template-columns: repeat(3, minmax(44px, 1fr)); }
+.time-span {
+  display: grid; grid-template-columns: 1fr auto; align-items: center;
+  padding: 3px 4px 0; color: var(--muted);
+}
+.time-span input { grid-column: 1 / -1; width: 100%; min-height: 44px; margin: 0; accent-color: var(--accent); }
+.mic-popover { right: 0; left: auto; width: min(275px, 100%); }
 .mic-mode-hint { padding: 1px 4px 3px; font-size: .71rem; line-height: 1.3; }
 .active-mic { display: grid; gap: 2px; padding: 3px 4px; color: var(--muted); }
 .active-mic strong { color: var(--text); overflow-wrap: anywhere; }
@@ -286,10 +308,28 @@ button.studio-pill.stop-pill::before {
 }
 .capture-controls { margin-inline-start: auto; display: flex; align-items: center; gap: 3px; }
 .output-mode-pill { width: 44px; padding-inline: 0; }
+.import-pill { gap: .28rem; }
 .record-button { flex: none; width: 50px; padding: 0; }
 .record-button[aria-pressed="true"] { background: transparent; border-color: transparent; }
 .record-button[aria-pressed="true"]::before { border-color: var(--record); }
-.record-timer { order: -1; font-size: .75rem; background: var(--canvas); border-radius: 8px; padding: 2px 4px; white-space: nowrap; }
+.record-timer {
+  position: absolute; right: 3px; top: 100%; font-size: .75rem; color: var(--text);
+  background: var(--surface); border-radius: 8px; padding: 2px 4px; white-space: nowrap; pointer-events: none;
+}
+@container (max-width: 410px) {
+  .trainer-pill svg, .lab-label { display: none; }
+  .lab-pill { width: 44px; padding-inline: 0; }
+  .canvas-controls, .capture-controls { gap: 0; }
+  .bpm-pill { padding-inline: .3rem; }
+  .record-button, .mic-button { width: 44px; }
+}
+@container (max-width: 525px) {
+  .import-pill-label { display: none; }
+  .import-pill { width: 44px; padding-inline: 0; }
+}
+@container (max-width: 320px) {
+  .capture-controls .output-mode-pill { display: none; }
+}
 .record-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--record); }
 .record-square { width: 12px; height: 12px; border-radius: 3px; background: var(--record); }
 .record-check { color: var(--accent); font-size: 1.05rem; }
@@ -358,6 +398,12 @@ button.studio-pill.stop-pill::before {
   background: color-mix(in srgb, var(--accent) 38%, var(--blackKeyBottom)); color: var(--blackKeyText);
 }
 .piano-key[data-playing="true"] { background: var(--accent); color: var(--accentText); }
+.piano-key::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 3px 0 var(--trace), inset 0 7px 15px color-mix(in srgb, var(--trace) 58%, transparent);
+  transition: opacity 130ms ease-out;
+}
+.piano-key[data-detected="true"]::before { opacity: .8; }
 .white-key[data-target="true"]::after {
   content: ''; position: absolute; inset: auto 2px 2px; height: min(32px, 36%);
   border: 2px solid var(--accent); border-radius: 0 0 4px 4px; pointer-events: none;
@@ -564,6 +610,7 @@ main > .notice {
 }
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }
+  .piano-key::before { transition: none; }
 }
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ClipSession } from './ClipStudio'
+import type { Clip } from '../storage/db'
 import { Journal } from './Journal'
 import { InfoModal } from './InfoModal'
 import { MicCheck } from './MicCheck'
@@ -34,6 +35,8 @@ function HeaderIcon({ children, className }: { children: ReactNode; className?: 
 export function App() {
   const [tab, setTab] = useState<Tab>('studio')
   const [clip, setClip] = useState<ClipSession>()
+  const [clipOpenStatus, setClipOpenStatus] = useState<'loading' | 'failed'>()
+  const openingClip = useRef(false)
   const [checkOpen, setCheckOpen] = useState(false)
   const [dialog, setDialog] = useState<'info' | 'share'>()
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -41,12 +44,35 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false)
   const studio = useStudio(tab, checkOpen)
   const blocked = checkOpen || paletteOpen || dialog !== undefined
-  const trainer = useTrainer(studio, tab === 'studio' && !blocked && !clip)
+  const trainer = useTrainer(studio, studio.trainerOpen && tab === 'studio' && !blocked && !clip)
   const { settings, copy } = studio
   const { t } = copy
   const palettePicker = useRef<HTMLDivElement>(null)
   const paletteToggle = useRef<HTMLButtonElement>(null)
   const main = useRef<HTMLElement>(null)
+
+  async function openClip(source: File | Clip) {
+    if (openingClip.current || studio.recording !== 'idle') return
+    openingClip.current = true
+    setClipOpenStatus('loading')
+    try {
+      const context = await studio.engine.resumeFromGesture()
+      const importing = source instanceof File
+      const blob = importing ? source : source.blob
+      const buffer = await context.decodeAudioData(await blob.arrayBuffer())
+      const saved = importing ? await studio.importClip(source, buffer.duration) : source
+      studio.silence()
+      studio.stopMic()
+      main.current?.scrollTo(0, 0)
+      setClip({ context, buffer, label: saved.label })
+      setTab('studio')
+      setClipOpenStatus(undefined)
+    } catch {
+      setClipOpenStatus('failed')
+    } finally {
+      openingClip.current = false
+    }
+  }
 
   useEffect(() => subscribePwaUpdate(setUpdateReady), [])
 
@@ -154,16 +180,11 @@ export function App() {
       </div>}
       <div className="studio-area" hidden={tab !== 'studio'}>
         <Studio studio={studio} blocked={blocked} visible={tab === 'studio'} trainer={trainer}
-          clip={clip} onLive={() => { studio.silence(); setClip(undefined) }} />
+          clip={clip} onLive={() => { studio.silence(); setClip(undefined) }}
+          importStatus={clipOpenStatus} onImport={file => void openClip(file)} />
       </div>
       {tab === 'progress' && <Progress studio={studio} />}
-      {tab === 'journal' && <Journal studio={studio} onOpen={session => {
-        studio.silence()
-        studio.stopMic()
-        main.current?.scrollTo(0, 0)
-        setClip(session)
-        setTab('studio')
-      }} />}
+      {tab === 'journal' && <Journal studio={studio} openStatus={clipOpenStatus} onOpen={source => void openClip(source)} />}
     </main>
     {dialog === 'share' && <ShareModal copy={copy} onClose={() => setDialog(undefined)} />}
     {dialog === 'info' && <InfoModal studio={studio} onClose={() => setDialog(undefined)} />}
