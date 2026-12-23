@@ -11,7 +11,9 @@ const tone = (length: number, hz = 440) =>
 function setup(channels = [tone(4 * rate), tone(4 * rate, 220)]) {
   function buffer(data: Float32Array[]) {
     return { duration: data[0].length / rate, numberOfChannels: data.length, sampleRate: rate,
-      length: data[0].length, getChannelData: (i: number) => data[i] }
+      length: data[0].length, getChannelData: (i: number) => data[i],
+      copyFromChannel: (out: Float32Array, channel: number, start: number) =>
+        out.set(data[channel].subarray(start, start + out.length)) }
   }
   const context = {
     currentTime: 0,
@@ -29,6 +31,76 @@ function setup(channels = [tone(4 * rate), tone(4 * rate, 220)]) {
   const player = new ClipPlayer(context as unknown as AudioContext, buffer(channels) as AudioBuffer)
   return { player, context, source: () => context.createBufferSource.mock.results.at(-1)!.value }
 }
+
+describe('vinyl scrub preview', () => {
+  const settings = { speed: 1, reverse: false }
+
+  it('throttles grains without throttling the cursor and ramps each handover', () => {
+    const input = tone(rate)
+    const { player, source, context } = setup([input, tone(rate, 220)])
+    player.scrub(0, 1)
+    const first = source()
+    const envelope = context.createGain.mock.results[0].value.gain
+    expect(first.buffer.numberOfChannels).toBe(2)
+    expect(first.buffer.duration).toBeCloseTo(0.065)
+    expect(first.buffer.getChannelData(0)[1]).toBe(input[1])
+    expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(1, 0.008)
+    expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.065)
+    context.currentTime = 0.04
+    player.scrub(0.75, 4)
+    expect(context.createBufferSource).toHaveBeenCalledOnce()
+    expect(player.position).toBe(0.75)
+    context.currentTime = 0.046
+    player.scrub(1, -8)
+    expect(first.stop).toHaveBeenCalledWith(0.054)
+    expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.054)
+    const backward = source()
+    expect(backward.playbackRate.value).toBe(1.6)
+    expect(backward.buffer.getChannelData(0)[0]).toBe(input.at(-1))
+    expect(backward.buffer.duration / backward.playbackRate.value).toBeCloseTo(0.065)
+    first.onended()
+    player.endScrub(0.8, settings)
+    expect(backward.stop).toHaveBeenCalledOnce()
+    expect(player.playing).toBe(false)
+    expect(player.position).toBe(0.8)
+  })
+
+  it.each([true, false])('resumes the original loop at release (reverse = %s)', reverse => {
+    const { player, context, source } = setup()
+    const loop = { ...settings, a: 1, b: 3, reverse }
+    player.play(2, loop)
+    const original = source()
+    context.currentTime = 0.1
+    player.scrub(1.1, -0.1)
+    const grain = source()
+    expect(grain.playbackRate.value).toBe(0.65)
+    expect(original.stop).toHaveBeenCalledOnce()
+    expect(player.playing).toBe(false)
+    context.currentTime = 0.12
+    player.scrub(1.2, 1)
+    player.endScrub(1.4, loop)
+    original.onended()
+    grain.onended()
+    expect(player.playing).toBe(true)
+    expect(source().loop).toBe(true)
+    expect(source().playbackRate.value).toBe(1)
+    expect(player.position).toBeCloseTo(1.4)
+    context.currentTime += 0.2
+    expect(player.position).toBeCloseTo(reverse ? 1.2 : 1.6)
+  })
+
+  it('cancels pending resume on pause or disposal, including for very short clips', () => {
+    const { player, source } = setup([tone(100)])
+    for (const stop of ['pause', 'dispose'] as const) {
+      player.play(0, settings)
+      player.scrub(0.001, -1)
+      expect(source().buffer.length).toBe(100)
+      player[stop]()
+      player.endScrub(0, settings)
+      expect(player.playing).toBe(false)
+    }
+  })
+})
 
 describe('pitch-stable slow playback', () => {
   it.each([0.5, 0.75])('preserves 440 Hz, duration and the playhead at %s× in both directions', speed => {

@@ -5,7 +5,8 @@ import { ClipRepository, defaultSettings, normalizeBpm } from '../src/storage/db
 import { bpmPresets } from '../src/ui/CanvasControls'
 import { keyboardBase, pianoNoteInOctave, revealPianoTarget } from '../src/ui/pianoRange'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from '../src/ui/pianoKeyboard'
-import { axisLabels, beatPeriod, followPitch, pitchRange, pitchWindowMs, studioScale } from '../src/ui/pitchView'
+import { axisLabels, beatPeriod, followPitch, guideHeight, pitchRange, pitchWindowMs, studioScale, targetHeight } from '../src/ui/pitchView'
+import { clipRange } from '../src/ui/ClipCanvas'
 import { clipDownloadName } from '../src/ui/Journal'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -139,6 +140,34 @@ describe('pitch canvas axes', () => {
     expect(followPitch(55, 61, 100, 2.5, 650)).toBeLessThan(56)
     expect(pitchRange(55, 55, 54.8, 55.2, true)).toEqual({ min: 50.75, max: 59.25 })
     expect(pitchRange(55, 55, 43, 62, false)).toEqual({ min: 41, max: 69 })
+  })
+
+  it('fits the actual clip range with three semitones of padding and an 18-semitone minimum', () => {
+    const range = (...notes: number[]) => clipRange(notes.map(midi => ({
+      id: midi, midi, track: 'lead', startSec: 0, endSec: 1, confidence: 1,
+    })))
+    expect(range()).toEqual({ low: 36, high: 84 })
+    expect(range(52, 76)).toEqual({ low: 49, high: 79 })
+    expect(range(72)).toEqual({ low: 63, high: 81 })
+    expect(range(24)).toEqual({ low: 24, high: 42 })
+    expect(range(96)).toEqual({ low: 78, high: 96 })
+  })
+
+  it.each([7, 8.1, 10, 11.9])('clears B4 and B3 below the target and guide at %s px', step => {
+    const labels = axisLabels(48, 84, step, { rootMidi: 60, kind: 'major' }, 72, true)
+    expect(labels.some(label => label.midi === 72)).toBe(false)
+    expect(labels.find(label => label.midi === 60)?.guided).toBe(true)
+    for (const [midi, height] of [[71, targetHeight(step)], [59, guideHeight(step)]]) {
+      const neighbour = labels.find(label => label.midi === midi)!
+      expect(step + neighbour.offsetY - 4).toBeGreaterThan(height / 2)
+      expect(neighbour.offsetY).toBeLessThan(step / 2)
+    }
+    expect(targetHeight(step)).toBe(Math.max(10, Math.min(13, step + 2)))
+  })
+
+  it('reserves the edge for a clamped target and drops labels too close to fit', () => {
+    const labels = axisLabels(48, 72, 5, { rootMidi: 60, kind: 'major' }, 76, true)
+    expect(labels.some(label => label.midi >= 71)).toBe(false)
   })
 
   it('shows all 7 C-Major notes including E and B at phone full-zoom density, and omits F in C-Pentatonic', () => {

@@ -123,14 +123,14 @@ function scorePitches(bins: Float64Array, scale: number, scores: Float32Array, t
 /** Correct local lead glitches before deriving note boundaries. Keep real
  * silence out of the median so attacks and longer rests stay in place. */
 function smoothLead(frames: ClipAnalysisResult['frames']) {
-  const values = new Float32Array(5)
+  const values = new Float32Array(3)
   const median = new Float32Array(frames.length)
   for (let i = 0; i < frames.length; i++) {
     median[i] = frames[i].midi
-    if (!median[i] || i < 2 || i + 2 >= frames.length) continue
-    for (let j = 0; j < 5; j++) values[j] = frames[i + j - 2].midi
+    if (!median[i] || i < 1 || i + 1 >= frames.length) continue
+    for (let j = 0; j < 3; j++) values[j] = frames[i + j - 1].midi
     values.sort()
-    if (values[0]) median[i] = values[2]
+    if (values[0]) median[i] = values[1]
   }
   for (let start = 0; start < frames.length;) {
     const midi = Math.round(median[start])
@@ -138,9 +138,9 @@ function smoothLead(frames: ClipAnalysisResult['frames']) {
     while (end < frames.length && Math.round(median[end]) === midi) end++
     const before = start > 0 ? Math.round(median[start - 1]) : 0
     const after = end < frames.length ? Math.round(median[end]) : 0
-    const gap = !midi && end - start <= 4
+    const glitch = end - start <= (midi ? 2 : 4)
     const octave = Math.abs(midi - before) === 12 && end - start <= 8
-    const repair = before && before === after && (gap || octave)
+    const repair = before && before === after && (glitch || octave)
     for (let i = start; i < end; i++) {
       const frame = frames[i]
       frame.midi = repair ? before + (median[i] - midi) : median[i]
@@ -150,10 +150,29 @@ function smoothLead(frames: ClipAnalysisResult['frames']) {
   }
 }
 
-function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array, duration: number) {
+const minLeadSec = 0.075
+const minHops = Math.ceil(minLeadSec / clipHopSec)
+
+// Only split a continuous lead when both sides can survive the duration filter.
+// A pronounced dip can be shorter than the FFT window, while a sharp attack
+// with little preceding decay needs corroboration from positive spectral flux.
+function reattack(col: number, midi: number, frames: ClipAnalysisResult['frames'],
+  rms: Float32Array, flux: Float32Array, duration: number) {
+  if (duration - col * clipHopSec + 1e-9 < minLeadSec || rms[col] <= rms[col - 1] * 1.25) return false
+  for (let i = 1; i < minHops; i++) {
+    if (Math.round(frames[col + i]?.midi) !== midi) return false
+  }
+  if (!rms[col - 1]) return true
+  const before = Math.max(rms[col - 4], rms[col - 3], rms[col - 2])
+  const valley = Math.min(rms[col - 2], rms[col - 1])
+  const dip = valley < 0.55 * Math.min(before, rms[col])
+  return dip || (flux[col] > 0.32 && rms[col] > rms[col - 1] * 1.5)
+}
+
+function segment(scores: Float32Array, tuning: Float32Array, rms: Float32Array, flux: Float32Array, duration: number) {
   // Symmetric low-pass, with no causal tracker delay at an onset or transition.
-  for (let i = pitches; i < scores.length; i++) scores[i] += 0.35 * (scores[i - pitches] - scores[i])
-  for (let i = scores.length - pitches - 1; i >= 0; i--) scores[i] += 0.35 * (scores[i + pitches] - scores[i])
+  for (let i = pitches; i < scores.length; i++) scores[i] += 0.22 * (scores[i - pitches] - scores[i])
+  for (let i = scores.length - pitches - 1; i >= 0; i--) scores[i] += 0.22 * (scores[i + pitches] - scores[i])
   // At a crossfade a sustained accompaniment can briefly outrank both lead
   // pitches. Give a local boost to pitches dominant just before or after it.
   const rank = scores.slice()
@@ -163,8 +182,8 @@ function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array
     rank[i] += 0.8 * Math.max(before, after)
   }
   const frames: ClipAnalysisResult['frames'] = []
-  for (let col = 0; col < audible.length; col++) {
-    if (!audible[col]) {
+  for (let col = 0; col < rms.length; col++) {
+    if (!rms[col]) {
       frames.push({ midi: 0, secondary: [] })
       continue
     }
@@ -206,7 +225,10 @@ function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array
       const key = lead ? midi : -midi
       const confidence = Math.min(1, scores[col * pitches + midi - low])
       const previous = active.get(key)
-      if (previous && previous.endSec === startSec) {
+      const contiguous = previous?.endSec === startSec
+      const split = contiguous && lead && startSec - previous.startSec >= minLeadSec
+        && reattack(col, midi, frames, rms, flux, duration)
+      if (contiguous && !split) {
         previous.endSec = endSec
         previous.confidence += (confidence - previous.confidence) * (endSec - startSec) / (endSec - previous.startSec)
       } else {
@@ -217,8 +239,8 @@ function segment(scores: Float32Array, tuning: Float32Array, audible: Uint8Array
     }
   }
   const held = notes.filter(note => {
-    const durationMs = (note.endSec - note.startSec) * 1000 + 1e-6
-    return note.track === 'lead' ? durationMs >= 120 : durationMs >= 240 && note.confidence >= 0.35
+    const seconds = note.endSec - note.startSec + 1e-9
+    return note.track === 'lead' ? seconds >= minLeadSec : seconds >= 0.2 && note.confidence >= 0.35
   })
   return { frames, notes: held }
 }
@@ -227,7 +249,8 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
   const durationSec = Number.isFinite(sampleRate) && sampleRate > 0 ? samples.length / sampleRate : 0
   const hop = sampleRate * clipHopSec
   const columns = durationSec ? Math.ceil(samples.length / hop) : 0
-  const audible = new Uint8Array(columns)
+  const rms = new Float32Array(columns)
+  const flux = new Float32Array(columns)
   const spectrogram = new Uint8Array(rows * columns)
   const scores = new Float32Array(columns * pitches)
   const tuning = new Float32Array(scores.length)
@@ -238,6 +261,7 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
     return 0.42 - 0.5 * Math.cos(angle) + 0.08 * Math.cos(2 * angle)
   })
   const bins = fft.magnitudes
+  const previous = new Float32Array(columns ? Math.min(bins.length, Math.ceil(5000 * scale)) : 0)
   const positions = Float64Array.from({ length: rows }, (_, i) => midiToHz(108 - i / 2) * scale)
   for (let col = 0; col < columns; col++) {
     // Window tails and smoothing must not turn a short attack into a held
@@ -246,10 +270,18 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
     const end = Math.min(samples.length, Math.round((col + 1) * hop))
     let energy = 0
     for (let i = start; i < end; i++) energy += samples[i] * samples[i]
-    if (energy > (end - start) * 1e-8) audible[col] = 1
+    if (energy > (end - start) * 1e-8) rms[col] = Math.sqrt(energy / (end - start))
     const center = Math.round((col + 0.5) * hop)
     fft.transform(samples, center - fftSize / 2, blackman)
-    if (audible[col]) scorePitches(bins, scale, scores, tuning, col * pitches)
+    if (rms[col]) scorePitches(bins, scale, scores, tuning, col * pitches)
+    let rise = 0, power = 0
+    for (let k = 1; k < previous.length; k++) {
+      const delta = Math.max(0, bins[k] - previous[k])
+      rise += delta * delta
+      power += bins[k] * bins[k]
+      previous[k] = bins[k]
+    }
+    if (power) flux[col] = Math.sqrt(rise / power)
     for (let row = 0; row < rows; row++) {
       const bin = positions[row]
       const k = Math.floor(bin)
@@ -261,6 +293,6 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
       spectrogram[col * rows + row] = Math.round(255 * Math.max(0, Math.min(1, (db + 82) / 64)) ** 0.85)
     }
   }
-  const { frames, notes } = segment(scores, tuning, audible, durationSec)
+  const { frames, notes } = segment(scores, tuning, rms, flux, durationSec)
   return { durationSec, columns, rows, spectrogram, frames, notes, keys: estimateClipKeys(notes) }
 }

@@ -6,9 +6,18 @@ const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 
 export interface AxisLabel {
   midi: number
+  offsetY: number
   guided: boolean
   inScale: boolean
   isC: boolean
+}
+
+export function targetHeight(step: number) {
+  return step < 12 ? Math.max(10, Math.min(13, step + 2)) : 18
+}
+
+export function guideHeight(step: number) {
+  return step < 12 ? Math.max(9, Math.min(12, step + 1)) : 16
 }
 
 export function axisLabels(firstNote: number, lastNote: number, step: number,
@@ -25,13 +34,29 @@ export function axisLabels(firstNote: number, lastNote: number, step: number,
   }
 
   const labels: AxisLabel[] = []
+  // An off-screen target is drawn at the nearest edge of the axis.
+  const target = reference === undefined ? undefined : Math.max(firstNote, Math.min(lastNote, reference))
   let lastY = -Infinity
   for (let midi = lastNote; midi >= firstNote; midi--) {
-    if (midi === reference) continue
-    const y = (lastNote - midi) * step
+    if (midi === target) continue
     const guided = isGuide(midi)
     const isC = midi % 12 === 0
     const inScale = scale.kind !== 'off' && isNoteInScale(midi, scale.rootMidi, scale.kind)
+    // Keep the grid exact. Nudge the neighbouring text just outside the pill
+    // at phone densities, dropping it only when that would cross half a row.
+    const halfLabel = guided ? guideHeight(step) / 2 : compact ? 4 : inScale ? 7 : 5
+    let offsetY = 0
+    if (target !== undefined) {
+      const gap = Math.abs(midi - target) * step
+      const extra = targetHeight(step) / 2 + halfLabel + 0.5 - gap
+      if (extra > step / 2) continue
+      if (extra > 0) offsetY = Math.sign(target - midi) * extra
+    }
+    if (compact && !guided && !offsetY) {
+      const guide = guideMidis.find(anchor => anchor !== reference && Math.abs(anchor - midi) === 1)
+      if (guide !== undefined) offsetY = Math.sign(guide - midi) * Math.max(0, guideHeight(step) / 2 + halfLabel + 0.5 - step)
+    }
+    const y = (lastNote - midi) * step + offsetY
 
     if (!guided) {
       if (guideMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap)) continue
@@ -44,7 +69,7 @@ export function axisLabels(firstNote: number, lastNote: number, step: number,
         if (!naturalNotes.has((midi + 120) % 12) && step < 20) continue
       }
     }
-    labels.push({ midi, guided, inScale, isC })
+    labels.push({ midi, guided, inScale, isC, offsetY })
     lastY = y
   }
   return labels

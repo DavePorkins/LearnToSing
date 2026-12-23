@@ -24,11 +24,15 @@ export function monoPcm(buffer: AudioBuffer) {
 }
 
 const ramp = 0.008
-interface Voice {
+interface Envelope {
   source: AudioBufferSourceNode
   gain: GainNode
   started: number
   attack: number
+  remaining: number
+}
+
+interface Voice extends Envelope {
   offset: number
   length: number
   speed: number
@@ -37,12 +41,14 @@ interface Voice {
   b: number
 }
 
-/** The UI clock always uses original clip seconds. All rendered buffers play
- * at unity rate, with an independent envelope per source for soft handovers. */
+/** The UI clock always uses original clip seconds. Only scrub previews vary
+ * the playback rate. Each source has its own envelope for soft handovers. */
 export class ClipPlayer {
   private cache = new Map<number, AudioBuffer>()
   private loop?: { input: AudioBuffer; start: number; end: number; buffer: AudioBuffer }
   private voice?: Voice
+  private drag?: { resume: boolean; lastGrain: number }
+  private grain?: Envelope
   private stoppedAt = 0
 
   constructor(private context: AudioContext, private buffer: AudioBuffer) {}
@@ -126,15 +132,21 @@ export class ClipPlayer {
     const distance = reverse ? b - position : position - a
     const offset = distance < 0 || distance >= b - a ? 0 : distance * rendered.duration / (b - a)
     this.pause()
+    const voice = this.start(rendered, loop, offset, 1)
+    this.voice = { ...voice, offset, length: rendered.duration, speed, reverse, a, b }
+  }
+
+  private start(rendered: AudioBuffer, loop: boolean, offset: number, rate: number): Envelope {
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
     source.buffer = rendered
     source.loop = loop
+    source.playbackRate.value = rate
     source.connect(gain)
     gain.connect(this.context.destination)
     const started = this.context.currentTime
-    const remaining = rendered.duration - offset
-    const attack = loop ? ramp : Math.min(ramp, remaining / 2)
+    const remaining = loop ? Infinity : (rendered.duration - offset) / rate
+    const attack = Math.min(ramp, remaining / 2)
     gain.gain.setValueAtTime(0, started)
     gain.gain.linearRampToValueAtTime(1, started + attack)
     if (!loop) {
@@ -144,30 +156,69 @@ export class ClipPlayer {
     source.onended = () => {
       source.disconnect()
       gain.disconnect()
+      if (this.grain?.source === source) this.grain = undefined
       if (this.voice?.source === source) {
-        this.stoppedAt = reverse ? a : b
+        this.stoppedAt = this.voice.reverse ? this.voice.a : this.voice.b
         this.voice = undefined
       }
     }
     source.start(started, offset)
-    this.voice = { source, gain, started, offset, length: rendered.duration, speed, reverse, a, b, attack }
+    return { source, gain, started, attack, remaining }
   }
 
-  pause() {
-    if (!this.voice) return this.stoppedAt
-    this.stoppedAt = this.position
-    const { source, gain, started, attack, offset, length } = this.voice
-    this.voice = undefined
+  private fade({ source, gain, started, attack, remaining }: Envelope) {
     const now = this.context.currentTime
     const elapsed = now - started
-    const remaining = source.loop ? Infinity : length - offset - elapsed
-    if (remaining > ramp) {
+    if (remaining - elapsed > ramp) {
       gain.gain.cancelScheduledValues(now)
       if (elapsed < attack) gain.gain.linearRampToValueAtTime(elapsed / attack, now)
       else gain.gain.setValueAtTime(1, now)
       gain.gain.linearRampToValueAtTime(0, now + ramp)
       source.stop(now + ramp)
     }
+  }
+
+  /** Velocity is signed clip seconds per real second. Copy only a short
+   * neighbourhood, even when scrubbing backwards through a long import. */
+  scrub(position: number, velocity: number) {
+    if (!this.drag) {
+      const resume = this.playing
+      this.pause()
+      this.drag = { resume, lastGrain: -Infinity }
+    }
+    this.stoppedAt = Math.max(0, Math.min(this.buffer.duration, position))
+    const now = this.context.currentTime
+    if (!velocity || now - this.drag.lastGrain < 0.045) return
+    this.drag.lastGrain = now
+    const rate = Math.max(0.65, Math.min(1.6, Math.sqrt(Math.abs(velocity))))
+    const { sampleRate, numberOfChannels, length } = this.buffer
+    const count = Math.min(length, Math.round(0.065 * rate * sampleRate))
+    const start = Math.max(0, Math.min(length - count, Math.round(this.stoppedAt * sampleRate - count / 2)))
+    const buffer = this.context.createBuffer(numberOfChannels, count, sampleRate)
+    for (let channel = 0; channel < numberOfChannels; channel++) {
+      const samples = buffer.getChannelData(channel)
+      this.buffer.copyFromChannel(samples, channel, start)
+      if (velocity < 0) samples.reverse()
+    }
+    if (this.grain) this.fade(this.grain)
+    this.grain = this.start(buffer, false, 0, rate)
+  }
+
+  endScrub(position: number, settings: PlaybackSettings) {
+    if (!this.drag) return
+    const { resume } = this.drag
+    this.pause()
+    this.stoppedAt = Math.max(0, Math.min(this.buffer.duration, position))
+    if (resume) this.play(this.stoppedAt, settings)
+  }
+
+  pause() {
+    this.stoppedAt = this.position
+    if (this.voice) this.fade(this.voice)
+    if (this.grain) this.fade(this.grain)
+    this.voice = undefined
+    this.grain = undefined
+    this.drag = undefined
     return this.stoppedAt
   }
 

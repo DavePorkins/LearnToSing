@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
 import { clipHopSec } from '../audio/clipAnalysis'
 import type { ClipAnalysisResult, ClipNote } from '../audio/clipAnalysis'
 import type { PlaybackSettings } from '../audio/clipPlayer'
@@ -43,19 +43,38 @@ interface Props {
   position: number
   span: number
   zoom: (seconds: number) => void
-  pause: () => void
+  scrub: (time: number, velocity: number) => void
+  endScrub: (time: number) => void
   seek: (time: number) => void
   choose: (note?: ClipNote) => void
+  children?: ReactNode
 }
 
 interface Gesture {
   origin: number
   position: number
+  lastTime: number
+  lastPosition: number
   moved: boolean
   pinch?: { distance: number; span: number }
 }
 
-export function ClipCanvas({ studio, result, notes, selected, position, span, settings, zoom, pause, seek, choose }: Props) {
+export function clipRange(notes: ClipNote[]) {
+  if (!notes.length) return { low: 36, high: 84 }
+  let min = 96, max = 24
+  for (const note of notes) {
+    min = Math.min(min, note.midi)
+    max = Math.max(max, note.midi)
+  }
+  const center = Math.floor((min + max) / 2)
+  return {
+    low: clamp(Math.min(min - 3, center - 9), 24, 78),
+    high: clamp(Math.max(max + 3, center + 9), 42, 96),
+  }
+}
+
+export function ClipCanvas({ studio, result, notes, selected, position, span, settings, zoom, scrub, endScrub,
+  seek, choose, children }: Props) {
   const { copy, resolvedMode } = studio
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -68,21 +87,10 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   const scale = Math.max(1, width - left) / span
   const head = left + (width - left) / 2
   const start = position - span / 2
-  const range = useMemo(() => {
-    let min = 108, max = 24
-    for (const note of notes) {
-      min = Math.min(min, note.midi)
-      max = Math.max(max, note.midi)
-    }
-    if (!notes.length) return { low: 24, high: 108 }
-    const center = (max + min) / 2
-    return { low: Math.max(24, Math.floor(Math.min(min - 3, center - 10))),
-      high: Math.min(108, Math.ceil(Math.max(max + 5, center + 10))) }
-  }, [notes])
+  const range = useMemo(() => clipRange(notes), [notes])
   const step = (height - 36) / (range.high - range.low)
   const yAt = (midi: number) => 12 + (range.high - midi) * step
   const xAt = (time: number) => head + (time - position) * scale
-  const timeAt = (x: number) => clamp(position + (x - head) / scale, 0, duration)
 
   useLayoutEffect(() => {
     const element = canvas.current!
@@ -213,7 +221,11 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       zoom(drag.pinch.span * drag.pinch.distance / Math.max(1, Math.abs(x - y)))
     } else if (drag.moved || Math.abs(event.clientX - drag.origin) > 4) {
       drag.moved = true
-      seek(clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration))
+      const time = clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration)
+      const velocity = (time - drag.lastPosition) * 1000 / Math.max(1, event.timeStamp - drag.lastTime)
+      drag.lastTime = event.timeStamp
+      drag.lastPosition = time
+      scrub(time, velocity)
     }
   }
 
@@ -221,17 +233,24 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     if (!pointers.current.delete(event.pointerId) || pointers.current.size) return
     const drag = gesture.current
     gesture.current = undefined
-    if (!drag || drag.pinch || event.type !== 'pointerup') return
-    if (drag.moved || Math.abs(drag.origin - event.clientX) > 4) {
+    if (!drag) return
+    const released = !drag.pinch && event.type === 'pointerup'
+    if (drag.moved) {
+      endScrub(released ? clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration) : drag.lastPosition)
+      return
+    }
+    if (!released) return
+    if (Math.abs(drag.origin - event.clientX) > 4) {
       seek(clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration))
       return
     }
     const rect = event.currentTarget.getBoundingClientRect()
-    const x = event.clientX - rect.left
+    // Hit-test the frame seen on touch-down, even if playback has moved on.
+    const time = drag.position + (drag.origin - rect.left - head) / scale
     let best: ClipNote | undefined
     let distance = 22
     for (const note of notes) {
-      const dx = Math.max(0, xAt(note.startSec) - x, x - xAt(note.endSec))
+      const dx = Math.max(0, note.startSec - time, time - note.endSec) * scale
       const d = Math.hypot(dx, yAt(note.midi) - (event.clientY - rect.top))
       if (d < distance) {
         best = note
@@ -239,10 +258,10 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       }
     }
     choose(best)
-    if (!best) seek(timeAt(x))
+    if (!best) seek(clamp(time, 0, duration))
   }
 
-  return <div className="pitch-canvas clip-canvas">
+  return <div className="pitch-canvas clip-canvas" data-edit-bottom={selected && yAt(selected.midi) < 64}>
     <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}
       onKeyDown={event => {
@@ -257,7 +276,6 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
           default: return
         }
         event.preventDefault()
-        pause()
         seek(clamp(next, 0, duration))
       }}
       onPointerDown={event => {
@@ -265,13 +283,14 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
         event.currentTarget.setPointerCapture(event.pointerId)
         pointers.current.set(event.pointerId, event.clientX)
         if (pointers.current.size === 1) {
-          gesture.current = { origin: event.clientX, position, moved: false }
-          pause()
+          gesture.current = { origin: event.clientX, position, moved: false,
+            lastTime: event.timeStamp, lastPosition: position }
         } else if (gesture.current) {
           const [x, y] = pointers.current.values()
           gesture.current.pinch = { distance: Math.max(1, Math.abs(x - y)), span }
         }
       }}
       onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />
+    {children}
   </div>
 }

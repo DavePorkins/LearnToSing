@@ -570,6 +570,7 @@ main > .notice {
 /* Offline clip studio */
 .clip-studio {
   display: flex; flex-direction: column; height: 100%; overflow-y: auto;
+  container: clip / inline-size;
   padding-top: 2px; padding-bottom: max(6px, env(safe-area-inset-bottom));
 }
 .clip-studio > * { flex-shrink: 0; min-width: 0; }
@@ -585,17 +586,40 @@ main > .notice {
 .clip-canvas canvas { touch-action: none; cursor: grab; }
 .clip-canvas canvas:active { cursor: grabbing; }
 .clip-canvas canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.clip-tools, .clip-edit { flex-wrap: wrap; justify-content: center; gap: 0 8px; }
+.clip-tools { justify-content: safe center; gap: 8px; overflow-x: auto; }
 .clip-group .studio-select[aria-busy="true"]::before { border-color: var(--accent); background: var(--lilac); }
-.clip-edit { min-height: 44px; text-align: center; }
-.clip-group { gap: 0; font-variant-numeric: tabular-nums; }
+.clip-edit {
+  position: absolute; top: 5px; right: 5px; max-width: calc(100% - 10px); overflow-x: auto;
+  padding-inline: 12px 3px; border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px #0002;
+}
+.clip-canvas[data-edit-bottom="true"] .clip-edit { top: auto; bottom: 18px; }
+.clip-group { flex: none; gap: 0; font-variant-numeric: tabular-nums; }
+.clip-group button { gap: 4px; }
 .clip-group .studio-select { width: 68px; }
-.clip-tools .segmented-control button:nth-child(2) { width: auto; padding: 0 6px; }
+.clip-group .studio-select select { display: block; }
+.clip-short, .clip-canvas .clip-clear { display: none; }
+@container clip (max-width: 640px) {
+  .clip-keys { max-width: 46%; }
+  .clip-edit, .clip-tools { gap: 0; }
+  .clip-edit button { padding-inline: .35rem; }
+  .clip-tools .studio-pill { width: 44px; padding: 0; font-size: .9rem; }
+  .clip-tools button span { display: none; }
+  .clip-tools button .clip-short { display: inline; }
+  .clip-group .studio-select { width: clamp(44px, calc(100cqw - 308px), 60px); }
+  .clip-group .studio-select::after { display: none; }
+  .clip-group .studio-select select { padding: 0; text-align: center; }
+}
+/* Eight 44px targets need 352px. Keep the loop reset available beside the timeline below that. */
+@container clip (width < 352px) {
+  .clip-tools .clip-clear { display: none; }
+  .clip-canvas .clip-clear { display: inline-flex; position: absolute; bottom: 14px; right: 4px; }
+  .clip-canvas[data-edit-bottom="true"] .clip-clear { top: 4px; bottom: auto; }
+}
 .clip-studio .piano-bar { display: grid; grid-template-columns: minmax(0, 1fr); }
 .clip-studio .piano-controls { grid-column: 1; padding: 0; border: 0; margin: 0; }
 .clip-studio .octave-popover { left: 0; right: auto; }
 @media (max-width: 719px) {
   .clip-actions > * { font-size: .8rem; padding-inline: .5rem; }
-  .clip-tools, .clip-edit { column-gap: 2px; }
-  .clip-tools .studio-pill { padding-inline: .35rem; }
 }

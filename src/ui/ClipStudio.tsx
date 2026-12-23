@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { estimateClipKeys } from '../audio/clipAnalysis'
 import type { ClipAnalysisResult, ClipNote } from '../audio/clipAnalysis'
 import { ClipPlayer, monoPcm, setLoopPoint } from '../audio/clipPlayer'
@@ -28,6 +29,9 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
   const [hold, setHold] = useState(false)
   const [notes, setNotes] = useState<ClipNote[]>([])
   const [selected, setSelected] = useState<ClipNote>()
+  const [span, setSpan] = useState(Math.min(6, session.buffer.duration))
+  const fullSpan = session.buffer.duration * 2
+  const zoom = useCallback((seconds: number) => setSpan(Math.min(fullSpan, Math.max(0.5, seconds))), [fullSpan])
   const audition = useRef(0)
   const keys = useMemo(() => result?.notes === notes ? result.keys : estimateClipKeys(notes), [notes, result])
 
@@ -75,29 +79,35 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
         {t.keyEstimate} {keys.slice(0, 2).map(key =>
           copy.pitchClass(key.rootMidi) + t.keySeparator + t.scales[key.kind]).join(' · ')}
       </span>}
+      {result && <button type="button" className="studio-pill" aria-label={t.fullClip} title={t.fullClip}
+        onClick={() => zoom(fullSpan)}>{span === fullSpan ? t.zooms.full : t.seconds(copy.number(span, 1))}</button>}
     </div>
     {result ? <>
       <ClipTransport studio={studio} session={session} blocked={blocked} result={result}
-        notes={notes} selected={selected} choose={choose} />
-      {selected && <div className="clip-edit">
-        <strong>{copy.note(selected.midi)}</strong>
-        <button type="button" className="studio-pill" onClick={() => {
-          setNotes(notes.filter(note => note !== selected))
-          choose()
-        }}>{t.ignoreNote}</button>
-        <button type="button" className="studio-pill" disabled={selected.midi < 36}
-          onClick={() => adjust(-12)}>{t.octaveDown}</button>
-        <button type="button" className="studio-pill" disabled={selected.midi > 96}
-          onClick={() => adjust(12)}>{t.octaveUp}</button>
-        <button type="button" className="studio-pill" aria-label={t.close} onClick={() => choose()}>×</button>
-      </div>}
+        notes={notes} selected={selected} choose={choose} span={span} zoom={zoom}>
+        {selected && <div className="clip-edit">
+          <strong>{copy.note(selected.midi)}</strong>
+          <button type="button" className="studio-pill" disabled={selected.midi < 36}
+            onClick={() => adjust(-12)}>{t.octaveDown}</button>
+          <button type="button" className="studio-pill" disabled={selected.midi > 84}
+            onClick={() => adjust(12)}>{t.octaveUp}</button>
+          <button type="button" className="studio-pill" onClick={() => {
+            setNotes(notes.filter(note => note !== selected))
+            choose()
+          }}>{t.ignoreNote}</button>
+          <button type="button" className="studio-pill" aria-label={t.close} onClick={() => choose()}>×</button>
+        </div>}
+      </ClipTransport>
       <PianoBar studio={studio} offline blocked={blocked} target={selected?.midi} hold={hold}
         onToggleHold={() => setHold(value => !value)} trainerActive={false} />
     </> : <p role="status">{failed ? t.clipFailed : t.clipLoading}</p>}
   </section>
 }
 
-function ClipTransport({ studio, session, blocked, result, notes, selected, choose }: Omit<Props, 'onLive'> & {
+function ClipTransport({ studio, session, blocked, result, notes, selected, choose, children, span, zoom }: Omit<Props, 'onLive'> & {
+  children: ReactNode
+  span: number
+  zoom: (seconds: number) => void
   result: ClipAnalysisResult
   notes: ClipNote[]
   selected?: ClipNote
@@ -113,15 +123,14 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
   const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
   const [requestedSpeed, requestSpeed] = useState<number>()
-  const [span, setSpan] = useState(Math.min(6, duration))
   const [settings, setSettings] = useState<PlaybackSettings>({ speed: 1, reverse: false })
   const { speed, reverse, a, b } = settings
   // With a centered cursor the full clip fits even when stopped at either end.
   const fullSpan = duration * 2
-  const zoom = useCallback((seconds: number) => setSpan(Math.min(fullSpan, Math.max(0.5, seconds))), [fullSpan])
 
   const pause = useCallback(() => {
-    if (player.playing) setPosition(player.pause())
+    if (player.playing) setPosition(player.position)
+    player.pause()
     setPlaying(false)
   }, [player])
 
@@ -158,6 +167,36 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
       void engine.resumeFromGesture().catch(() => { pause(); setFailed(true) })
       player.play(time, options)
       setPlaying(true)
+    } catch {
+      pause()
+      setFailed(true)
+    }
+  }
+
+  function seek(time: number) {
+    setPosition(time)
+    if (player.playing) play(time)
+  }
+
+  function scrub(time: number, velocity: number) {
+    if (blocked || document.hidden) return
+    try {
+      if (session.context.state === 'suspended') void engine.resumeFromGesture().catch(() => setFailed(true))
+      player.scrub(time, velocity)
+      setPlaying(false)
+      setPosition(time)
+    } catch {
+      pause()
+      setFailed(true)
+    }
+  }
+
+  function endScrub(time: number) {
+    if (blocked || document.hidden) return pause()
+    try {
+      player.endScrub(time, settings)
+      setPlaying(player.playing)
+      setPosition(player.position)
     } catch {
       pause()
       setFailed(true)
@@ -201,16 +240,21 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
     return () => worker.terminate()
   }, [requestedSpeed, player, session.buffer])
 
+  const clearLoop = a !== undefined && <button type="button" className="studio-pill clip-clear" aria-label={t.clearLoop}
+    title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>
   return <>
     <ClipCanvas studio={studio} result={result} notes={notes} selected={selected} choose={choose}
-      settings={settings} position={position} span={span} zoom={zoom} pause={pause} seek={setPosition} />
+      settings={settings} position={position} span={span} zoom={zoom} scrub={scrub} endScrub={endScrub} seek={seek}>
+      {children}
+      {clearLoop}
+    </ClipCanvas>
     <div className="clip-tools">
       <div className="clip-group">
         <button type="button" className="studio-pill primary" disabled={!playing && requestedSpeed !== undefined}
           aria-label={playing ? t.pause : requestedSpeed !== undefined ? t.stretching : t.play}
           onClick={() => playing ? pause() : play(position)}>{playing ? 'Ⅱ' : requestedSpeed !== undefined ? '…' : reverse ? '◀' : '▶'}</button>
-        <button type="button" className="studio-pill" aria-pressed={reverse}
-          onClick={() => change({ reverse: !reverse })}>{t.reverse}</button>
+        <button type="button" className="studio-pill" aria-pressed={reverse} title={t.reverse} aria-label={t.reverse}
+          onClick={() => change({ reverse: !reverse })}>⇄<span>{t.reverse}</span></button>
         <div className="studio-select" aria-busy={requestedSpeed !== undefined}>
           <select aria-label={t.clipSpeed} value={requestedSpeed ?? speed} title={t.clipSpeed}
             onChange={event => requestSpeed(Number(event.currentTarget.value))}>
@@ -220,20 +264,18 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
       </div>
       <div className="segmented-control">
         <button type="button" aria-label={t.zoomOut} disabled={span >= fullSpan} onClick={() => zoom(span * 2)}>−</button>
-        <button type="button" aria-label={t.fullClip} title={t.fullClip} onClick={() => zoom(fullSpan)}>
-          {span === fullSpan ? t.zooms.full : copy.number(span, 1) + ' s'}
-        </button>
         <button type="button" aria-label={t.zoomIn} disabled={span <= 0.5} onClick={() => zoom(span / 2)}>+</button>
       </div>
       <div className="clip-group">
-        <button type="button" className="studio-pill" aria-pressed={a !== undefined}
-          onClick={() => change(setLoopPoint(settings, 'a', position))}>{t.setA}{a !== undefined && ' ' + copy.clipTime(a)}</button>
-        <button type="button" className="studio-pill" aria-pressed={b !== undefined}
-          onClick={() => change(setLoopPoint(settings, 'b', position))}>
-          {t.setB}{b !== undefined && ' ' + copy.clipTime(b)}
-        </button>
-        {a !== undefined && b !== undefined && b > a && <button type="button" className="studio-pill" aria-label={t.clearLoop}
-          title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>}
+        {(['a', 'b'] as const).map(point => {
+          const time = settings[point]
+          const label = (point === 'a' ? t.setA : t.setB) + (time === undefined ? '' : ' ' + copy.clipTime(time))
+          return <button key={point} type="button" className="studio-pill" aria-pressed={time !== undefined}
+            title={label} aria-label={label} onClick={() => change(setLoopPoint(settings, point, position))}>
+            <span>{label}</span><span className="clip-short">{t.loopPoints[point]}</span>
+          </button>
+        })}
+        {clearLoop}
       </div>
     </div>
     {requestedSpeed !== undefined && <span role="status" className="sr-only">{t.stretching}</span>}

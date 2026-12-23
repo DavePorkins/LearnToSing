@@ -9,7 +9,7 @@ import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
 import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import type { AnalysisLayer } from './VoiceAnalysisOverlay'
-import { axisLabels, beatPeriod, followPitch, pitchRange, pitchWindowMs } from './pitchView'
+import { axisLabels, beatPeriod, followPitch, guideHeight, pitchRange, pitchWindowMs, targetHeight } from './pitchView'
 import { LiveSpectrogram } from './spectrogram'
 import type { Studio } from './useStudio'
 import { voiceBridgeMs as bridgeMs } from './useStudio'
@@ -238,18 +238,27 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     }
 
     const compactLabels = step < 12
-    const guidePillH = compactLabels ? Math.max(9.5, Math.min(12.5, step + 1)) : 16
+    const guidePillH = guideHeight(step)
     context.font = step < 9.5 ? '600 9px system-ui, sans-serif'
       : compactLabels ? '600 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'
     for (const label of axisLabels(firstNote, lastNote, step, scale, reference, octaveAware)) {
-      const y = yFor(label.midi)
+      const y = yFor(label.midi) + label.offsetY
+      const text = label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi)
       if (label.guided) {
-        pill(context, width - 43, y - guidePillH / 2, 36, guidePillH, theme.lilac)
+        const w = compactLabels ? context.measureText(text).width + 8 : 36
+        pill(context, width - 25 - w / 2, y - guidePillH / 2, w, guidePillH,
+          compactLabels ? theme.lilac + '88' : theme.lilac)
+        if (compactLabels) {
+          context.strokeStyle = theme.reference + '55'
+          context.lineWidth = 0.7
+          context.stroke()
+          context.lineWidth = 1
+        }
       } else if (label.inScale && !compactLabels) {
         pill(context, width - 43, y - 7, 36, 14, theme.lilac)
       }
       context.fillStyle = label.guided || label.inScale ? theme.text : theme.muted
-      context.fillText(label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi), width - 25, y)
+      context.fillText(text, width - 25, y)
     }
     context.font = '600 11px system-ui, sans-serif'
 
@@ -429,11 +438,11 @@ export function PitchCanvas({ studio, reference, scale, octaveAware, visible, tr
     const targetProgress = trainer?.target === reference ? trainer?.progress ?? 0 : 0
     range.progress += (targetProgress - range.progress) * (1 - Math.exp(-elapsed / 75))
     if (completion && pulse > 0 && completion.midi !== reference) {
-      drawTarget(context, left, tip, width, top, bottom, yFor(completion.midi),
+      drawTarget(context, left, tip, width, top, bottom, step, yFor(completion.midi),
         copy.note(completion.midi), theme, 1, pulse, pulse)
     }
     if (reference !== undefined) {
-      drawTarget(context, left, tip, width, top, bottom, yFor(reference), copy.note(reference),
+      drawTarget(context, left, tip, width, top, bottom, step, yFor(reference), copy.note(reference),
         theme, range.progress, completion?.midi === reference ? pulse : 0)
     }
     if (liveFry) {
@@ -539,15 +548,17 @@ function drawHead(context: CanvasRenderingContext2D, x: number, y: number, radiu
 }
 
 function drawTarget(context: CanvasRenderingContext2D, left: number, tip: number, width: number,
-  top: number, bottom: number, pitchY: number, note: string,
+  top: number, bottom: number, step: number, pitchY: number, note: string,
   theme: { highlight: string; text: string; reference: string }, progress: number, pulse: number, opacity = 1) {
   const offscreen = pitchY < top || pitchY > bottom
   const y = Math.max(top, Math.min(bottom, pitchY))
   const label = pitchY < top ? '▲ ' + note : pitchY > bottom ? '▼ ' + note : note
-  const badgeWidth = offscreen ? 49 : 38
-  const x = width - 5 - badgeWidth
-  const gold = '#dfaa45'
   context.save()
+  if (step < 12) context.font = step < 9.5 ? '700 9px system-ui' : '700 10px system-ui'
+  const height = targetHeight(step)
+  const badgeWidth = step < 12 ? context.measureText(label).width + 10 : offscreen ? 49 : 38
+  const x = Math.min(width - 5 - badgeWidth, width - 25 - badgeWidth / 2)
+  const gold = '#dfaa45'
   context.globalAlpha = opacity
   context.lineWidth = 1
   context.strokeStyle = offscreen ? gold : theme.reference
@@ -573,12 +584,12 @@ function drawTarget(context: CanvasRenderingContext2D, left: number, tip: number
     context.stroke()
     context.shadowBlur = 0
   }
-  pill(context, x, y - 9, badgeWidth, 18, theme.highlight)
+  pill(context, x, y - height / 2, badgeWidth, height, theme.highlight)
   if (progress > 0) {
     context.save()
     context.clip()
     context.fillStyle = gold + '77'
-    context.fillRect(x, y - 9, badgeWidth * progress, 18)
+    context.fillRect(x, y - height / 2, badgeWidth * progress, height)
     context.restore()
   }
   context.fillStyle = theme.text

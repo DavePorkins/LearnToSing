@@ -13,6 +13,31 @@ function signal(rate: number, harmony?: number) {
 }
 
 describe('offline clip analysis', () => {
+  it.each([16000, 44100, 48000])('separates four 110 ms semitones at %i Hz', rate => {
+    const run = [76, 75, 76, 75]
+    const samples = Float32Array.from({ length: rate * 0.44 }, (_, i) => {
+      const midi = run[Math.floor(i / (rate * 0.11))]
+      return 0.6 * Math.sin(2 * Math.PI * midiToHz(midi) * i / rate)
+    })
+    const lead = analyzeClipPcm(samples, rate).notes.filter(note => note.track === 'lead')
+    expect(lead.map(note => note.midi)).toEqual(run)
+    lead.forEach((note, i) => {
+      expect(Math.abs(note.startSec - i * 0.11)).toBeLessThan(0.03)
+      expect(Math.abs(note.endSec - (i + 1) * 0.11)).toBeLessThan(0.03)
+    })
+  })
+
+  it.each([16000, 48000])('splits a re-attacked C5 through a non-silent dip at %i Hz', rate => {
+    const samples = Float32Array.from({ length: rate * 0.4 }, (_, i) => {
+      const gain = i >= rate * 0.16 && i < rate * 0.2 ? 0.04 : 0.6
+      return gain * Math.sin(2 * Math.PI * midiToHz(72) * i / rate)
+    })
+    expect(analyzeClipPcm(samples, rate).notes).toMatchObject([
+      { track: 'lead', midi: 72, startSec: 0, endSec: 0.2 },
+      { track: 'lead', midi: 72, startSec: 0.2, endSec: 0.4 },
+    ])
+  })
+
   it.each([44100, 48000, 16000])('times four held notes and finds C major at %i Hz', rate => {
     const result = analyzeClipPcm(signal(rate), rate)
     expect(result.notes.map(note => note.midi)).toEqual(melody)
@@ -34,6 +59,17 @@ describe('offline clip analysis', () => {
     expect(result.frames[33].midi).toBeCloseTo(64, 1)
     expect(result.frames[33].secondary).toHaveLength(1)
     expect(result.frames[33].secondary[0]).toBeCloseTo(harmony, 1)
+  })
+
+  it('uses spectral flux for a new B4 attack without a dip and leaves a slow swell intact', () => {
+    const rate = 48000
+    const lead = (gain: (t: number) => number) => analyzeClipPcm(
+      Float32Array.from({ length: rate }, (_, i) =>
+        gain(i / rate) * Math.sin(2 * Math.PI * midiToHz(71) * i / rate)), rate).notes
+    expect(lead(t => t < 0.5 ? 0.15 : 0.8)).toMatchObject([
+      { midi: 71, endSec: 0.5 }, { midi: 71, startSec: 0.5 },
+    ])
+    expect(lead(t => 0.15 + 0.65 * t)).toMatchObject([{ midi: 71, startSec: 0, endSec: 1 }])
   })
 
   it('retains the fractional contour while grouping a slightly sharp note', () => {
@@ -78,9 +114,15 @@ describe('offline contour smoothing', () => {
     return analyzeClipPcm(samples, rate)
   }
 
-  it.each([[81, 160], [57, 140], [0, 80], [74, 40]])('repairs a %i MIDI interruption of %i ms', (pitch, ms) => {
+  it.each([[81, 160], [57, 140], [74, 40]])('repairs a %i MIDI interruption of %i ms', (pitch, ms) => {
     const result = analyzeRun(pitch, ms)
     expect(result.notes).toMatchObject([{ midi: 69, startSec: 0, endSec: 1 }])
+    expect(result.frames.every(frame => Math.round(frame.midi) === 69)).toBe(true)
+  })
+
+  it('bridges short silence in the contour but preserves the new attack in the blocks', () => {
+    const result = analyzeRun(0, 80)
+    expect(result.notes.map(n => n.midi)).toEqual([69, 69])
     expect(result.frames.every(frame => Math.round(frame.midi) === 69)).toBe(true)
   })
 
@@ -89,13 +131,13 @@ describe('offline contour smoothing', () => {
     expect(analyzeRun(81, 240).notes.map(n => n.midi)).toEqual([69, 81, 69])
   })
 
-  it('requires 120 ms of lead and 240 ms of sufficiently strong harmony', () => {
+  it('requires 75 ms of lead and 200 ms of sufficiently strong harmony', () => {
     const samples = signal(rate, 53)
     const tracks = (ms: number) => analyzeClipPcm(samples.slice(0, ms * 48), rate).notes.map(n => n.track)
-    expect(tracks(100)).toEqual([])
-    expect(tracks(120)).toEqual(['lead'])
-    expect(tracks(220)).toEqual(['lead'])
-    expect(tracks(240)).toEqual(['lead', 'side'])
+    expect(tracks(74)).toEqual([])
+    expect(tracks(75)).toEqual(['lead'])
+    expect(tracks(199)).toEqual(['lead'])
+    expect(tracks(200)).toEqual(['lead', 'side'])
     const weak = Float32Array.from({ length: rate }, (_, i) =>
       0.6 * Math.sin(2 * Math.PI * 440 * i / rate) + 0.15 * Math.sin(2 * Math.PI * 330 * i / rate))
     const result = analyzeClipPcm(weak, rate)
