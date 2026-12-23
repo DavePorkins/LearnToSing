@@ -27,9 +27,12 @@ export interface ClipAnalysisResult {
   frames: { midi: number; secondary: number[] }[]
   notes: ClipNote[]
   keys: ClipKey[]
+  bpm?: { bpm: number; confidence: number }
 }
 
 export const clipHopSec = 0.02
+export const clipLowMidi = 24
+export const clipHighMidi = 108
 const rows = 169
 const fftSize = 4096
 const low = 36
@@ -38,6 +41,67 @@ const pitches = high - low + 1
 
 export function reverseSamples(samples: Float32Array) {
   return samples.slice().reverse()
+}
+
+export function isClipNoteSounding(note: ClipNote, position: number, reverse: boolean) {
+  return reverse ? position > note.startSec && position <= note.endSec
+    : position >= note.startSec && position < note.endSec
+}
+
+/** Find a recurring pulse in significant local peaks of the onset envelope. */
+function estimateClipBpm(flux: Float32Array): ClipAnalysisResult['bpm'] {
+  if (flux.length < 150) return
+  const peaks: number[] = []
+  for (let i = 1; i < flux.length - 1; i++) {
+    if (flux[i] >= flux[i - 1] && flux[i] > flux[i + 1]) peaks.push(i)
+  }
+  const strengths = peaks.map(i => flux[i]).sort((a, b) => a - b)
+  const floor = Math.max(0.06, (strengths[Math.floor(strengths.length * 0.9)] ?? 0) * 0.22)
+  const onsets = new Float32Array(flux.length)
+  let count = 0
+  let last = -Infinity
+  for (const i of peaks) {
+    if (flux[i] < floor) continue
+    if (i - last <= 3) {
+      if (flux[i] <= flux[last]) continue
+      onsets[last] = 0
+    } else count++
+    onsets[i] = Math.sqrt(flux[i])
+    last = i
+  }
+  if (count < 5) return
+
+  const gradient = new Float32Array(158)
+  for (let lag = 13; lag < gradient.length; lag++) {
+    let xy = 0, xx = 0, yy = 0
+    for (let i = lag; i < onsets.length; i++) {
+      const current = onsets[i]
+      const previous = onsets[i - lag]
+      xy += current * previous
+      xx += current * current
+      yy += previous * previous
+    }
+    if (xx > 0 && yy > 0) gradient[lag] = xy / Math.sqrt(xx * yy)
+  }
+  const correlation = (lag: number) =>
+    0.25 * gradient[lag - 1] + 0.5 * gradient[lag] + 0.25 * gradient[lag + 1]
+  let best = 0, bestScore = 0
+  for (let lag = 15; lag <= 50; lag++) {
+    const bpm = 60 / (lag * clipHopSec)
+    const score = (correlation(lag) + 0.32 * correlation(2 * lag) + 0.15 * correlation(3 * lag))
+      * Math.exp(-0.45 * Math.log2(bpm / 115) ** 2)
+    if (score > bestScore) {
+      bestScore = score
+      best = lag
+    }
+  }
+  if (bestScore < 0.16) return
+  const before = correlation(best - 1)
+  const center = correlation(best)
+  const after = correlation(best + 1)
+  const slope = before - 2 * center + after
+  const shift = slope < 0 ? Math.max(-0.5, Math.min(0.5, (before - after) / (2 * slope))) : 0
+  return { bpm: Math.round(60 / ((best + shift) * clipHopSec)), confidence: Math.min(1, bestScore) }
 }
 
 // Krumhansl-Schmuckler profiles, correlated against duration-weighted chroma.
@@ -251,6 +315,7 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
   const columns = durationSec ? Math.ceil(samples.length / hop) : 0
   const rms = new Float32Array(columns)
   const flux = new Float32Array(columns)
+  const onsetFlux = new Float32Array(columns)
   const spectrogram = new Uint8Array(rows * columns)
   const scores = new Float32Array(columns * pitches)
   const tuning = new Float32Array(scores.length)
@@ -262,7 +327,8 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
   })
   const bins = fft.magnitudes
   const previous = new Float32Array(columns ? Math.min(bins.length, Math.ceil(5000 * scale)) : 0)
-  const positions = Float64Array.from({ length: rows }, (_, i) => midiToHz(108 - i / 2) * scale)
+  const positions = Float64Array.from({ length: rows }, (_, i) => midiToHz(clipHighMidi - i / 2) * scale)
+  let peakFlux = 0
   for (let col = 0; col < columns; col++) {
     // Window tails and smoothing must not turn a short attack into a held
     // note, especially at lower rates where the FFT spans several hops.
@@ -282,6 +348,10 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
       previous[k] = bins[k]
     }
     if (power) flux[col] = Math.sqrt(rise / power)
+    // Weight attacks by absolute spectral change so quiet tails and gaps do
+    // not dominate the beat estimate when their relative change is high.
+    onsetFlux[col] = Math.sqrt(rise)
+    peakFlux = Math.max(peakFlux, onsetFlux[col])
     for (let row = 0; row < rows; row++) {
       const bin = positions[row]
       const k = Math.floor(bin)
@@ -294,5 +364,7 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
     }
   }
   const { frames, notes } = segment(scores, tuning, rms, flux, durationSec)
-  return { durationSec, columns, rows, spectrogram, frames, notes, keys: estimateClipKeys(notes) }
+  if (peakFlux) for (let i = 0; i < columns; i++) onsetFlux[i] /= peakFlux
+  const bpm = estimateClipBpm(onsetFlux)
+  return { durationSec, columns, rows, spectrogram, frames, notes, keys: estimateClipKeys(notes), bpm }
 }

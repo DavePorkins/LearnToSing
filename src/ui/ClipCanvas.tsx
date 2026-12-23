@@ -1,20 +1,21 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
-import { clipHopSec } from '../audio/clipAnalysis'
-import type { ClipAnalysisResult, ClipNote } from '../audio/clipAnalysis'
+import { clipHighMidi, clipHopSec, clipLowMidi, isClipNoteSounding } from '../audio/clipAnalysis'
+import type { ClipNote } from '../audio/clipAnalysis'
 import type { PlaybackSettings } from '../audio/clipPlayer'
+import type { ClipDisplayAnalysis } from './clipWorker'
 import { axisLabels } from './pitchView'
 import { spectrumPalette } from './spectrogram'
 import { themes } from './themes'
 import type { ResolvedMode } from './themes'
 import type { Studio } from './useStudio'
 
-const left = 36
+const left = 44
 const tileWidth = 2048
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
 
 // Tile long imports so no texture exceeds a mobile browser's canvas width.
-function paintSpectrum({ columns, rows, spectrogram }: ClipAnalysisResult, mode: ResolvedMode) {
+function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode: ResolvedMode) {
   const palette = new Uint32Array(spectrumPalette(mode).buffer)
   const tiles: HTMLCanvasElement[] = []
   for (let start = 0; start < columns; start += tileWidth) {
@@ -36,7 +37,7 @@ function paintSpectrum({ columns, rows, spectrogram }: ClipAnalysisResult, mode:
 
 interface Props {
   studio: Studio
-  result: ClipAnalysisResult
+  result: ClipDisplayAnalysis
   notes: ClipNote[]
   selected?: ClipNote
   settings: PlaybackSettings
@@ -50,27 +51,52 @@ interface Props {
   children?: ReactNode
 }
 
+interface Point {
+  x: number
+  y: number
+}
+
+interface PitchRange {
+  low: number
+  high: number
+}
+
 interface Gesture {
-  origin: number
+  origin: Point
   position: number
   lastTime: number
   lastPosition: number
-  moved: boolean
-  pinch?: { distance: number; span: number }
+  range: PitchRange
+  axis: boolean
+  direction?: 'time' | 'pitch'
+  pinch?: { width: number; height: number; span: number; anchor: number }
+}
+
+function pitchRange(low: number, span: number): PitchRange {
+  const width = clamp(span, 12, clipHighMidi - clipLowMidi)
+  const bottom = clamp(low, clipLowMidi, clipHighMidi - width)
+  return { low: bottom, high: bottom + width }
+}
+
+function zoomPitch(range: PitchRange, factor: number, fraction: number, to = fraction) {
+  const span = range.high - range.low
+  const next = clamp(span * factor, 12, clipHighMidi - clipLowMidi)
+  return pitchRange(range.high - fraction * span - (1 - to) * next, next)
 }
 
 export function clipRange(notes: ClipNote[]) {
   if (!notes.length) return { low: 36, high: 84 }
-  let min = 96, max = 24
+  let min = clipHighMidi, max = clipLowMidi
   for (const note of notes) {
     min = Math.min(min, note.midi)
     max = Math.max(max, note.midi)
   }
   const center = Math.floor((min + max) / 2)
-  return {
-    low: clamp(Math.min(min - 3, center - 9), 24, 78),
-    high: clamp(Math.max(max + 3, center + 9), 42, 96),
-  }
+  const low = Math.min(min - 3, center - 9)
+  const high = Math.max(max + 3, center + 9)
+  const defaultCeiling = 96
+  const ceiling = max <= defaultCeiling ? defaultCeiling : clipHighMidi
+  return { low: clamp(low, clipLowMidi, ceiling - 18), high: clamp(high, clipLowMidi + 18, ceiling) }
 }
 
 export function ClipCanvas({ studio, result, notes, selected, position, span, settings, zoom, scrub, endScrub,
@@ -79,18 +105,26 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 1, height: 1 })
-  const pointers = useRef(new Map<number, number>())
+  const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture>(undefined)
+  const [manualRange, setManualRange] = useState<PitchRange>()
+  const autoRange = useMemo(() => clipRange(notes), [notes])
+  const range = manualRange ?? autoRange
   const tiles = useMemo(() => paintSpectrum(result, resolvedMode), [result, resolvedMode])
   const { width, height } = size
   const duration = result.durationSec
   const scale = Math.max(1, width - left) / span
   const head = left + (width - left) / 2
   const start = position - span / 2
-  const range = useMemo(() => clipRange(notes), [notes])
-  const step = (height - 36) / (range.high - range.low)
+  const plotHeight = Math.max(1, height - 36)
+  const step = plotHeight / (range.high - range.low)
   const yAt = (midi: number) => 12 + (range.high - midi) * step
   const xAt = (time: number) => head + (time - position) * scale
+  const pitchFraction = (y: number) => clamp((y - 12) / plotHeight, 0, 1)
+
+  function setPitch(next: PitchRange) {
+    setManualRange(next.low === autoRange.low && next.high === autoRange.high ? undefined : next)
+  }
 
   useLayoutEffect(() => {
     const element = canvas.current!
@@ -102,15 +136,23 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     return () => observer.disconnect()
   }, [])
 
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    event.preventDefault()
+    const raw = event.deltaY || event.deltaX
+    const delta = clamp(raw * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1), -150, 150)
+    if (event.altKey || event.ctrlKey) {
+      const fraction = pitchFraction(event.clientY - canvas.current!.getBoundingClientRect().top)
+      setPitch(zoomPitch(range, Math.exp(delta * 0.004), fraction))
+    } else if (event.shiftKey) {
+      setPitch(pitchRange(range.low - delta / step, range.high - range.low))
+    } else zoom(span * Math.exp(delta * 0.003))
+  })
+
   useEffect(() => {
     const element = canvas.current!
-    const wheel = (event: WheelEvent) => {
-      event.preventDefault()
-      zoom(span * Math.exp(clamp(event.deltaY, -150, 150) * 0.003))
-    }
     element.addEventListener('wheel', wheel, { passive: false })
     return () => element.removeEventListener('wheel', wheel)
-  }, [span, zoom])
+  }, [])
 
   useLayoutEffect(() => {
     const element = canvas.current!
@@ -125,11 +167,13 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     ctx.font = '600 11px system-ui'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'right'
-    for (let midi = range.low; midi <= range.high; midi++) {
+    const firstMidi = Math.ceil(range.low)
+    const lastMidi = Math.floor(range.high)
+    for (let midi = firstMidi; midi <= lastMidi; midi++) {
       ctx.fillStyle = midi % 12 ? colors.grid : colors.border
       ctx.fillRect(left, Math.round(yAt(midi)), width - left, midi % 12 ? 0.65 : 1.5)
     }
-    const labels = axisLabels(range.low, range.high, step, { kind: 'off', rootMidi: 60 }, undefined, false)
+    const labels = axisLabels(firstMidi, lastMidi, step, { kind: 'off', rootMidi: 60 }, undefined, false)
     for (const label of labels) {
       ctx.fillStyle = label.isC ? colors.text : colors.muted
       ctx.fillText(copy.note(label.midi), left - 5, yAt(label.midi))
@@ -141,7 +185,7 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     tiles.forEach((tile, i) => {
       const x = xAt(i * tileWidth * clipHopSec)
       const w = tile.width * clipHopSec * scale
-      if (x + w > left && x < width) ctx.drawImage(tile, x, yAt(108.25), w, tile.height * step / 2)
+      if (x + w > left && x < width) ctx.drawImage(tile, x, yAt(clipHighMidi + 0.25), w, tile.height * step / 2)
     })
     const { a, b } = settings
     if (a !== undefined && b !== undefined && b > a) {
@@ -152,17 +196,16 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     ctx.textAlign = 'center'
     let current: ClipNote | undefined
     for (const note of notes) {
-      if (note.endSec < start || note.startSec > start + span) continue
+      if (note.endSec < start || note.startSec > start + span
+        || note.midi < range.low - 0.5 || note.midi > range.high + 0.5) continue
       const x = Math.max(left, xAt(note.startSec))
       const w = Math.max(2, Math.min(width, xAt(note.endSec)) - x - 1)
       const y = yAt(note.midi)
       const active = note === selected
       const lead = note.track === 'lead'
-      const sounding = lead && (settings.reverse
-        ? position > note.startSec && position <= note.endSec
-        : position >= note.startSec && position < note.endSec)
-      if (sounding) current = note
-      const h = active || sounding ? 18 : lead ? clamp(step, 10, 17) : clamp(step * 0.55, 4, 8)
+      const sounding = isClipNoteSounding(note, position, settings.reverse)
+      if (sounding && lead && (!current || note.startSec > current.startSec)) current = note
+      const h = active ? 18 : lead || sounding ? clamp(step, 2, 17) : clamp(step * 0.6, 2, 8)
       if (sounding) {
         ctx.shadowColor = colors.glow
         ctx.shadowBlur = 10
@@ -177,7 +220,7 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
         ctx.lineWidth = 2
         ctx.stroke()
       }
-      if ((lead || active) && w >= 22) {
+      if ((lead || active) && w >= 22 && h >= 11) {
         ctx.fillStyle = active ? colors.canvas : sounding && resolvedMode === 'light' ? colors.text : colors.accentText
         ctx.fillText(copy.note(note.midi), x + w / 2, y, w - 3)
       }
@@ -214,14 +257,35 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   function move(event: PointerEvent<HTMLCanvasElement>) {
     const drag = gesture.current
     if (!drag || !pointers.current.has(event.pointerId)) return
-    pointers.current.set(event.pointerId, event.clientX)
+    const point = { x: event.clientX, y: event.clientY }
+    pointers.current.set(event.pointerId, point)
     if (drag.pinch) {
       if (pointers.current.size !== 2) return
-      const [x, y] = pointers.current.values()
-      zoom(drag.pinch.span * drag.pinch.distance / Math.max(1, Math.abs(x - y)))
-    } else if (drag.moved || Math.abs(event.clientX - drag.origin) > 4) {
-      drag.moved = true
-      const time = clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration)
+      const [a, b] = pointers.current.values()
+      const width = Math.abs(a.x - b.x)
+      const height = Math.abs(a.y - b.y)
+      const dx = Math.abs(width - drag.pinch.width)
+      const dy = Math.abs(height - drag.pinch.height)
+      if (!drag.direction && Math.max(dx, dy) >= 6) drag.direction = dx >= dy ? 'time' : 'pitch'
+      if (drag.direction === 'time') zoom(drag.pinch.span * Math.max(1, drag.pinch.width) / Math.max(1, width))
+      if (drag.direction === 'pitch') {
+        const center = (a.y + b.y) / 2 - event.currentTarget.getBoundingClientRect().top
+        setPitch(zoomPitch(drag.range, Math.max(1, drag.pinch.height) / Math.max(1, height),
+          drag.pinch.anchor, pitchFraction(center)))
+      }
+      return
+    }
+
+    const dx = point.x - drag.origin.x
+    const dy = point.y - drag.origin.y
+    if (!drag.direction && Math.max(Math.abs(dx), Math.abs(dy)) > 4) {
+      drag.direction = drag.axis || Math.abs(dy) > Math.abs(dx) ? 'pitch' : 'time'
+    }
+    if (drag.direction === 'pitch') {
+      const span = drag.range.high - drag.range.low
+      setPitch(pitchRange(drag.range.low + dy * span / plotHeight, span))
+    } else if (drag.direction === 'time') {
+      const time = clamp(drag.position - dx / scale, 0, duration)
       const velocity = (time - drag.lastPosition) * 1000 / Math.max(1, event.timeStamp - drag.lastTime)
       drag.lastTime = event.timeStamp
       drag.lastPosition = time
@@ -233,23 +297,21 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     if (!pointers.current.delete(event.pointerId) || pointers.current.size) return
     const drag = gesture.current
     gesture.current = undefined
-    if (!drag) return
-    const released = !drag.pinch && event.type === 'pointerup'
-    if (drag.moved) {
-      endScrub(released ? clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration) : drag.lastPosition)
+    if (!drag || drag.pinch || drag.direction === 'pitch') return
+    const released = event.type === 'pointerup'
+    if (drag.direction === 'time') {
+      endScrub(released ? clamp(drag.position + (drag.origin.x - event.clientX) / scale, 0, duration) : drag.lastPosition)
       return
     }
-    if (!released) return
-    if (Math.abs(drag.origin - event.clientX) > 4) {
-      seek(clamp(drag.position + (drag.origin - event.clientX) / scale, 0, duration))
-      return
-    }
+    if (!released || drag.axis) return
+    if (Math.max(Math.abs(drag.origin.x - event.clientX), Math.abs(drag.origin.y - event.clientY)) > 4) return
     const rect = event.currentTarget.getBoundingClientRect()
     // Hit-test the frame seen on touch-down, even if playback has moved on.
-    const time = drag.position + (drag.origin - rect.left - head) / scale
+    const time = drag.position + (drag.origin.x - rect.left - head) / scale
     let best: ClipNote | undefined
     let distance = 22
     for (const note of notes) {
+      if (note.midi < range.low - 0.5 || note.midi > range.high + 0.5) continue
       const dx = Math.max(0, note.startSec - time, time - note.endSec) * scale
       const d = Math.hypot(dx, yAt(note.midi) - (event.clientY - rect.top))
       if (d < distance) {
@@ -262,9 +324,21 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   }
 
   return <div className="pitch-canvas clip-canvas" data-edit-bottom={selected && yAt(selected.midi) < 64}>
-    <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition}
+    <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} title={copy.t.clipPitchGestures}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}
       onKeyDown={event => {
+        if (event.altKey) {
+          const span = range.high - range.low
+          switch (event.key) {
+            case 'ArrowUp': setPitch(pitchRange(range.low + 12, span)); break
+            case 'ArrowDown': setPitch(pitchRange(range.low - 12, span)); break
+            case '+': case '=': setPitch(zoomPitch(range, 0.75, 0.5)); break
+            case '-': setPitch(zoomPitch(range, 1 / 0.75, 0.5)); break
+            default: return
+          }
+          event.preventDefault()
+          return
+        }
         let next = position
         switch (event.key) {
           case 'ArrowLeft': case 'ArrowDown': next -= clipHopSec; break
@@ -281,16 +355,26 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       onPointerDown={event => {
         if (event.button !== 0 || pointers.current.size >= 2) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        pointers.current.set(event.pointerId, event.clientX)
+        const point = { x: event.clientX, y: event.clientY }
+        pointers.current.set(event.pointerId, point)
+        const rect = event.currentTarget.getBoundingClientRect()
         if (pointers.current.size === 1) {
-          gesture.current = { origin: event.clientX, position, moved: false,
+          gesture.current = { origin: point, position, range, axis: point.x - rect.left < left,
             lastTime: event.timeStamp, lastPosition: position }
-        } else if (gesture.current) {
-          const [x, y] = pointers.current.values()
-          gesture.current.pinch = { distance: Math.max(1, Math.abs(x - y)), span }
+        } else {
+          const drag = gesture.current!
+          if (!drag.pinch && drag.direction === 'time') endScrub(drag.lastPosition)
+          const [a, b] = pointers.current.values()
+          drag.range = range
+          drag.direction = undefined
+          drag.pinch = { width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y), span,
+            anchor: pitchFraction((a.y + b.y) / 2 - rect.top) }
         }
       }}
       onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />
     {children}
+    {manualRange && <button type="button" className="studio-pill clip-pitch-fit"
+      title={copy.t.clipFitPitchLabel} aria-label={copy.t.clipFitPitchLabel}
+      onClick={() => setManualRange(undefined)}>{copy.t.clipFitPitch}</button>}
   </div>
 }
