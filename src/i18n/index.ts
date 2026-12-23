@@ -1,5 +1,6 @@
 import { formatNoteName, formatPitchClass } from '../audio/pitchMath'
 import type { Notation, ScaleKind } from '../audio/pitchMath'
+import type { TuningId } from '../audio/microtonal'
 import { about } from './about'
 
 export type Language = 'de' | 'en'
@@ -120,6 +121,24 @@ const en = {
     { title: 'Release your tongue and throat', guide: 'Start a small yawn and let it become a gentle sigh. Let the tip of your tongue rest behind your lower teeth. Feel space in your mouth and an easy release as the sigh falls.' },
     { title: 'Hum a very quiet NG', guide: 'Make the “ng” sound at the end of “sing” on an easy pitch. Keep your jaw loose and notice any light buzzing near your nose. The soft onset helps you ease into a voiced sound.' },
   ],
+  tuning: 'Tuning / Microtonality',
+  tuningRoot: 'Just intonation root',
+  tunings: {
+    '12-edo': '12-EDO · Standard',
+    '24-edo': '24-EDO · Quarter tones',
+    '31-edo': '31-EDO · Meantone',
+    'just-5': '5-limit just intonation',
+    ribbon: 'Fretless ribbon',
+  } satisfies Record<TuningId, string>,
+  tuningDescriptions: {
+    '12-edo': 'The familiar twelve equally spaced semitones per octave.',
+    '24-edo': 'Quarter tones between the familiar semitones.',
+    '31-edo': '31 equal steps with major thirds and harmonic sevenths close to pure ratios.',
+    'just-5': 'Twelve pitches from exact ratios to a chosen root.',
+    ribbon: 'Slide continuously between pitches, with reference ticks for orientation.',
+  } satisfies Record<TuningId, string>,
+  microtonalKeyboard: 'Microtonal keyboard',
+  ribbonHint: 'Drag to glide. Use the arrow keys to set a pitch and Enter to play it.',
 }
 
 type Copy = typeof en
@@ -241,6 +260,24 @@ const de: Copy = {
     { title: 'Zunge & Rachen öffnen (Gähn-Seufzer)', guide: 'Deute ein kleines Gähnen an und lass daraus einen sanften Seufzer werden. Die Zungenspitze ruht hinter den unteren Schneidezähnen. Spür den Raum im Mund und wie der Ton leicht nach unten gleitet.' },
     { title: 'Flüsterleises NG-Summen (Resonanz wecken)', guide: 'Summe das „ng“ aus „singen“ auf bequemer Tonhöhe. Lass den Kiefer locker und achte auf ein leichtes Kribbeln um die Nase. Der sanfte Stimmeinsatz hilft dir, locker in den Klang zu finden.' },
   ],
+  tuning: 'Stimmung / Mikrotonalität',
+  tuningRoot: 'Grundton der reinen Stimmung',
+  tunings: {
+    '12-edo': '12-EDO · Standard',
+    '24-edo': '24-EDO · Vierteltöne',
+    '31-edo': '31-EDO · Mitteltönig',
+    'just-5': 'Reine Stimmung (5-Limit)',
+    ribbon: 'Stufenloses Tonhöhenband',
+  },
+  tuningDescriptions: {
+    '12-edo': 'Die vertrauten zwölf gleich großen Halbtöne pro Oktave.',
+    '24-edo': 'Vierteltöne zwischen den vertrauten Halbtönen.',
+    '31-edo': '31 gleich große Schritte mit annähernd reinen großen Terzen und Naturseptimen.',
+    'just-5': 'Zwölf Tonhöhen in exakten Frequenzverhältnissen zum gewählten Grundton.',
+    ribbon: 'Stufenlos zwischen Tonhöhen gleiten. Rasterstriche helfen bei der Orientierung.',
+  },
+  microtonalKeyboard: 'Mikrotonale Klaviatur',
+  ribbonHint: 'Zum Gleiten ziehen. Mit den Pfeiltasten die Tonhöhe wählen und mit Enter spielen.',
 }
 
 function signed(value: number) {
