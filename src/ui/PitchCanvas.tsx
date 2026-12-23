@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { micFftSize } from '../audio/audioEngine'
 import { LiveBpmDetector } from '../audio/bpmDetector'
+import { formatMicrotonalNote, nearestTuningStep, tuningStepsInRange } from '../audio/microtonal'
 import { vocalFryThreshold } from '../audio/mpm'
 import { musicHoldMs as musicBridgeMs, MusicMelodyTracker } from '../audio/musicMelody'
 import type { MusicMelodyFrame } from '../audio/musicMelody'
@@ -158,7 +159,16 @@ export function PitchCanvas({
 
   const { handlers, isInteracting } = usePitchGestures({
     canvas, plot, range: pitchView, timeSpanSec: studio.timeSpanSec, onPitch: adjustPitch, onTime: studio.setTimeSpanSec,
-    onTap: (point, midi) => {
+    onTap: (point, rawMidi) => {
+      const { tuning, tuningRootMidi } = studio.settings
+      const bounds = plot.current
+      const exactMidi = bounds
+        ? pitchView.current.max - (point.y - bounds.top) / (bounds.bottom - bounds.top)
+          * (pitchView.current.max - pitchView.current.min)
+        : rawMidi
+      const midi = tuning === '12-edo' ? rawMidi
+        : tuning === 'ribbon' ? exactMidi
+          : (nearestTuningStep(exactMidi, tuning, tuningRootMidi)?.step.midi ?? rawMidi)
       audition.current = { ...point, midi, time: performance.now() }
       void studio.getSynth().then(synth => synth?.playNote(midi, 0.45))
     },
@@ -244,11 +254,15 @@ export function PitchCanvas({
     const activeBridgeMs = isMusic ? musicBridgeMs : verifying ? probeBridgeMs : bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < activeBridgeMs ? lastVoice : undefined
     if (studio.mic === 'on' && now - lastDetected.current.time >= 85) {
-      const midis: number[] = live ? [Math.round(live.midi)] : []
+      const micro = settings.tuning !== '12-edo'
+      const snap = (midi: number) => micro
+        ? Math.round(midi * 20) / 20
+        : Math.round(midi)
+      const midis: number[] = live ? [snap(live.midi)] : []
       const music = isMusic ? musicHistory.current?.latest : undefined
       if (music && now - music.time < musicBridgeMs) {
         for (const track of music.secondary) {
-          const midi = Math.round(track.midi)
+          const midi = snap(track.midi)
           if (!midis.includes(midi)) midis.push(midi)
         }
       }
@@ -360,6 +374,27 @@ export function PitchCanvas({
       context.stroke()
       if (guided && !primary) context.setLineDash([])
       context.globalAlpha = 1
+    }
+
+    if (settings.tuning !== '12-edo' && settings.tuning !== 'ribbon') {
+      const microSteps = tuningStepsInRange(settings.tuning, range.min, range.max, settings.tuningRootMidi)
+      context.save()
+      context.lineWidth = 0.85
+      for (const microStep of microSteps) {
+        const y = yFor(microStep.midi)
+        if (y < top || y > bottom) continue
+        const nearSemitone = Math.abs(microStep.midi - Math.round(microStep.midi)) < 0.015
+        if (nearSemitone && !microStep.isRoot) continue
+        context.beginPath()
+        context.moveTo(left, y)
+        context.lineTo(tip, y)
+        context.strokeStyle = microStep.isRoot ? theme.reference : theme.accent
+        context.globalAlpha = microStep.isRoot ? 0.55 : 0.32
+        if (!microStep.isRoot) context.setLineDash([2, 4])
+        context.stroke()
+        context.setLineDash([])
+      }
+      context.restore()
     }
 
     const compactLabels = step < 12
@@ -597,7 +632,10 @@ export function PitchCanvas({
         drawHead(context, tip, y, 2.8 + 1.4 * energy, intensity, locked ? theme.glow : colorFor(live.brightness))
       }
       const arrow = y < top - 3 ? '▲ ' : y > bottom + 3 ? '▼ ' : ''
-      const label = arrow + copy.note(Math.round(live.midi))
+      const noteText = settings.tuning !== '12-edo'
+        ? formatMicrotonalNote(live.midi, settings.tuning, settings.notation, settings.tuningRootMidi)
+        : copy.note(Math.round(live.midi))
+      const label = arrow + noteText
       const octave = match?.isOctaveMatch ? match.octaveOffset : 0
       const message = octave ? label + ' · ' + t.octaveMatch(octave) : label
       const textWidth = context.measureText(message).width + 16
@@ -622,7 +660,9 @@ export function PitchCanvas({
         context.beginPath()
         context.arc(ping.x, ping.y, 5 + 13 * age, 0, Math.PI * 2)
         context.stroke()
-        const label = copy.note(ping.midi)
+        const label = settings.tuning !== '12-edo'
+          ? formatMicrotonalNote(ping.midi, settings.tuning, settings.notation, settings.tuningRootMidi)
+          : copy.note(ping.midi)
         const halfWidth = context.measureText(label).width / 2
         const labelX = Math.max(left + halfWidth, Math.min(tip - halfWidth, ping.x))
         context.fillText(label, labelX, Math.max(top + 6, ping.y - 20))

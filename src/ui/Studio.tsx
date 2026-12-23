@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ClipStudio } from './ClipStudio'
 import type { ClipSession } from './ClipStudio'
+import { MicrotonalKeyboard } from './MicrotonalKeyboard'
 import { PianoBar } from './PianoBar'
 import { PitchCanvas } from './PitchCanvas'
 import { studioScale } from './pitchView'
@@ -40,14 +41,23 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       onDetectedMidis={setDetectedMidis} importStatus={importStatus} onImport={onImport} />
     <div className="studio-deck">
       {studio.trainerOpen && <Trainer studio={studio} trainer={trainer} />}
-      <PianoBar studio={studio} blocked={blocked || !visible} target={activeTarget}
-        detectedMidis={visible && studio.mic === 'on' ? detectedMidis : undefined}
-        scaleRoot={studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
-        hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
-        trainerActive={activeTarget !== undefined}
-        onRootChange={trainer.setRoot}
-        custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
-          ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
+      {studio.settings.tuning !== '12-edo'
+        ? <MicrotonalKeyboard studio={studio} blocked={blocked || !visible} target={activeTarget}
+          detectedMidis={visible && studio.mic === 'on' ? detectedMidis : undefined}
+          scaleRoot={studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
+          hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
+          trainerActive={activeTarget !== undefined}
+          onRootChange={trainer.setRoot}
+          custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
+            ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
+        : <PianoBar studio={studio} blocked={blocked || !visible} target={activeTarget}
+          detectedMidis={visible && studio.mic === 'on' ? detectedMidis : undefined}
+          scaleRoot={studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
+          hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
+          trainerActive={activeTarget !== undefined}
+          onRootChange={trainer.setRoot}
+          custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
+            ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />}
     </div>
   </div>
 }
