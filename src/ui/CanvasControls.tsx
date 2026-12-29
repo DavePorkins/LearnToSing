@@ -12,9 +12,10 @@ const quickFilters = ['off', 'speaker'] as const
 const zoomModes = ['auto', 'full', 'manual'] as const
 
 export function CanvasControls({
-  studio, visible, layers, onToggleLayer, toolbar, detectedBpm, onZoomMode, importBusy, onImport,
+  studio, visible, layers, onToggleLayer, toolbar, detectedBpm, onZoomMode, importBusy, onImport, onOpenPad,
 }: {
   studio: Studio
+  onOpenPad?: () => void
   visible: boolean
   layers: AnalysisLayersState
   onToggleLayer: (layer: AnalysisLayer) => void
@@ -107,6 +108,7 @@ export function CanvasControls({
 
   return <>
     <div className="canvas-controls" ref={toolbar}>
+      {onOpenPad && <button type="button" className="studio-pill" onClick={onOpenPad}>{t.synthPad}</button>}
       <button type="button" className="studio-pill trainer-pill" aria-label={t.trainer} title={t.trainer}
         aria-expanded={studio.trainerOpen} onClick={() => studio.setTrainerOpen(!studio.trainerOpen)}>
         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"

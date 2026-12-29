@@ -6,6 +6,7 @@ import { about } from './about'
 export type Language = 'de' | 'en'
 
 const en = {
+  synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: volume', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padExit: 'Back to studio',
   studio: 'Studio', progress: 'Routine', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Settings', tapMic: 'Tap to start mic', muteMic: 'Mute microphone', unmuteMic: 'Unmute microphone',
@@ -149,6 +150,7 @@ const en = {
 type Copy = typeof en
 
 const de: Copy = {
+  synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Lautstärke', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padExit: 'Zurück zum Studio',
   studio: 'Studio', progress: 'Routine', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Einstellungen', tapMic: 'Tippen zum Starten', muteMic: 'Mikrofon stummschalten', unmuteMic: 'Mikrofon einschalten',

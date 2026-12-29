@@ -11,8 +11,9 @@ const holdDelayMs = 200
 const gap = (a: Point, b: Point) => ({ x: Math.abs(a.x - b.x), y: Math.abs(a.y - b.y) })
 
 export function usePitchGestures({
-  canvas, plot, range, timeSpanSec, onPitch, onTime, onTap, onHoldStart, onHoldMove, onHoldEnd,
+  canvas, plot, range, timeSpanSec, onPitch, onTime, onTap, onHoldStart, onHoldMove, onHoldEnd, enabled = true,
 }: {
+  enabled?: boolean
   canvas: RefObject<HTMLCanvasElement | null>
   plot: RefObject<LivePlot | undefined>
   range: RefObject<PitchView>
@@ -161,6 +162,7 @@ export function usePitchGestures({
   }
 
   const wheel = useEffectEvent((event: WheelEvent) => {
+    if (!enabled) return
     const element = canvas.current
     const bounds = plot.current
     if (!element || !bounds) return

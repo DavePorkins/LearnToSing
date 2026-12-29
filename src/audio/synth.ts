@@ -11,6 +11,8 @@ interface Voice {
   readonly glideEnd: number
   readonly glideTimeConstant: number
   readonly stopAt: number
+  readonly level: number
+  setLevel(level: number): void
   pitchAt(at: number): number
   soundsAt(at: number): boolean
   release(at?: number, fade?: number): void
@@ -166,9 +168,9 @@ export class ReferenceSynth {
     return voice.stopAt
   }
 
-  noteOn(midi: number, id = String(midi), sustained = false) {
+  noteOn(midi: number, id = String(midi), sustained = false, level = 1) {
     this.noteOff(midi, id)
-    const voice = this.createVoice(midi, this.timbre, sustained)
+    const voice = this.createVoice(midi, this.timbre, sustained, undefined, false, level)
     const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.16 : 0)
     this.voices.set(id, { voice, releaseAt, sustained })
   }
@@ -177,6 +179,10 @@ export class ReferenceSynth {
   updateVoicePitch(id: string, midi: number) {
     const voice = this.voices.get(id)?.voice
     if (voice && Number.isFinite(midi) && voice.midi !== midi) voice.glideTo(midi, pitchSettle, pitchSmoothing)
+  }
+
+  updateVoiceLevel(id: string, level: number) {
+    if (Number.isFinite(level)) this.voices.get(id)?.voice.setLevel(level)
   }
 
   noteOff(midi: number, id = String(midi)) {
@@ -284,7 +290,7 @@ export class ReferenceSynth {
 
   private crossfade(oldVoice: Voice, sustained: boolean) {
     const now = this.context.currentTime
-    const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade)
+    const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade, false, oldVoice.level)
     if (oldVoice.glideEnd > now) {
       voice.glideTo(oldVoice.midi, oldVoice.glideEnd - now, oldVoice.glideTimeConstant)
     }
@@ -293,7 +299,7 @@ export class ReferenceSynth {
     return voice
   }
 
-  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false): Voice {
+  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false, level = 1): Voice {
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)
@@ -324,7 +330,10 @@ export class ReferenceSynth {
     let registerTarget = registerFrom
     registerGain.gain.value = registerFrom
     registerGain.gain.setValueAtTime(registerFrom, now)
-    envelope.connect(releaseGate).connect(registerGain).connect(this.output)
+    const expression = this.context.createGain()
+    let voiceLevel = Math.max(0, Math.min(1, level))
+    expression.gain.value = voiceLevel
+    envelope.connect(releaseGate).connect(registerGain).connect(expression).connect(this.output)
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
     const evenBus = activeSustain ? this.context.createGain() : undefined
@@ -381,6 +390,11 @@ export class ReferenceSynth {
       get glideEnd() { return glideEnd },
       get glideTimeConstant() { return glideTimeConstant },
       get stopAt() { return stopAt },
+      get level() { return voiceLevel },
+      setLevel: value => {
+        voiceLevel = Math.max(0, Math.min(1, value))
+        expression.gain.setTargetAtTime(voiceLevel, this.context.currentTime, volumeSmoothing)
+      },
       pitchAt: at => midi + detuneAt(at) / 100,
       soundsAt: at => at >= now && at < stopAt,
       reportReference: silenceAt => {
@@ -445,6 +459,7 @@ export class ReferenceSynth {
       envelope.disconnect()
       releaseGate.disconnect()
       registerGain.disconnect()
+      expression.disconnect()
       filter?.disconnect()
       this.transient.delete(voice)
       if (this.drone?.voice === voice) this.drone = undefined

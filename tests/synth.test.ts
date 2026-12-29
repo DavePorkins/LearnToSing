@@ -262,7 +262,7 @@ describe('reference synth transitions', () => {
     time.currentTime = 0.3
     synth.startDrone(95, undefined, 'trainer')
     const oldRelease = nodes.createGain.mock.results[3].value.gain
-    const newEnvelope = nodes.createGain.mock.results[7].value.gain
+    const newEnvelope = nodes.createGain.mock.results[8].value.gain
     expect(oldRelease.cancelAndHoldAtTime).toHaveBeenCalledWith(0.3)
     expect(oldRelease.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.355)
     expect(first.stop).toHaveBeenCalledWith(0.356)
@@ -338,5 +338,27 @@ describe('speaker trainer sustain', () => {
     expect(nodes.createOscillator).toHaveBeenCalledTimes(4)
     synth.stopDrone('trainer')
     expect(synth.scheduleProbe(kind)).toBeUndefined()
+  })
+})
+
+describe('pad expression', () => {
+  it('changes only the chosen voice and preserves expression when changing timbre', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('sine')
+    synth.noteOn(60, 'pad-a', true, 0.2)
+    synth.noteOn(67, 'pad-b', true, 0.6)
+    const first = nodes.createGain.mock.results[5].value.gain
+    const second = nodes.createGain.mock.results[11].value.gain
+    expect(first.value).toBe(0.2)
+    expect(second.value).toBe(0.6)
+    time.currentTime = 0.1
+    synth.updateVoiceLevel('pad-a', 0.9)
+    expect(first.setTargetAtTime).toHaveBeenLastCalledWith(0.9, 0.1, 0.015)
+    expect(second.setTargetAtTime).not.toHaveBeenCalled()
+    synth.setTimbre('organ')
+    expect(nodes.createGain.mock.results.some(({ value }) => value.gain.value === 0.9)).toBe(true)
+    synth.noteOff(60, 'pad-a')
+    expect(synth.soundingMidi(60, 0.3)).toBe(67)
   })
 })

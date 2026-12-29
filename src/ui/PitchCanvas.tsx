@@ -19,6 +19,7 @@ import {
 import type { PitchView, ZoomMode } from './pitchView'
 import { LiveSpectrogram } from './spectrogram'
 import { usePitchGestures } from './usePitchGestures'
+import { useSynthPad } from './useSynthPad'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
 import { voiceBridgeMs as bridgeMs } from './useStudio'
@@ -52,9 +53,13 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport,
+  studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, padRange, padCompact, onOpenPad, padBlocked,
 }: {
   studio: Studio
+  padRange?: PitchView
+  padCompact?: boolean
+  padBlocked?: boolean
+  onOpenPad: () => void
   reference?: number
   scale: { rootMidi: number; kind: ScaleKind }
   octaveAware: boolean
@@ -80,7 +85,7 @@ export function PitchCanvas({
   const musicTracker = useRef<MusicMelodyTracker>(null)
   const musicHistory = useRef<MusicHistory>(null)
   const { engine, musicMode } = studio
-  const showSpectrogram = layers.spectrogram || musicMode
+  const showSpectrogram = Boolean(padRange) || layers.spectrogram || musicMode
   useEffect(() => {
     if (!visible) return
     spectrogram.current = new LiveSpectrogram(engine)
@@ -145,7 +150,7 @@ export function PitchCanvas({
   useEffect(() => {
     if (!visible) stopHoldVoice()
     return () => stopHoldVoice()
-  }, [visible])
+  }, [visible, Boolean(padRange)])
 
   function clearPeek() {
     peek.current = undefined
@@ -176,7 +181,7 @@ export function PitchCanvas({
   }
 
   const { handlers, isInteracting } = usePitchGestures({
-    canvas, plot, range: pitchView, timeSpanSec: studio.timeSpanSec, onPitch: adjustPitch, onTime: studio.setTimeSpanSec,
+    enabled: !padRange, canvas, plot, range: pitchView, timeSpanSec: studio.timeSpanSec, onPitch: adjustPitch, onTime: studio.setTimeSpanSec,
     onTap: (point, rawMidi) => {
       const { tuning, tuningRootMidi } = studio.settings
       const bounds = plot.current
@@ -219,6 +224,8 @@ export function PitchCanvas({
     onHoldEnd: () => stopHoldVoice(),
   })
 
+  const pad = useSynthPad(Boolean(padRange) && visible && !padBlocked, plot, pitchView, studio.getSynth)
+
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
     const isMusic = studio.musicMode
@@ -242,7 +249,7 @@ export function PitchCanvas({
 
     const left = 9
     const tip = width - 57
-    const top = plotTop.current
+    const top = padRange && padCompact ? 12 : plotTop.current
     const bottom = height - (status ? 30 : 14)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
@@ -346,7 +353,8 @@ export function PitchCanvas({
         if (now - peeked.outsideSince >= softPeekMs) clearPeek()
       }
     }
-    if (zoom === 'manual') pitchView.current = studio.manualPitchView
+    if (padRange) pitchView.current = padRange
+    else if (zoom === 'manual') pitchView.current = studio.manualPitchView
     else if (peek.current) pitchView.current = peek.current.range
     else {
       const auto = pitchRange(motion.center, guide ?? motion.center, low, high, steady)
@@ -714,8 +722,8 @@ export function PitchCanvas({
         context.restore()
       }
     }
-    const held = holdVoice.current
-    if (held.active) {
+    const heldVoices = padRange ? Array.from(pad.voices.current.values()) : holdVoice.current.active ? [holdVoice.current] : []
+    for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
       const hx = Math.max(left, Math.min(tip, held.x))
       context.save()
@@ -772,15 +780,15 @@ export function PitchCanvas({
     }
     id = requestAnimationFrame(draw)
     return () => { observer.disconnect(); cancelAnimationFrame(id); plot.current = undefined }
-  }, [visible])
+  }, [visible, padCompact])
 
   return <section className="pitch-canvas live-pitch-canvas" aria-label={t.pitchTrace}>
-    <canvas ref={canvas} aria-hidden="true" {...handlers} />
-    <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />
+    <canvas ref={canvas} aria-hidden="true" {...(padRange ? pad.handlers : handlers)} />
+    {!padRange && <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />}
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
-    <CanvasControls studio={studio} visible={visible} layers={layers} onToggleLayer={toggleLayer} toolbar={toolbar}
-      detectedBpm={detectedBpm} onZoomMode={changeZoom} importBusy={importStatus === 'loading'} onImport={onImport} />
-    {(peeking || zoom === 'manual' || studio.timeSpanSec !== defaultTimeSpan) && <div className="viewport-controls">
+    {(!padRange || !padCompact) && <CanvasControls studio={studio} visible={visible} layers={layers} onToggleLayer={toggleLayer} toolbar={toolbar}
+      detectedBpm={detectedBpm} onZoomMode={changeZoom} importBusy={importStatus === 'loading'} onImport={onImport} onOpenPad={padRange ? undefined : onOpenPad} />}
+    {!padRange && (peeking || zoom === 'manual' || studio.timeSpanSec !== defaultTimeSpan) && <div className="viewport-controls">
       <button type="button" className="studio-pill" aria-label={t.pitchZoomOut}
         onClick={() => adjustPitch(zoomPitchView(pitchView.current, 1.25))}>−</button>
       <button type="button" className="studio-pill" aria-label={t.pitchZoomIn}

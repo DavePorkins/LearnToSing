@@ -737,3 +737,23 @@ main > .notice {
 .clip-canvas[data-edit-bottom="true"] .clip-pitch-fit { top: 4px; bottom: auto; }
 .clip-studio .white-key[data-playing="true"] { background: var(--lilac); color: var(--text); }
 .clip-studio .black-key[data-playing="true"] { background: var(--accent); color: var(--accentText); }
+
+/* The performance surface is a separate, reversible studio mode. */
+.studio-view.synth-pad-view {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.studio-view.synth-pad-view:has(.studio-deck) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.synth-pad-header { display: flex; gap: 4px; align-items: center; }
+.synth-pad-header button, .synth-pad-header select { min-width: 44px; min-height: 44px; font-size: .79rem; padding: 0 .45rem; }
+.synth-pad-header select { flex: 1; min-width: 0; }
+.synth-pad-header button:nth-last-child(-n+2) { flex-shrink: 0; }
+.synth-pad-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 8px; }
+.synth-pad-hint { grid-column: 1 / -1; color: var(--muted); font-size: .72rem; text-align: center; }
+.synth-pad-controls label { display: flex; flex-direction: column; font-size: .72rem; min-width: 0; }
+.synth-pad-controls input { height: 44px; width: 100%; touch-action: none; }
+.synth-pad-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.studio-view.synth-pad-full {
+  position: fixed; inset: 0; z-index: 6; max-width: none; height: 100dvh;
+  background: var(--bg); padding-top: max(4px, env(safe-area-inset-top));
+}

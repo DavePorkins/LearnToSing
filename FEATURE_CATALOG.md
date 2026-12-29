@@ -120,3 +120,8 @@
 10. **Polyphone Musik über Raummikrofon:** Die Marker zeigen stabile Tonhöhenkandidaten. Stimmen und Instrumente können sich überlagern und gemeinsame Obertöne haben. Besonders Oktaven, Hall und dichte Akkorde bleiben mehrdeutig. Die App isoliert keine Gesangsspur.
 
 11. **Auto-Level und Kalibrierung:** Die Anhebung kann ab Peak 0,004 starten. Wechsel zwischen Musik und Gesang setzen den Boost zurück. Beim zehnsekündigen Mikrofoncheck wird er nach einer kurzen Einschwingphase bei 0 dB gehalten. Der Leveler wirkt weiterhin vor Analyse und Aufnahme.
+
+### Synth-Pad / Performance-Modus (29.12.2026)
+- `AUD-20` **Spielbares Live-Spektrogramm** — experiment: eigener Modus auf Basis des Live-Canvas, voneinander unabhängige Touch-Stimmen, sofortiger Einsatz auf Pointer Down, stufenloses Glissando auf Y, stufenlose Lautstärke auf X, getrennte Tonumfang-/Tonlagen-/Zeitregler, wählbare vorhandene Klangfarben, optionales Piano und Vollbild-Ansicht.
+- `AUD-21` **Interne Synth-Spur (unabhängig vom Mikrofon)** — planned: timestamped note-on/off, fractional pitch/glide, Lautstärke und Instrument; direktes Rendering/Replay auch mit Kopfhörern, synchron zur lokalen Mikrofonaufnahme. Kein alleiniger MIDI-Note-Export, da kontinuierliche Modulation und polyphone Fingerbewegungen erhalten bleiben sollen.
+- `PLT-11` **Demo/Party-Preset** — planned: Musik-Modus plus Performance-Surface, wenig sichtbare Bedienelemente, jederzeit teilen/QR; bestehendes Studio darf nicht ersetzt werden.
