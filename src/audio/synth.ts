@@ -74,8 +74,8 @@ function holdAutomation(param: AudioParam, at: number, value: number, ramping: b
 }
 
 function bassLevel(midi: number) {
-  // Fade the second and third harmonics out through octave 2, reaching zero at C3.
-  return 0.6 * Math.sqrt(Math.max(0, Math.min(1, (48 - midi) / 12)))
+  // Reinforce bass with audible harmonics on small speakers; taper through F#3.
+  return 0.85 * Math.sqrt(Math.max(0, Math.min(1, (54 - midi) / 18)))
 }
 
 function registerLevel(midi: number) {

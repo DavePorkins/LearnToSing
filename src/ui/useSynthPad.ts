@@ -8,17 +8,18 @@ const clamp = (x: number) => Math.max(0, Math.min(1, x))
 export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {
   const pitch = clamp((bounds.bottom - y) / (bounds.bottom - bounds.top))
   const level = clamp((x - bounds.left) / (bounds.tip - bounds.left))
-  return { x, y, midi: range.min + pitch * (range.max - range.min), level: 0.06 + 0.74 * level }
+  return { x, y, midi: range.min + pitch * (range.max - range.min), level: 0.48 + 0.52 * level }
 }
 
 export interface PadTouch {
-  x: number; y: number; midi: number; level: number
+  x: number; y: number; midi: number; level: number; traceId: number
   synth?: ReferenceSynth
 }
 
 export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefined>,
   range: RefObject<PitchView>, getSynth: () => Promise<ReferenceSynth | undefined>) {
   const voices = useRef(new Map<number, PadTouch>())
+  const nextTraceId = useRef(0)
   const id = (pointer: number) => 'synth-pad-' + pointer
   function stop(pointer: number) {
     const voice = voices.current.get(pointer)
@@ -53,7 +54,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     event.preventDefault()
     stop(event.pointerId)
     event.currentTarget.setPointerCapture(event.pointerId)
-    const voice: PadTouch = point
+    const voice: PadTouch = { ...point, traceId: ++nextTraceId.current }
     const pointer = event.pointerId
     voices.current.set(pointer, voice)
     // Invoke resume directly in the user gesture. A released or replaced

@@ -215,7 +215,7 @@ describe('reference synth transitions', () => {
       expect(nodes.createOscillator.mock.results[0].value.frequency.value).toBeCloseTo(midiToHz(midi))
       expect(synth.soundingMidi(midi, 0.03)).toBe(midi)
       const bassMix = nodes.createGain.mock.results.at(-1)?.value.gain
-      if (midi === 12) expect(bassMix?.setValueAtTime).toHaveBeenCalledWith(0.6, 0)
+      if (midi === 12) expect(bassMix?.setValueAtTime).toHaveBeenCalledWith(0.85, 0)
       if (midi === 95) expect(bassMix?.setValueAtTime).toHaveBeenCalledWith(0, 0)
     }
     expect(nodes.createBiquadFilter.mock.results[0].value.type).toBe('highpass')
@@ -236,9 +236,10 @@ describe('reference synth transitions', () => {
       return { db: 20 * Math.log10(register.setValueAtTime.mock.lastCall![0]), bass: bass.setValueAtTime.mock.lastCall![0] }
     }
 
-    expect(levels(36).bass).toBeCloseTo(0.6)
+    expect(levels(36).bass).toBeCloseTo(0.85)
     expect(levels(47).bass).toBeGreaterThan(0.15)
-    expect(levels(48).bass).toBe(0)
+    expect(levels(48).bass).toBeGreaterThan(0.3)
+    expect(levels(54).bass).toBe(0)
     expect([60, 72, 84, 95].map(midi => levels(midi).db)).toEqual([
       0, expect.closeTo(-3.4), expect.closeTo(-6.8), expect.closeTo(-8.5),
     ])

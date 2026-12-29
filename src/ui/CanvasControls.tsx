@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { timbres, type Timbre } from '../audio/synth'
 import { maxBpm, minBpm, normalizeBpm } from '../storage/db'
 import { maxTimeSpan, minTimeSpan } from './pitchView'
 import type { ZoomMode } from './pitchView'
@@ -12,10 +13,11 @@ const quickFilters = ['off', 'speaker'] as const
 const zoomModes = ['auto', 'full', 'manual'] as const
 
 export function CanvasControls({
-  studio, visible, layers, onToggleLayer, toolbar, detectedBpm, onZoomMode, importBusy, onImport, onOpenPad,
+  studio, visible, layers, onToggleLayer, toolbar, detectedBpm, onZoomMode, importBusy, onImport, pianoOpen, onTogglePiano,
 }: {
   studio: Studio
-  onOpenPad?: () => void
+  pianoOpen: boolean
+  onTogglePiano: () => void
   visible: boolean
   layers: AnalysisLayersState
   onToggleLayer: (layer: AnalysisLayer) => void
@@ -108,7 +110,14 @@ export function CanvasControls({
 
   return <>
     <div className="canvas-controls" ref={toolbar}>
-      {onOpenPad && <button type="button" className="studio-pill" onClick={onOpenPad}>{t.synthPad}</button>}
+      <button type="button" className="studio-pill piano-toggle" aria-expanded={pianoOpen} onClick={onTogglePiano}
+        aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}>
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/>
+          <path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
+        </svg>
+        <span aria-hidden="true">{pianoOpen ? '▾' : '▴'}</span>
+      </button>
       <button type="button" className="studio-pill trainer-pill" aria-label={t.trainer} title={t.trainer}
         aria-expanded={studio.trainerOpen} onClick={() => studio.setTrainerOpen(!studio.trainerOpen)}>
         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -151,6 +160,13 @@ export function CanvasControls({
               : <button type="button" onClick={() => changeBpm(detectedBpm)}>{t.applyDetectedBpm(detectedBpm)}</button>)}
           </div>
           <div className="bpm-view">
+            <label className="pad-timbre-picker">{t.timbre}
+              <select aria-label={t.timbre} value={settings.timbre} onChange={event => studio.updateSettings({ timbre: event.currentTarget.value as Timbre })}>
+                {timbres.map(value => <option key={value} value={value}>{t.instruments[value]}</option>)}
+              </select>
+            </label>
+            <button type="button" aria-pressed={settings.referenceMuted}
+              onClick={() => studio.updateSettings({ referenceMuted: !settings.referenceMuted })}>{settings.referenceMuted ? t.unmuteReference : t.muteReference}</button>
             <div className="pitch-mode-buttons" role="group" aria-label={t.zoom}>
               {zoomModes.map(mode => <button key={mode} type="button" aria-pressed={studio.zoom === mode}
                 onClick={() => onZoomMode(mode)}>{t.zooms[mode]}</button>)}
@@ -271,11 +287,6 @@ export function CanvasControls({
         <RecordButton studio={studio} disabled={importBusy} />
       </div>
     </div>
-    {!studio.micUsed && !micOn && !panel && <button type="button" className="start-mic" disabled={starting}
-      onClick={() => void studio.beginMic()}>
-      <span className="mic-symbol" aria-hidden="true" />
-      {starting ? t.micStarting : t.tapMic}
-    </button>}
   </>
 }
 

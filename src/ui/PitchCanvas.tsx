@@ -1,32 +1,30 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { micFftSize } from '../audio/audioEngine'
 import { LiveBpmDetector } from '../audio/bpmDetector'
-import { formatMicrotonalNote, nearestTuningStep, tuningStepsInRange } from '../audio/microtonal'
+import { formatMicrotonalNote, tuningStepsInRange } from '../audio/microtonal'
 import { vocalFryThreshold } from '../audio/mpm'
 import { musicHoldMs as musicBridgeMs, MusicMelodyTracker } from '../audio/musicMelody'
 import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
-import type { ReferenceSynth } from '../audio/synth'
 import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
 import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import type { AnalysisLayer } from './VoiceAnalysisOverlay'
 import {
-  axisLabels, beatPeriod, clampPitchView, defaultTimeSpan, followPitch, fullPitchView, guideHeight,
+  axisLabels, beatPeriod, clampPitchView, followPitch, fullPitchView, guideHeight,
   maxTimeSpan, pitchRange, targetHeight, zoomPitchView,
 } from './pitchView'
 import type { PitchView, ZoomMode } from './pitchView'
 import { LiveSpectrogram } from './spectrogram'
-import { usePitchGestures } from './usePitchGestures'
+import { usePitchRail } from './usePitchRail'
+import { SynthTrace } from './synthTrace'
 import { useSynthPad } from './useSynthPad'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
 import { voiceBridgeMs as bridgeMs } from './useStudio'
 
 const completionMs = 520
-const auditionMs = 650
-const softPeekMs = 1400
 
 class MusicHistory {
   private readonly frames = new Array<MusicMelodyFrame | undefined>(maxTimeSpan * 50 + 10)
@@ -53,13 +51,12 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, padRange, padCompact, onOpenPad, padBlocked,
+  studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked,
 }: {
   studio: Studio
-  padRange?: PitchView
-  padCompact?: boolean
+  pianoOpen: boolean
+  onTogglePiano: () => void
   padBlocked?: boolean
-  onOpenPad: () => void
   reference?: number
   scale: { rootMidi: number; kind: ScaleKind }
   octaveAware: boolean
@@ -85,7 +82,7 @@ export function PitchCanvas({
   const musicTracker = useRef<MusicMelodyTracker>(null)
   const musicHistory = useRef<MusicHistory>(null)
   const { engine, musicMode } = studio
-  const showSpectrogram = Boolean(padRange) || layers.spectrogram || musicMode
+  const showSpectrogram = layers.spectrogram || musicMode
   useEffect(() => {
     if (!visible) return
     spectrogram.current = new LiveSpectrogram(engine)
@@ -130,101 +127,24 @@ export function PitchCanvas({
   }
   const view = useRef({ center: 52, last: 0, progress: 0, target: reference, mode: zoom })
   const pitchView = useRef(zoom === 'manual' ? studio.manualPitchView : fullPitchView)
-  const peek = useRef<{ range: PitchView; outsideSince?: number } | undefined>(undefined)
-  const [peeking, setPeeking] = useState(false)
-  const audition = useRef<{ x: number; y: number; midi: number; time: number } | undefined>(undefined)
-  const holdVoice = useRef<{ x: number; y: number; midi: number; token: number; synth?: ReferenceSynth; active: boolean }>({
-    x: 0, y: 0, midi: 60, token: 0, active: false,
-  })
   const beatGrid = useRef({ anchor: 0, period: 0 })
-
-  function stopHoldVoice() {
-    const state = holdVoice.current
-    state.token++
-    if (!state.active) return
-    state.active = false
-    state.synth?.noteOff(state.midi, 'canvas-hold')
-    state.synth = undefined
-  }
-
-  useEffect(() => {
-    if (!visible) stopHoldVoice()
-    return () => stopHoldVoice()
-  }, [visible, Boolean(padRange)])
-
-  function clearPeek() {
-    peek.current = undefined
-    setPeeking(false)
-  }
-
-  function fit() {
-    clearPeek()
-    if (zoom === 'manual') studio.setManualPitchView(fullPitchView)
-    studio.setTimeSpanSec(defaultTimeSpan)
-  }
+  const trace = useRef(new SynthTrace())
 
   function changeZoom(mode: ZoomMode) {
     if (mode === zoom) return
-    clearPeek()
     if (mode === 'manual') studio.setManualPitchView(zoomPitchView(pitchView.current, 1))
     studio.setZoom(mode)
   }
-
   function adjustPitch(range: PitchView) {
-    if (range.min === pitchView.current.min && range.max === pitchView.current.max) return
     pitchView.current = range
-    if (zoom === 'manual') studio.setManualPitchView(range)
-    else {
-      peek.current = { range }
-      setPeeking(true)
-    }
+    studio.setManualPitchView(range)
+    // An intentional rail gesture must not be undone by automatic tracking.
+    if (zoom !== 'manual') studio.setZoom('manual')
   }
 
-  const { handlers, isInteracting } = usePitchGestures({
-    enabled: !padRange, canvas, plot, range: pitchView, timeSpanSec: studio.timeSpanSec, onPitch: adjustPitch, onTime: studio.setTimeSpanSec,
-    onTap: (point, rawMidi) => {
-      const { tuning, tuningRootMidi } = studio.settings
-      const bounds = plot.current
-      const exactMidi = bounds
-        ? pitchView.current.max - (point.y - bounds.top) / (bounds.bottom - bounds.top)
-          * (pitchView.current.max - pitchView.current.min)
-        : rawMidi
-      const midi = tuning === '12-edo' ? rawMidi
-        : tuning === 'ribbon' ? exactMidi
-          : (nearestTuningStep(exactMidi, tuning, tuningRootMidi)?.step.midi ?? rawMidi)
-      audition.current = { ...point, midi, time: performance.now() }
-      void studio.getSynth().then(synth => synth?.playNote(midi, 0.45))
-    },
-    onHoldStart: (point, exactMidi) => {
-      const { tuning, tuningRootMidi } = studio.settings
-      const startMidi = tuning === 'ribbon' ? exactMidi
-        : tuning === '12-edo' ? Math.round(exactMidi)
-          : (nearestTuningStep(exactMidi, tuning, tuningRootMidi)?.step.midi ?? exactMidi)
-      const state = holdVoice.current
-      const token = ++state.token
-      state.x = point.x
-      state.y = point.y
-      state.midi = startMidi
-      state.active = true
-      state.synth = undefined
-      void studio.getSynth().then(synth => {
-        if (!synth || state.token !== token || !state.active) return
-        state.synth = synth
-        synth.noteOn(state.midi, 'canvas-hold')
-      })
-    },
-    onHoldMove: (point, exactMidi) => {
-      const state = holdVoice.current
-      if (!state.active) return
-      state.x = point.x
-      state.y = point.y
-      state.midi = exactMidi
-      state.synth?.updateVoicePitch('canvas-hold', exactMidi)
-    },
-    onHoldEnd: () => stopHoldVoice(),
-  })
-
-  const pad = useSynthPad(Boolean(padRange) && visible && !padBlocked, plot, pitchView, studio.getSynth)
+  const enabled = visible && !padBlocked
+  const pad = useSynthPad(enabled, plot, pitchView, studio.getSynth)
+  const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -249,7 +169,7 @@ export function PitchCanvas({
 
     const left = 9
     const tip = width - 57
-    const top = padRange && padCompact ? 12 : plotTop.current
+    const top = plotTop.current
     const bottom = height - (status ? 30 : 14)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
@@ -305,14 +225,18 @@ export function PitchCanvas({
     const probeBridgeMs = 450
     const activeBridgeMs = isMusic ? musicBridgeMs : verifying ? probeBridgeMs : bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < activeBridgeMs ? lastVoice : undefined
-    if (studio.mic === 'on' && now - lastDetected.current.time >= 85) {
+    if (now - lastDetected.current.time >= 85) {
       const micro = settings.tuning !== '12-edo'
       const snap = (midi: number) => micro
         ? Math.round(midi * 20) / 20
         : Math.round(midi)
-      const midis: number[] = live ? [snap(live.midi)] : []
+      const midis: number[] = studio.mic === 'on' && live ? [snap(live.midi)] : []
+      for (const voice of pad.voices.current.values()) {
+        const midi = snap(voice.midi)
+        if (voice.synth && !midis.includes(midi)) midis.push(midi)
+      }
       const music = isMusic ? musicHistory.current?.latest : undefined
-      if (music && now - music.time < musicBridgeMs) {
+      if (studio.mic === 'on' && music && now - music.time < musicBridgeMs) {
         for (const track of music.secondary) {
           const midi = snap(track.midi)
           if (!midis.includes(midi)) midis.push(midi)
@@ -340,23 +264,9 @@ export function PitchCanvas({
     const desiredCenter = steady ? guide : recentPitch ?? guide ?? motion.center
     motion.center = followPitch(motion.center, desiredCenter, elapsed, recentPitch !== undefined && !steady ? 2.5 : 0,
       steady ? 480 : 650)
-    if (motion.mode !== zoom) {
-      motion.mode = zoom
-      if (peek.current) clearPeek()
-    }
-    const peeked = peek.current
-    if (peeked) {
-      const outOfView = live && (live.visualMidi < peeked.range.min || live.visualMidi > peeked.range.max)
-      if (!outOfView || isInteracting()) peeked.outsideSince = undefined
-      else {
-        peeked.outsideSince ??= now
-        if (now - peeked.outsideSince >= softPeekMs) clearPeek()
-      }
-    }
-    if (padRange) pitchView.current = padRange
-    else if (zoom === 'manual') pitchView.current = studio.manualPitchView
-    else if (peek.current) pitchView.current = peek.current.range
-    else {
+    motion.mode = zoom
+    if (zoom === 'manual') pitchView.current = studio.manualPitchView
+    else if (!pad.voices.current.size && !rail.isInteracting()) {
       const auto = pitchRange(motion.center, guide ?? motion.center, low, high, steady)
       const { min, max } = zoom === 'full' ? fullPitchView : clampPitchView(auto.min, auto.max - auto.min)
       const current = pitchView.current
@@ -700,29 +610,30 @@ export function PitchCanvas({
       context.fillText(message, x + textWidth / 2, badgeY + 10)
       context.globalAlpha = 1
     }
-    const ping = audition.current
-    if (ping) {
-      const age = Math.max(0, now - ping.time) / auditionMs
-      if (age >= 1) audition.current = undefined
-      else {
-        context.save()
-        context.globalAlpha = 1 - age
-        context.strokeStyle = theme.accent
-        context.fillStyle = theme.text
-        context.lineWidth = 1.5
+    // Programmatic synth input is known exactly, even with headphones or mic off.
+    // Keep it visually distinct from estimated acoustic traces.
+    trace.current.sample(now, pad.voices.current)
+    context.save()
+    context.beginPath()
+    context.rect(left, top, tip - left, bottom - top)
+    context.clip()
+    context.strokeStyle = theme.accent
+    context.lineWidth = 2.4
+    context.lineCap = 'round'
+    const previousSynth = new Map<number, { time: number; midi: number }>()
+    for (const point of trace.current.since(now - duration - 40)) {
+      const previous = previousSynth.get(point.id)
+      if (previous && point.time - previous.time <= 65) {
+        context.globalAlpha = 0.55 + point.level * 0.35
         context.beginPath()
-        context.arc(ping.x, ping.y, 5 + 13 * age, 0, Math.PI * 2)
+        context.moveTo(xFor(previous.time), yFor(previous.midi))
+        context.lineTo(xFor(point.time), yFor(point.midi))
         context.stroke()
-        const label = settings.tuning !== '12-edo'
-          ? formatMicrotonalNote(ping.midi, settings.tuning, settings.notation, settings.tuningRootMidi)
-          : copy.note(ping.midi)
-        const halfWidth = context.measureText(label).width / 2
-        const labelX = Math.max(left + halfWidth, Math.min(tip - halfWidth, ping.x))
-        context.fillText(label, labelX, Math.max(top + 6, ping.y - 20))
-        context.restore()
       }
+      previousSynth.set(point.id, point)
     }
-    const heldVoices = padRange ? Array.from(pad.voices.current.values()) : holdVoice.current.active ? [holdVoice.current] : []
+    context.restore()
+    const heldVoices = Array.from(pad.voices.current.values())
     for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
       const hx = Math.max(left, Math.min(tip, held.x))
@@ -780,21 +691,21 @@ export function PitchCanvas({
     }
     id = requestAnimationFrame(draw)
     return () => { observer.disconnect(); cancelAnimationFrame(id); plot.current = undefined }
-  }, [visible, padCompact])
+  }, [visible])
 
   return <section className="pitch-canvas live-pitch-canvas" aria-label={t.pitchTrace}>
-    <canvas ref={canvas} aria-hidden="true" {...(padRange ? pad.handlers : handlers)} />
-    {!padRange && <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />}
+    <canvas ref={canvas} aria-hidden="true"
+      onPointerDown={e => { if (!rail.down(e)) pad.handlers.onPointerDown(e) }}
+      onPointerMove={e => { if (rail.contains(e)) rail.move(e); else pad.handlers.onPointerMove(e) }}
+      onPointerUp={e => { if (rail.contains(e)) rail.up(e); else pad.handlers.onPointerUp(e) }}
+      onPointerCancel={e => { rail.up(e); pad.handlers.onPointerCancel(e) }}
+      onLostPointerCapture={e => { rail.up(e); pad.handlers.onLostPointerCapture(e) }}
+      onContextMenu={pad.handlers.onContextMenu} />
+    <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
-    {(!padRange || !padCompact) && <CanvasControls studio={studio} visible={visible} layers={layers} onToggleLayer={toggleLayer} toolbar={toolbar}
-      detectedBpm={detectedBpm} onZoomMode={changeZoom} importBusy={importStatus === 'loading'} onImport={onImport} onOpenPad={padRange ? undefined : onOpenPad} />}
-    {!padRange && (peeking || zoom === 'manual' || studio.timeSpanSec !== defaultTimeSpan) && <div className="viewport-controls">
-      <button type="button" className="studio-pill" aria-label={t.pitchZoomOut}
-        onClick={() => adjustPitch(zoomPitchView(pitchView.current, 1.25))}>−</button>
-      <button type="button" className="studio-pill" aria-label={t.pitchZoomIn}
-        onClick={() => adjustPitch(zoomPitchView(pitchView.current, 0.8))}>+</button>
-      <button type="button" className="studio-pill fit-pill" aria-label={t.resetLiveView} onClick={fit}>↺ {t.fitPitch}</button>
-    </div>}
+    <CanvasControls studio={studio} visible={visible} layers={layers} onToggleLayer={toggleLayer} toolbar={toolbar}
+      detectedBpm={detectedBpm} onZoomMode={changeZoom} importBusy={importStatus === 'loading'} onImport={onImport}
+      pianoOpen={pianoOpen} onTogglePiano={onTogglePiano} />
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />
