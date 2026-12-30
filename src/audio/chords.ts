@@ -77,7 +77,7 @@ export function diatonicChords(rootMidi: number, mode: KeyMode): DiatonicChord[]
 
 export function formatChordLabel(chord: Pick<DiatonicChord, 'rootPc' | 'quality'>, notation: Notation, language: 'de' | 'en') {
   const root = formatPitchClass(60 + chord.rootPc, notation)
-  if (language === 'de') return root + (chord.quality === 'major' ? '-Dur' : '-Moll')
+  void language
   return root + (chord.quality === 'major' ? '' : 'm')
 }
 

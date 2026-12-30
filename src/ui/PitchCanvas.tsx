@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { micFftSize } from '../audio/audioEngine'
 import { LiveBpmDetector } from '../audio/bpmDetector'
+import type { DiatonicChord } from '../audio/chords'
 import { maxObservedGapMs } from '../audio/fundamentalTracks'
 import { formatMicrotonalNote, tuningStepsInRange } from '../audio/microtonal'
 import { vocalFryThreshold } from '../audio/mpm'
@@ -26,6 +27,8 @@ import type { Studio } from './useStudio'
 import { voiceBridgeMs as bridgeMs } from './useStudio'
 
 const completionMs = 520
+const chordSlotColors = ['#e04f7a', '#2f95d6', '#e69524', '#7b5cd6'] as const
+const badgeHoldMs = 110
 
 class MusicHistory {
   private readonly frames = new Array<MusicMelodyFrame | undefined>(maxTimeSpan * 50 + 10)
@@ -52,12 +55,14 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, padHold = false, chordHighlights,
 }: {
   studio: Studio
   pianoOpen: boolean
   onTogglePiano: () => void
   padBlocked?: boolean
+  padHold?: boolean
+  chordHighlights?: readonly DiatonicChord[]
   reference?: number
   scale: { rootMidi: number; kind: ScaleKind }
   octaveAware: boolean
@@ -125,6 +130,7 @@ export function PitchCanvas({
   const pitchView = useRef(zoom === 'manual' ? studio.manualPitchView : fullPitchView)
   const beatGrid = useRef({ anchor: 0, period: 0 })
   const trace = useRef(new SynthTrace())
+  const stableBadge = useRef<{ text: string; until: number }>({ text: '', until: 0 })
 
   function adjustPitch(range: PitchView) {
     pitchView.current = range
@@ -134,7 +140,7 @@ export function PitchCanvas({
   }
 
   const enabled = visible && !padBlocked
-  const pad = useSynthPad(enabled, plot, pitchView, studio.getSynth)
+  const pad = useSynthPad(enabled, plot, pitchView, studio.getSynth, padHold)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled)
 
@@ -327,12 +333,31 @@ export function PitchCanvas({
       const primary = midi === reference
       const guided = isGuide(midi)
       const isC = midi % 12 === 0
+      const notePc = ((midi % 12) + 12) % 12
       const inScale = scale.kind !== 'off' && isNoteInScale(midi, scale.rootMidi, scale.kind)
+      const matchingChords = chordHighlights?.length
+        ? chordHighlights.filter(chord => chord.pitchClasses.includes(notePc)) : undefined
       if (inScale) {
         const tonic = (midi - scale.rootMidi) % 12 === 0
         context.globalAlpha = tonic ? 0.52 : 0.27
         context.fillStyle = tonic ? theme.highlight : theme.lilac
         context.fillRect(left, y - 2, tip - left, 4)
+      }
+      if (matchingChords && matchingChords.length) {
+        const primaryChord = matchingChords[0]
+        const isRoot = matchingChords.some(c => c.rootPc === notePc)
+        context.fillStyle = chordSlotColors[primaryChord.colorSlot]
+        context.globalAlpha = isRoot ? 0.24 : 0.13
+        context.fillRect(left, y - (isRoot ? 2.2 : 1.3), tip - left, isRoot ? 4.4 : 2.6)
+        context.globalAlpha = 0.92
+        matchingChords.forEach((chord, idx) => {
+          context.fillStyle = chordSlotColors[chord.colorSlot]
+          const r = chord.rootPc === notePc ? 3.2 : 2.3
+          context.beginPath()
+          context.arc(tip - 5 - idx * 6.5, y, r, 0, Math.PI * 2)
+          context.fill()
+        })
+        context.globalAlpha = 1
       }
       context.beginPath()
       context.moveTo(left, y)
@@ -402,8 +427,8 @@ export function PitchCanvas({
       }
       context.fillStyle = label.isC && !label.guided ? theme.accent
         : label.guided || label.inScale ? theme.text : theme.muted
-      // +0.8 px optical baseline shift centers uppercase note letters inside pill borders.
-      context.fillText(text, railCenter, y + 0.8)
+      // Scale optical baseline offset with font size so small C4 pills stay centered too.
+      context.fillText(text, railCenter, y + (step < 10 ? 0.2 : 0.55))
     }
     context.font = '600 11px system-ui, sans-serif'
 
@@ -566,7 +591,16 @@ export function PitchCanvas({
         : copy.note(Math.round(live.midi))
       const label = arrow + noteText
       const octave = match?.isOctaveMatch ? match.octaveOffset : 0
-      const message = octave ? label + ' · ' + t.octaveMatch(octave) : label
+      const rawMessage = octave ? label + ' · ' + t.octaveMatch(octave) : label
+      // Gentle label hysteresis stops the floating note badge from flickering unreadably.
+      if (rawMessage !== stableBadge.current.text) {
+        if (now >= stableBadge.current.until || !stableBadge.current.text) {
+          stableBadge.current = { text: rawMessage, until: now + badgeHoldMs }
+        }
+      } else {
+        stableBadge.current.until = now + badgeHoldMs
+      }
+      const message = stableBadge.current.text || rawMessage
       const textWidth = context.measureText(message).width + 16
       const x = Math.max(left, tip - textWidth - 10)
       const badgeAnchor = Math.max(top, Math.min(bottom, y))
@@ -620,6 +654,13 @@ export function PitchCanvas({
       context.globalAlpha = 1
       const padColor = colorFor(held.morph)
       drawHead(context, hx, hy, 5.5 + held.motion * 3.5, Math.min(1, 0.72 + held.morph * 0.2 + held.motion * 0.35), padColor)
+      if (held.pinned) {
+        context.strokeStyle = theme.text
+        context.lineWidth = 1.6
+        context.beginPath()
+        context.arc(hx, hy, 9.5, 0, Math.PI * 2)
+        context.stroke()
+      }
       const noteText = settings.tuning === '12-edo' || settings.tuning === 'ribbon'
         ? copy.note(Math.round(held.midi))
         : formatMicrotonalNote(held.midi, settings.tuning, settings.notation, settings.tuningRootMidi).replace(/\s*[+−-]\d+\s*ct$/, '')

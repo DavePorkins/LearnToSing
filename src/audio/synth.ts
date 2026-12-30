@@ -78,8 +78,9 @@ function holdAutomation(param: AudioParam, at: number, value: number, ramping: b
 }
 
 function bassLevel(midi: number) {
-  // Reinforce bass with audible harmonics on small speakers; taper through F#3.
-  return 0.85 * Math.sqrt(Math.max(0, Math.min(1, (54 - midi) / 18)))
+  // Smooth bass reinforcement for small speakers without an abrupt cliff at F#3.
+  const t = Math.max(0, Math.min(1, (54 - midi) / 18))
+  return 0.85 * (t ** 0.85)
 }
 
 function registerLevel(midi: number) {
@@ -109,9 +110,9 @@ export class ReferenceSynth {
     rumbleFilter.type = 'highpass'
     rumbleFilter.frequency.value = 48
     rumbleFilter.Q.value = 1 / Math.SQRT2
-    // The added harmonics keep low notes audible on small speakers.
+    // Warm 2nd & 3rd bass harmonics (trimmed 4th/5th prevents rattle on low chords).
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(6),
-      new Float32Array([0, 0, 0.52, 0.43, 0.20, 0.08]), { disableNormalization: true })
+      new Float32Array([0, 0, 0.52, 0.41, 0.06, 0.01]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
     limiter.threshold.value = -2
     limiter.knee.value = 14
@@ -377,14 +378,12 @@ export class ReferenceSynth {
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
-    // Instrument-tailored companion: SoftPad uses a lush +5 ct unison chorus pair; Organ adds crisp 2' upper harmonic;
-    // Piano/Sine add clean +2.5 ct octave shimmer.
-    const padShimmer = isPad ? this.context.createOscillator() : undefined
-    const padShimmerGain = isPad ? this.context.createGain() : undefined
+    // Subtle unison chorus warmth only for softPad; Piano/Organ/Sine stay crystal-pure without buzz.
+    const padShimmer = isPad && timbre === 'softPad' ? this.context.createOscillator() : undefined
+    const padShimmerGain = isPad && timbre === 'softPad' ? this.context.createGain() : undefined
     if (padShimmer && padShimmerGain && padProfile) {
-      padShimmer.type = timbre === 'softPad' ? 'triangle' : 'sine'
-      const companionRatio = timbre === 'softPad' ? 1.0029 : timbre === 'organ' ? 4 : 2 * 1.00145
-      padShimmer.frequency.value = frequency * companionRatio
+      padShimmer.type = 'sine'
+      padShimmer.frequency.value = frequency * 1.002
       padShimmerGain.gain.value = padProfile.shimmerGain
       padShimmer.connect(padShimmerGain).connect(filter ?? envelope)
     }

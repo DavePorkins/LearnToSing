@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { DiatonicChord } from '../audio/chords'
 import { ClipStudio } from './ClipStudio'
 import type { ClipSession } from './ClipStudio'
 import { MicrotonalKeyboard } from './MicrotonalKeyboard'
@@ -22,6 +23,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   const [octaveRequest, requestOctave] = useState<{ octave: number }>()
   const [pianoOpen, setPianoOpen] = useState(true)
   const [detectedMidis, setDetectedMidis] = useState<readonly number[]>([])
+  const [chordHighlights, setChordHighlights] = useState<readonly DiatonicChord[]>([])
   useEffect(() => {
     if (studio.musicMode && (target !== undefined || starting)) trainer.stop()
   }, [studio.musicMode, target, starting, trainer])
@@ -41,7 +43,8 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       octaveAware={studio.settings.vocalRange.octaveAware} visible={visible}
       trainer={studio.musicMode || !studio.trainerOpen ? undefined : trainer} trainerStatus={trainerStatus}
       onDetectedMidis={setDetectedMidis} importStatus={importStatus} onImport={onImport}
-      pianoOpen={pianoOpen} onTogglePiano={() => setPianoOpen(!pianoOpen)} padBlocked={blocked} />
+      pianoOpen={pianoOpen} onTogglePiano={() => setPianoOpen(!pianoOpen)} padBlocked={blocked}
+      padHold={trainer.config.sustain && activeTarget === undefined} chordHighlights={chordHighlights} />
     {(pianoOpen || studio.trainerOpen) && <div className="studio-deck">
       {studio.trainerOpen && <Trainer studio={studio} trainer={trainer} />}
       {pianoOpen && (studio.settings.tuning !== '12-edo'
@@ -59,6 +62,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
           trainerActive={activeTarget !== undefined}
           onRootChange={trainer.setRoot}
+          onChordHighlights={setChordHighlights}
           custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />)}
     </div>}

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { diatonicChords, formatChordLabel, identifyChord } from '../audio/chords'
-import type { KeyMode } from '../audio/chords'
+import type { DiatonicChord, KeyMode } from '../audio/chords'
 import { timbres } from '../audio/synth'
 import type { ReferenceSynth } from '../audio/synth'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
@@ -21,10 +21,11 @@ interface KeyPress {
 }
 
 export function PianoBar({
-  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, detectedMidis,
+  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, detectedMidis,
 }: {
   studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
+  onChordHighlights?: (chords: readonly DiatonicChord[]) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
   octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
@@ -41,6 +42,7 @@ export function PianoBar({
   const [heldMidis, setHeldMidis] = useState<number[]>([])
   const [pressed, setPressed] = useState<number[]>([])
   const [chordsOpen, setChordsOpen] = useState(false)
+  const [pickingKey, setPickingKey] = useState(false)
   const [chordRootPc, setChordRootPc] = useState(0)
   const [chordMode, setChordMode] = useState<KeyMode>('major')
   const [activeChordIdx, setActiveChordIdx] = useState<number[]>([])
@@ -54,15 +56,18 @@ export function PianoBar({
     ? copy.note(pianoNoteInOctave(12, baseOctave)) + '–' + (baseOctave + 1)
     : copy.note(pianoNoteInOctave(12, octave))
   const theoryChords = useMemo(() => diatonicChords(60 + chordRootPc, chordMode), [chordRootPc, chordMode])
-  const soundingMidis = useMemo(() => {
-    const all = new Set<number>([...pressed, ...heldMidis])
-    if (detectedMidis) {
-      for (const midi of detectedMidis) all.add(Math.round(midi))
-    }
-    return Array.from(all)
-  }, [pressed, heldMidis, detectedMidis])
-  const liveChord = useMemo(() => identifyChord(soundingMidis, settings.notation, settings.language),
-    [soundingMidis, settings.notation, settings.language])
+  const visibleHighlights = useMemo(
+    () => chordsOpen ? activeChordIdx.map(index => theoryChords[index]).filter((c): c is DiatonicChord => Boolean(c)) : [],
+    [chordsOpen, activeChordIdx, theoryChords],
+  )
+  useEffect(() => {
+    onChordHighlights?.(visibleHighlights)
+  }, [onChordHighlights, visibleHighlights])
+  useEffect(() => () => onChordHighlights?.([]), [onChordHighlights])
+  // Only identify chords from deliberate keyboard presses/latches — never noisy room mic jitter.
+  const keyboardMidis = useMemo(() => Array.from(new Set([...pressed, ...heldMidis])), [pressed, heldMidis])
+  const liveChord = useMemo(() => identifyChord(keyboardMidis, settings.notation, settings.language),
+    [keyboardMidis, settings.notation, settings.language])
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 720px)')
@@ -178,6 +183,10 @@ export function PianoBar({
 
   async function press(midi: number, id: string, discrete = false) {
     if (blocked || keys.current.has(id)) return
+    if (pickingKey) {
+      setChordRootPc(((midi % 12) + 12) % 12)
+      setPickingKey(false)
+    }
     studio.setReference(midi)
     onRootChange?.(midi)
     custom?.toggle(midi)
@@ -275,6 +284,34 @@ export function PianoBar({
     setPressed(Array.from(keys.current.values()).filter(value => !value.ended).map(value => value.midi))
   }
 
+  async function triggerChord(chord: DiatonicChord, turningOn: boolean) {
+    const chordMidis = chord.pitchClasses.map((pc, idx) => {
+      const base = firstMidi + pc
+      return idx > 0 && base < firstMidi + chord.rootPc ? base + 12 : base
+    })
+    if (hold && !trainerActive) {
+      if (!turningOn) {
+        for (const midi of chordMidis) stopHeld(midi)
+        return
+      }
+      const reference = await studio.getSynth()
+      if (!reference) return
+      for (const midi of chordMidis) {
+        if (heldRef.current.has(midi)) continue
+        const entry = { midi, reference }
+        heldRef.current.set(midi, entry)
+        reference.noteOn(midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
+      }
+      rebalancePressed()
+      setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
+      return
+    }
+    if (!turningOn) return
+    const reference = await studio.getSynth()
+    if (!reference) return
+    for (const midi of chordMidis) reference.playNote(midi, 0.72)
+  }
+
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
     const targetKey = midi === target
@@ -324,7 +361,8 @@ export function PianoBar({
       onClick={event => {
         if (blocked) return
         if (event.detail === 0) void press(midi, 'activation-' + midi, true)
-      }}>
+      }}
+      onContextMenu={event => event.preventDefault()}>
       {chordDots.length > 0 && <span className="chord-dots" aria-hidden="true">
         {chordDots.map(chord => <span key={chord.roman} className="chord-dot"
           data-slot={chord.colorSlot} data-root={chord.rootPc === notePc || undefined} />)}
@@ -368,7 +406,8 @@ export function PianoBar({
       <button type="button" className="studio-pill chords-toggle" aria-label={t.chords} aria-pressed={chordsOpen}
         onClick={() => {
           setChordsOpen(open => {
-            if (!open && !activeChordIdx.length) setActiveChordIdx([0, 1, 2])
+            if (open) setPickingKey(false)
+            if (!open && !activeChordIdx.length) setActiveChordIdx([0])
             return !open
           })
         }}>{liveChord ? liveChord.name : t.chords}</button>
@@ -381,36 +420,29 @@ export function PianoBar({
           {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
         </select>
       </div>
-      <button type="button" className="studio-pill speaker-pill" aria-pressed={settings.referenceMuted}
-        aria-label={settings.referenceMuted ? t.unmuteReference : t.muteReference}
-        title={settings.referenceMuted ? t.unmuteReference : t.muteReference}
-        onClick={() => studio.updateSettings({ referenceMuted: !settings.referenceMuted })}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 9h4l5-4v14l-5-4H3z" />
-          {settings.referenceMuted ? <path d="m16 9 5 6m0-6-5 6" />
-            : <path d="M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />}
-        </svg>
-      </button>
     </div>
     {chordsOpen && <div className="chord-strip" role="group" aria-label={t.chords}>
-      <div className="studio-select chord-key-select">
-        <select aria-label={t.chordKey} value={chordRootPc}
-          onChange={event => setChordRootPc(Number(event.currentTarget.value))}>
-          {Array.from({ length: 12 }, (_, pc) => <option key={pc} value={pc}>{copy.pitchClass(60 + pc)}</option>)}
-        </select>
-      </div>
-      <button type="button" className="studio-pill chord-mode-pill" aria-pressed={chordMode === 'minor'}
+      <button type="button" className="studio-pill chord-key-pill" aria-pressed={pickingKey}
+        title={t.chordKey} onClick={() => setPickingKey(value => !value)}>
+        {pickingKey ? t.pickChordKey : copy.pitchClass(60 + chordRootPc)}
+      </button>
+      <button type="button" className="studio-pill chord-mode-switch"
         onClick={() => setChordMode(mode => mode === 'major' ? 'minor' : 'major')}>
-        {t.scales[chordMode]}
+        <span data-current={chordMode === 'major'}>{t.scales.major}</span>
+        <span aria-hidden="true">/</span>
+        <span data-current={chordMode === 'minor'}>{t.scales.minor}</span>
       </button>
       {theoryChords.map((chord, index) => {
         const on = activeChordIdx.includes(index)
         return <button key={chord.roman} type="button" className="studio-pill chord-pill"
           data-slot={chord.colorSlot} aria-pressed={on}
-          onClick={() => setActiveChordIdx(current => on ? current.filter(i => i !== index) : [...current, index])}>
+          onClick={() => {
+            const turningOn = !on
+            setActiveChordIdx(current => turningOn ? [...current, index] : current.filter(i => i !== index))
+            void triggerChord(chord, turningOn)
+          }}>
           <span className="chord-dot" data-slot={chord.colorSlot} aria-hidden="true" />
-          <span>{chord.roman} · {formatChordLabel(chord, settings.notation, settings.language)}</span>
+          <span>{chord.roman} {formatChordLabel(chord, settings.notation, settings.language)}</span>
         </button>
       })}
     </div>}

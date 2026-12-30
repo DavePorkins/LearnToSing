@@ -5,7 +5,7 @@ describe('chords and music theory helpers', () => {
   it('returns I, IV, V, vi for C major and i, iv, v, III for A minor', () => {
     const cMajor = diatonicChords(60, 'major')
     expect(cMajor.map(c => c.roman)).toEqual(['I', 'IV', 'V', 'vi'])
-    expect(cMajor.map(c => formatChordLabel(c, 'international', 'de'))).toEqual(['C-Dur', 'F-Dur', 'G-Dur', 'A-Moll'])
+    expect(cMajor.map(c => formatChordLabel(c, 'international', 'de'))).toEqual(['C', 'F', 'G', 'Am'])
     expect(cMajor[0].pitchClasses).toEqual([0, 4, 7])
     expect(cMajor[1].pitchClasses).toEqual([5, 9, 0])
     expect(cMajor[2].pitchClasses).toEqual([7, 11, 2])
@@ -13,7 +13,7 @@ describe('chords and music theory helpers', () => {
 
     const aMinor = diatonicChords(57, 'minor')
     expect(aMinor.map(c => c.roman)).toEqual(['i', 'iv', 'v', 'III'])
-    expect(aMinor.map(c => formatChordLabel(c, 'german', 'de'))).toEqual(['A-Moll', 'D-Moll', 'E-Moll', 'C-Dur'])
+    expect(aMinor.map(c => formatChordLabel(c, 'german', 'de'))).toEqual(['Am', 'Dm', 'Em', 'C'])
   })
 
   it('identifies live fifths, octaves, major/minor triads, and inversions with B/H notation', () => {

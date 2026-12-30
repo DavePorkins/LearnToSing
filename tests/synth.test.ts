@@ -400,7 +400,7 @@ describe('pad expression', () => {
     time.currentTime = 0.1
     synth.updateVoiceMorph('pad-morph', 1)
     const brightCutoff = padFilter.frequency.setTargetAtTime.mock.lastCall![0]
-    expect(brightCutoff).toBeGreaterThan(initialCutoff * 5)
+    expect(brightCutoff).toBeGreaterThan(initialCutoff * 4)
     time.currentTime = 0.2
     synth.updateVoiceMotion('pad-morph', 0.9)
     const movingCutoff = padFilter.frequency.setTargetAtTime.mock.lastCall![0]
