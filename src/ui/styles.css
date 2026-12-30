@@ -389,7 +389,7 @@ button.studio-pill.stop-pill::before {
 .octave-island .step-pill { width: 34px; min-width: 34px; }
 .octave-island .current-octave { width: auto; min-width: 44px; padding-inline: 7px; }
 .keyboard {
-  position: relative; width: 100%; height: clamp(76px, 14.5dvh, 160px);
+  position: relative; width: 100%; height: clamp(64px, 11.5dvh, 122px);
   isolation: isolate; border-top: 2px solid color-mix(in srgb, var(--accent) 54%, var(--border)); border-radius: 4px 4px 10px 10px;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
@@ -405,12 +405,12 @@ button.studio-pill.stop-pill::before {
 .black-key {
   left: calc(var(--key-position) * 100% / var(--white-keys)); transform: translateX(-50%); top: 0; z-index: 1;
   width: clamp(44px, calc(60% / var(--white-keys)), 84px);
-  height: min(52%, calc(100% - 46px)); color: var(--blackKeyText); font-size: .75rem;
+  height: min(58%, calc(100% - 30px)); color: var(--blackKeyText); font-size: .75rem;
   background: linear-gradient(var(--blackKeyTop), var(--blackKeyBottom)); border-color: var(--blackKeyTop);
 }
 @media (max-width: 719px) {
   .keyboard[data-octaves="2"] .piano-key { min-width: 0; font-size: .62rem; }
-  .keyboard[data-octaves="2"] .black-key { width: calc(62% / var(--white-keys)); height: 48%; font-size: .54rem; }
+  .keyboard[data-octaves="2"] .black-key { width: calc(62% / var(--white-keys)); height: 52%; font-size: .54rem; }
 }
 .chords-toggle { flex: 0 1 auto; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
 .chord-strip {

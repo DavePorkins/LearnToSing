@@ -191,7 +191,7 @@ export class AudioEngine {
     return context
   }
 
-  /** Entry auto-start never prompts for permission and never waits on blocked autoplay. */
+  /** Entry auto-start that never prompts for permission and never waits on blocked autoplay. */
   async startMicIfAlreadyPermitted(): Promise<'started' | 'gesture-needed' | 'not-permitted'> {
     const generation = this.generation
     const permission = await navigator.permissions?.query({ name: 'microphone' }).catch(() => undefined)
@@ -201,6 +201,78 @@ export class AudioEngine {
       if (context.state !== 'running') return 'gesture-needed'
       return await this.startMic(true) ? 'started' : 'not-permitted'
     } catch { return 'not-permitted' }
+  }
+
+  /**
+   * Entry auto-start: asks for microphone permission immediately on first visit / Incognito
+   * (unless already explicitly denied), activates right away when audio playback is unlocked,
+   * or arms seamless first-tap activation on strict autoplay-blocked browsers.
+   */
+  async startMicOnEntry(): Promise<'started' | 'gesture-needed' | 'denied' | 'unavailable'> {
+    if (this.state === 'on') return 'started'
+    if (this.state === 'starting' || document.hidden) return 'gesture-needed'
+    if (!navigator.mediaDevices?.getUserMedia) return 'unavailable'
+    const permission = await navigator.permissions?.query({ name: 'microphone' }).catch(() => undefined)
+    if (permission?.state === 'denied') return 'denied'
+    if (document.hidden) return 'gesture-needed'
+    const generation = ++this.generation
+    const { referenceFilter, inputDeviceId } = this.options
+    this.emitState('starting')
+    const abortStart = (media?: MediaStream) => {
+      media?.getTracks().forEach(track => track.stop())
+      if (generation === this.generation) this.emitState('off')
+    }
+    let stream: MediaStream | undefined
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: { ideal: 1 },
+          echoCancellation: referenceFilter === 'aec',
+          noiseSuppression: false,
+          autoGainControl: false,
+          ...(inputDeviceId ? { deviceId: { ideal: inputDeviceId } } : {}),
+        },
+      })
+      if (generation !== this.generation || document.hidden) {
+        abortStart(media)
+        return 'gesture-needed'
+      }
+      stream = media
+      const context = this.ensureContext()
+      if (context.state !== 'running') {
+        await Promise.race([
+          context.resume().catch(() => undefined),
+          new Promise<void>(resolve => setTimeout(resolve, 400)),
+        ])
+      }
+      if (generation !== this.generation || document.hidden || context.state !== 'running') {
+        abortStart(stream)
+        return 'gesture-needed'
+      }
+      this.moduleLoad ??= context.audioWorklet.addModule(pitchWorkletUrl).catch(error => {
+        this.moduleLoad = undefined
+        throw error
+      })
+      await this.moduleLoad
+      if (generation !== this.generation || document.hidden) {
+        abortStart(stream)
+        return 'gesture-needed'
+      }
+      const track = media.getAudioTracks()[0]
+      if (!track || track.readyState !== 'live' || context.state !== 'running') {
+        abortStart(stream)
+        return 'gesture-needed'
+      }
+      this.connectMic(context, media, track)
+      this.emitState('on')
+      return 'started'
+    } catch (error) {
+      abortStart(stream)
+      if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')) {
+        return 'denied'
+      }
+      return 'gesture-needed'
+    }
   }
 
   /** Call from the user gesture, before awaiting media permission or any other work. */

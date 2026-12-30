@@ -48,12 +48,12 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 
 const harmonics = {
   sine: [1],
-  softPad: [0.92, 0.05, 0.14, 0.015],
+  softPad: [0.56, 0.34, 0.34, 0.11],
   warmPiano: [0.84, 0.28, 0.09, 0.025],
-  organ: [0.64, 0.44, 0.30, 0.22],
+  organ: [0.62, 0.26, 0.20],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.64, organ: 0.50 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -93,12 +93,12 @@ function registerLevel(midi: number) {
   return 10 ** ((bassLift - trebleCut) / 20)
 }
 
-/** Synthesize a velvety 0.42s wooden soundboard / studio room impulse (zero comb resonance). */
-function buildStudioImpulse(context: AudioContext): AudioBuffer {
+/** Synthesize a velvety wooden soundboard / studio room or lush concert-hall impulse. */
+function buildStudioImpulse(context: AudioContext, durationSec = 0.58, decayRate = 4.9, brightness = 0.26): AudioBuffer {
   const rate = context.sampleRate || 48000
-  const length = Math.round(rate * 0.42)
+  const length = Math.round(rate * durationSec)
   const buffer = context.createBuffer(2, length, rate)
-  let seed = 0x51a7c3
+  let seed = 0x51a7c3 ^ Math.round(durationSec * 1000)
   const nextRand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0
     return (seed / 0xffffffff) * 2 - 1
@@ -108,11 +108,11 @@ function buildStudioImpulse(context: AudioContext): AudioBuffer {
     let lp = 0
     for (let i = 0; i < length; i++) {
       const t = i / length
-      // Gentle pre-delay swell into smooth exponential studio decay + progressive high-frequency damping.
-      const env = Math.min(1, i / (rate * 0.006)) * Math.exp(-t * 5.8)
-      const alpha = 0.24 - 0.16 * t
+      // Gentle pre-delay swell into smooth exponential hall decay + progressive high-frequency damping.
+      const env = Math.min(1, i / (rate * 0.010)) * Math.exp(-t * decayRate)
+      const alpha = brightness - (brightness * 0.65) * t
       lp += alpha * (nextRand() - lp)
-      data[i] = lp * env * 0.9
+      data[i] = lp * env * 0.92
     }
   }
   return buffer
@@ -121,8 +121,11 @@ function buildStudioImpulse(context: AudioContext): AudioBuffer {
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly reverbSend?: GainNode
+  private readonly hallSend?: GainNode
   private readonly pianoBank: PianoSampleBank
   private readonly bassHarmonics: PeriodicWave
+  private readonly padWave: PeriodicWave
+  private readonly organWave: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
   private drone?: Drone
@@ -144,6 +147,12 @@ export class ReferenceSynth {
     // Warm 2nd & 3rd bass harmonics (trimmed 4th/5th prevents rattle on low chords).
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(6),
       new Float32Array([0, 0, 0.52, 0.41, 0.06, 0.01]), { disableNormalization: true })
+    // Lush 12-harmonic bowed-string / velvet analog pad waveform (rich odd+even warmth).
+    this.padWave = context.createPeriodicWave(new Float32Array(13),
+      new Float32Array([0, 1.0, 0.54, 0.36, 0.25, 0.17, 0.12, 0.08, 0.055, 0.035, 0.022, 0.014, 0.008]))
+    // Authentic cathedral pipe-organ drawbar registration (8', 4', 2 2/3', 2', 1 3/5', 1 1/3', 1').
+    this.organWave = context.createPeriodicWave(new Float32Array(13),
+      new Float32Array([0, 0.82, 0.54, 0.34, 0.42, 0.14, 0.20, 0.03, 0.16, 0.04, 0.05, 0.02, 0.04]))
     const limiter = context.createDynamicsCompressor()
     // Transparent safety ceiling only — never squash single notes or low bass cycles into a "motor" buzz!
     limiter.threshold.value = -1
@@ -155,16 +164,22 @@ export class ReferenceSynth {
     headroom.gain.value = 0.86
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
 
-    // Optional studio soundboard convolution (active in real browsers; safely skipped in minimal mock contexts).
+    // Studio recital-room soundboard reverb (Piano) + lush 1.15 s stereo cathedral hall (Strings Pad & Pipe Organ).
     if (typeof context.createConvolver === 'function' && typeof context.createBuffer === 'function'
       && typeof context.createBufferSource === 'function') {
       const convolver = context.createConvolver()
-      convolver.buffer = buildStudioImpulse(context)
+      convolver.buffer = buildStudioImpulse(context, 0.58, 4.9, 0.26)
       const reverbSend = context.createGain()
-      // Subtle acoustic air without comb-beating on sustained drones.
-      reverbSend.gain.value = 0.09
+      reverbSend.gain.value = 0.14
       reverbSend.connect(convolver).connect(this.output)
       this.reverbSend = reverbSend
+
+      const hallConvolver = context.createConvolver()
+      hallConvolver.buffer = buildStudioImpulse(context, 1.15, 4.2, 0.30)
+      const hallSend = context.createGain()
+      hallSend.gain.value = 0.34
+      hallSend.connect(hallConvolver).connect(this.output)
+      this.hallSend = hallSend
     }
     this.pianoBank = new PianoSampleBank(context)
     this.pianoBank.ensureLoaded()
@@ -221,7 +236,7 @@ export class ReferenceSynth {
   noteOn(midi: number, id = String(midi), sustained = false, level = 1, morph?: number) {
     this.noteOff(midi, id)
     const voice = this.createVoice(midi, this.timbre, sustained, undefined, false, level, morph)
-    const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.16 : 0)
+    const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.26 : 0)
     this.voices.set(id, { voice, releaseAt, sustained })
   }
 
@@ -237,8 +252,8 @@ export class ReferenceSynth {
       const replacement = this.createSampledPianoVoice(midi, pressed.sustained, voice.level, voice.morph, 0, 0.008)
       if (replacement) {
         this.transient.add(voice)
-        // Lush 0.65 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
-        voice.release(this.context.currentTime, 0.65)
+        // Lush 0.95 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
+        voice.release(this.context.currentTime, 0.95)
         pressed.voice = replacement
         return
       }
@@ -388,7 +403,7 @@ export class ReferenceSynth {
     source.playbackRate.value = baseRate
     if (useLoop) {
       source.loop = true
-      source.loopStart = pianoSustainLoopStartSec
+      source.loopStart = sample.loopStartSec ?? pianoSustainLoopStartSec
       source.loopEnd = buffer.duration
     }
     const envelope = this.context.createGain()
@@ -459,8 +474,9 @@ export class ReferenceSynth {
         }
         voice.reportReference()
       },
-      release: (at = this.context.currentTime, fade = 0.42) => {
-        const end = at + Math.max(minRelease, fade)
+      release: (at = this.context.currentTime, fade = 0.95) => {
+        const dur = Math.max(minRelease, fade)
+        const end = at + dur
         if (end + stopPadding >= stopAt) return
         const ramping = at > releaseAt
         const previousEnd = stopAt - stopPadding
@@ -468,6 +484,10 @@ export class ReferenceSynth {
         holdAutomation(releaseGate.gain, at, releaseLevel, ramping)
         releaseAt = at
         stopAt = end + stopPadding
+        // Natural acoustic grand-piano string decay curve (smooth exponential feel, never an abrupt chop).
+        if (dur >= 0.20) {
+          releaseGate.gain.linearRampToValueAtTime(releaseLevel * 0.34, at + dur * 0.35)
+        }
         releaseGate.gain.linearRampToValueAtTime(0, end)
         try { source.stop(stopAt) } catch { /* already stopped */ }
         voice.reportReference()
@@ -498,8 +518,8 @@ export class ReferenceSynth {
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
     const attackTime = attack ?? (isPad
-      ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.010 : 0.022)
-      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.010 : minRamp)
+      ? (timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : 0.022)
+      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
     const amplitude = isPad ? voiceLevels[timbre] * 0.82 : activeSustain ? 0.48 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -528,7 +548,7 @@ export class ReferenceSynth {
     if (filter) {
       filter.type = 'lowpass'
       filter.frequency.value = padProfile ? padProfile.cutoff : Math.max(650, frequency * 2.4)
-      filter.Q.value = padProfile ? padProfile.q : 0.4
+      filter.Q.value = padProfile ? padProfile.q : 0.85
       filter.connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -542,9 +562,10 @@ export class ReferenceSynth {
     let voiceLevel = Math.max(0, Math.min(1, level))
     expression.gain.value = voiceLevel * (padProfile?.motionLift ?? 1)
     envelope.connect(releaseGate).connect(registerGain).connect(expression).connect(this.output)
-    // Route acoustic instruments gently into the studio soundboard reverb; keep pure sine 100% dry!
-    if (this.reverbSend && timbre !== 'sine' && !activeSustain) {
-      expression.connect(this.reverbSend)
+    // Route Strings Pad & Cathedral Organ into the lush 1.15 s stereo hall; Piano into recital room; keep Sine 100% dry!
+    if (!activeSustain) {
+      if ((timbre === 'softPad' || timbre === 'organ') && this.hallSend) expression.connect(this.hallSend)
+      else if (timbre === 'warmPiano' && this.reverbSend) expression.connect(this.reverbSend)
     }
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
@@ -556,8 +577,21 @@ export class ReferenceSynth {
     const partials = spectrum.map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
-      // Exact harmonic multiples prevent artificial beating ("Wummern") against the bass oscillator.
-      oscillator.frequency.value = frequency * (padMults ? padMults[i] : i + 1)
+      if (!isPad && !activeSustain && timbre === 'softPad') {
+        // Lush bowed-string / velvet analog chorus ensemble: center + ±7.5 ct detuned ranks + airy octave shimmer.
+        const ratios = [1, 2 ** (-7.5 / 1200), 2 ** (7.5 / 1200), 2 * (2 ** (3 / 1200))]
+        oscillator.frequency.value = frequency * (ratios[i] ?? (i + 1))
+        if (i < 3) oscillator.setPeriodicWave(this.padWave)
+      } else if (!isPad && !activeSustain && timbre === 'organ') {
+        // Cathedral pipe organ: Principal+Mixture chest + Voix Céleste rank (+4.5 ct) + 16' Bourdon sub-octave!
+        const subRatio = midi >= 48 ? 0.5 : 2
+        const ratios = [1, 2 ** (4.5 / 1200), subRatio]
+        oscillator.frequency.value = frequency * (ratios[i] ?? (i + 1))
+        if (i < 2) oscillator.setPeriodicWave(this.organWave)
+      } else {
+        // Exact harmonic multiples prevent artificial beating ("Wummern") against the bass oscillator.
+        oscillator.frequency.value = frequency * (padMults ? padMults[i] : i + 1)
+      }
       if (isPad && timbre === 'warmPiano' && i > 0) {
         const bloom = Math.min(1, amplitude * 1.55 + 0.04 / i)
         gain.gain.value = bloom
@@ -687,7 +721,7 @@ export class ReferenceSynth {
         for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget)
         voice.reportReference()
       },
-      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.22 : timbreFade) => {
+      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.78 : timbre === 'organ' ? 0.18 : timbreFade) => {
         const end = at + Math.max(minRelease, fade)
         if (end + stopPadding >= stopAt) return
         // The separate release gain leaves the attack and decay continuous.

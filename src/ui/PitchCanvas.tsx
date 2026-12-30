@@ -134,6 +134,7 @@ export function PitchCanvas({
   const trace = useRef(new SynthTrace())
   const stableBadge = useRef<{ text: string; until: number }>({ text: '', until: 0 })
   const padLabelY = useRef(new Map<number, number>())
+  const padTuneGlow = useRef(new Map<number, number>())
 
   function adjustPitch(range: PitchView) {
     pitchView.current = range
@@ -658,8 +659,10 @@ export function PitchCanvas({
     const heldVoices = Array.from(pad.voices.current.values())
     const activeTraceIds = new Set(heldVoices.map(v => v.traceId))
     for (const id of padLabelY.current.keys()) if (!activeTraceIds.has(id)) padLabelY.current.delete(id)
+    for (const id of padTuneGlow.current.keys()) if (!activeTraceIds.has(id)) padTuneGlow.current.delete(id)
     const placedPills: Array<{ x: number; y: number; w: number; h: number }> = []
     const labelEase = 1 - Math.exp(-elapsed / 85)
+    const glowEase = 1 - Math.exp(-elapsed / 120)
     // Pass 1: draw solid subtle guide lines and smooth-gliding stacked Note·Hz / ±ct·±Hz badges.
     for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
@@ -718,11 +721,25 @@ export function PitchCanvas({
       const prevY = padLabelY.current.get(held.traceId)
       const pillY = prevY === undefined ? targetY : prevY + (targetY - prevY) * labelEase
       padLabelY.current.set(held.traceId, pillY)
+      const prevGlow = padTuneGlow.current.get(held.traceId) ?? (inTune ? 1 : 0)
+      const tuneGlow = prevGlow + ((inTune ? 1 : 0) - prevGlow) * glowEase
+      padTuneGlow.current.set(held.traceId, tuneGlow)
       placedPills.push({ x: pillX, y: pillY, w: pillW, h: pillH })
-      context.globalAlpha = 0.86
-      pill(context, pillX, pillY, pillW, pillH, inTune ? theme.highlight : theme.accent)
+      // Keep the pill's cohesive base color steady while gliding; indicate exact semitone lock with a gentle breathing rim.
+      context.globalAlpha = 0.88
+      pill(context, pillX, pillY, pillW, pillH, theme.accent)
+      if (tuneGlow > 0.02) {
+        context.globalAlpha = 0.14 * tuneGlow
+        pill(context, pillX, pillY, pillW, pillH, theme.highlight)
+        context.globalAlpha = 0.78 * tuneGlow
+        context.strokeStyle = theme.highlight
+        context.lineWidth = 1.5
+        context.beginPath()
+        context.roundRect(pillX + 0.75, pillY + 0.75, pillW - 1.5, pillH - 1.5, Math.min(pillH / 2, pillW / 2))
+        context.stroke()
+      }
       context.globalAlpha = 1
-      context.fillStyle = inTune ? theme.text : theme.accentText
+      context.fillStyle = theme.accentText
       context.textAlign = 'center'
       context.textBaseline = 'middle'
       context.font = '700 10.5px system-ui, sans-serif'
@@ -736,9 +753,18 @@ export function PitchCanvas({
     for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
       const hx = Math.max(left, Math.min(tip, held.x))
+      const tuneGlow = padTuneGlow.current.get(held.traceId) ?? 0
       context.save()
       const padColor = colorFor(held.morph)
       drawHead(context, hx, hy, 5.5 + held.motion * 3.5, Math.min(1, 0.72 + held.morph * 0.2 + held.motion * 0.35), padColor)
+      if (tuneGlow > 0.04 && !held.pinned) {
+        context.strokeStyle = theme.highlight
+        context.globalAlpha = 0.58 * tuneGlow
+        context.lineWidth = 1.4
+        context.beginPath()
+        context.arc(hx, hy, 8.6, 0, Math.PI * 2)
+        context.stroke()
+      }
       if (held.pinned) {
         context.strokeStyle = theme.canvas
         context.lineWidth = 3.2

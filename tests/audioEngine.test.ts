@@ -142,3 +142,16 @@ it('does not open a mic stream if a previously granted browser blocks automatic 
   expect(await new AudioEngine().startMicIfAlreadyPermitted()).toBe('gesture-needed')
   expect(request).not.toHaveBeenCalled()
 })
+
+it('prompts for microphone on fresh / incognito entry unless explicitly denied', async () => {
+  const deniedRequest = vi.fn()
+  vi.stubGlobal('document', { hidden: false })
+  vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'denied' }) }, mediaDevices: { getUserMedia: deniedRequest } })
+  expect(await new AudioEngine().startMicOnEntry()).toBe('denied')
+  expect(deniedRequest).not.toHaveBeenCalled()
+
+  const promptRequest = vi.fn(async () => { throw new DOMException('Denied', 'NotAllowedError') })
+  vi.stubGlobal('navigator', { permissions: { query: async () => ({ state: 'prompt' }) }, mediaDevices: { getUserMedia: promptRequest } })
+  expect(await new AudioEngine().startMicOnEntry()).toBe('denied')
+  expect(promptRequest).toHaveBeenCalledOnce()
+})

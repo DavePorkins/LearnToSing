@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pickNearestSample } from '../src/audio/pianoSampler'
+import { computeSustainLoopWindow, pickNearestSample } from '../src/audio/pianoSampler'
 
 describe('Yamaha C5 Salamander piano sampler selection', () => {
   const bank = [36, 42, 48, 54, 60, 66, 72, 78, 84, 96].map(rootMidi => ({ rootMidi }))
@@ -15,5 +15,15 @@ describe('Yamaha C5 Salamander piano sampler selection', () => {
 
   it('returns undefined when no samples have loaded yet', () => {
     expect(pickNearestSample(60, [])).toBeUndefined()
+  })
+
+  it('computes valid adaptive sustain loop windows for both short high notes (C6/C7) and long bass notes', () => {
+    for (const durationSec of [1.05, 1.7, 3.0, 5.2]) {
+      const win = computeSustainLoopWindow(durationSec)
+      expect(win).toBeDefined()
+      expect(win!.loopStartSec + win!.loopLenSec + win!.fadeSec).toBeLessThan(durationSec)
+      expect(win!.loopLenSec).toBeGreaterThanOrEqual(0.22)
+    }
+    expect(computeSustainLoopWindow(0.4)).toBeUndefined()
   })
 })

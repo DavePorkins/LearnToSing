@@ -368,11 +368,11 @@ export function useStudio(tab: Tab, checking: boolean) {
     return pending
   }
 
-  // Automatic entry is consent-preserving: only a previously granted browser
-  // permission may auto-start. Autoplay-blocked browsers wait for a real tap.
+  // Automatically request & activate the mic on studio entry (including Incognito / new users).
+  // If browser autoplay blocks AudioContext before a gesture, the very first tap finishes startup.
   const startEntryMic = useEffectEvent(() => {
     if (!settingsRef.current.autoMic || document.hidden || pendingMic.current) return
-    void engine.startMicIfAlreadyPermitted().then(result => {
+    void engine.startMicOnEntry().then(result => {
       if (result === 'gesture-needed' && settingsRef.current.autoMic) autoEntryGesture.current = true
     })
   })

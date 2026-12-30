@@ -234,7 +234,8 @@ export function PianoBar({
       return
     }
     if (discrete || key.ended) {
-      reference.playNote(key.midi, settings.timbre === 'warmPiano' ? 1.65 : 0.34)
+      const tapSec = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 1.6 : settings.timbre === 'organ' ? 1.1 : 0.75
+      reference.playNote(key.midi, tapSec)
       if (keys.current.get(id) === key) finish(id, true)
     } else {
       key.reference = reference
@@ -338,8 +339,9 @@ export function PianoBar({
     } else {
       clearStaggerTimers()
       const chordLevel = 1 / Math.sqrt(Math.max(1, allMidis.length))
+      const chordSec = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 2.0 : settings.timbre === 'organ' ? 1.4 : 1.0
       allMidis.forEach((midi, idx) => {
-        const timer = window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+        const timer = window.setTimeout(() => reference.playNote(midi, chordSec, undefined, undefined, chordLevel), idx * 14)
         staggerTimers.current.push(timer)
       })
     }
@@ -384,8 +386,9 @@ export function PianoBar({
     clearStaggerTimers()
     const chordLevel = 1 / Math.sqrt(Math.max(1, chordMidis.length))
     // Gentle 14 ms piano-hand roll prevents 3× simultaneous phase-peak speaker rattle ("scheppern").
+    const chordSec = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 2.0 : settings.timbre === 'organ' ? 1.4 : 1.0
     chordMidis.forEach((midi, idx) => {
-      const timer = window.setTimeout(() => reference.playNote(midi, settings.timbre === 'warmPiano' ? 1.75 : 0.92, undefined, undefined, chordLevel), idx * 14)
+      const timer = window.setTimeout(() => reference.playNote(midi, chordSec, undefined, undefined, chordLevel), idx * 14)
       staggerTimers.current.push(timer)
     })
   }
@@ -554,9 +557,9 @@ function TimbreIcon({ timbre }: { timbre: Timbre }) {
     </svg>
   }
   if (timbre === 'softPad') {
-    // Classic concert harp silhouette for lush string/pad sound.
+    // Lush layered ensemble waves for Warm Strings / Velvet Pad.
     return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M6 19V5c2.5 0 4 2.5 7 2.5S17 6 19 6l-5.5 13H6Z" /><path d="M9.5 7.5V19M12.5 8v11M15.5 7.3V14.5" strokeWidth="1.25" />
+      <path d="M3 9.5c3-3.5 6-3.5 9 0s6 3.5 9 0" /><path d="M3 14.5c3-3.5 6-3.5 9 0s6 3.5 9 0" opacity="0.65" />
     </svg>
   }
   if (timbre === 'organ') {
