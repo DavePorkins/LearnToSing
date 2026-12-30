@@ -38,6 +38,23 @@ interface PaletteTheme {
 }
 
 export const themes = {
+  bi: {
+    // Twilight (default): rich royal-cobalt, velvet orchid & electric rose.
+    light: {
+      bg: '#f2ecfa', panel: '#e8dff5', surface: '#faf7fe', border: '#c9b5e4', text: '#21183c', muted: '#56477c',
+      accent: '#9c1872', accentText: '#ffffff', lilac: '#dcd0f7', highlight: '#c9dafc', canvas: '#f7f3fc',
+      grid: '#dad0ee', trace: '#c91470', reference: '#2c50ba', glow: '#984ea8',
+      blackKeyTop: '#261f3f', blackKeyBottom: '#43386b', blackKeyText: '#f7f2ff',
+      logoWaveStart: '#c92478', logoWaveEnd: '#3b62c7',
+    },
+    dark: {
+      bg: '#17152b', panel: '#211e3b', surface: '#2c284f', border: '#4c447a', text: '#f5f0ff', muted: '#c0b6e0',
+      accent: '#f082c8', accentText: '#360e2c', lilac: '#35326b', highlight: '#273c75', canvas: '#1c1934',
+      grid: '#37325e', trace: '#ff6eb8', reference: '#8ca8ff', glow: '#d49eff',
+      blackKeyTop: '#232040', blackKeyBottom: '#3f396b', blackKeyText: '#f4edff',
+      logoWaveStart: '#f26bb2', logoWaveEnd: '#769aff',
+    },
+  },
   berry: {
     light: {
       bg: '#fff7f5', panel: '#fff0f5', surface: '#fffdfb', border: '#e8cad9', text: '#352039', muted: '#73536f',
@@ -134,23 +151,6 @@ export const themes = {
       grid: '#31445c', trace: '#f7a8bd', reference: '#82d7fa', glow: '#ffd6e2',
       blackKeyTop: '#223042', blackKeyBottom: '#3b506a', blackKeyText: '#f0f7ff',
       logoWaveStart: '#5bcefa', logoWaveEnd: '#f5a9b8',
-    },
-  },
-  bi: {
-    // Twilight: deep royal-cobalt, velvet orchid & electric rose.
-    light: {
-      bg: '#f8f6fc', panel: '#efeaf8', surface: '#ffffff', border: '#d5c7e8', text: '#251e40', muted: '#5d5282',
-      accent: '#9c1c72', accentText: '#ffffff', lilac: '#e2dbf8', highlight: '#d7e2ff', canvas: '#fcfaff',
-      grid: '#e4dcf2', trace: '#c71d73', reference: '#3054b8', glow: '#9b58a6',
-      blackKeyTop: '#272240', blackKeyBottom: '#443b6b', blackKeyText: '#f7f2ff',
-      logoWaveStart: '#c92478', logoWaveEnd: '#3b62c7',
-    },
-    dark: {
-      bg: '#17152b', panel: '#211e3b', surface: '#2c284f', border: '#4c447a', text: '#f5f0ff', muted: '#c0b6e0',
-      accent: '#f082c8', accentText: '#360e2c', lilac: '#35326b', highlight: '#273c75', canvas: '#1c1934',
-      grid: '#37325e', trace: '#ff6eb8', reference: '#8ca8ff', glow: '#d49eff',
-      blackKeyTop: '#232040', blackKeyBottom: '#3f396b', blackKeyText: '#f4edff',
-      logoWaveStart: '#f26bb2', logoWaveEnd: '#769aff',
     },
   },
   lesbian: {

@@ -176,7 +176,8 @@ export class ReferenceSynth {
       const convolver = context.createConvolver()
       convolver.buffer = buildStudioImpulse(context)
       const reverbSend = context.createGain()
-      reverbSend.gain.value = 0.18
+      // Subtle acoustic air without comb-beating on sustained drones.
+      reverbSend.gain.value = 0.09
       reverbSend.connect(convolver).connect(this.output)
       this.reverbSend = reverbSend
       this.hammerBuffer = buildHammerBuffer(context)
@@ -439,7 +440,7 @@ export class ReferenceSynth {
     if (this.reverbSend && timbre !== 'sine' && !activeSustain) {
       expression.connect(this.reverbSend)
     }
-    // Tactile felt-hammer strike + bell-like Rhodes tine shimmer on Piano notes (natural acoustic warmth).
+    // Tactile felt-hammer strike on Piano notes (natural wooden key-strike without sustained beating).
     if (this.hammerBuffer && timbre === 'warmPiano' && !activeSustain && !attack) {
       const hammer = this.context.createBufferSource()
       hammer.buffer = this.hammerBuffer
@@ -453,20 +454,6 @@ export class ReferenceSynth {
       if (this.reverbSend) hammerGain.connect(this.reverbSend)
       hammer.onended = () => { hammer.disconnect(); hammerFilter.disconnect(); hammerGain.disconnect() }
       hammer.start(now)
-    }
-    // Subtle lush bowed-string ensemble warmth exclusively on softPad (makes Pad sound like real strings/choir!).
-    const ensemble: OscillatorNode[] = []
-    if (this.reverbSend && timbre === 'softPad' && !activeSustain) {
-      for (const cents of [-4.5, 4.5]) {
-        const osc = this.context.createOscillator()
-        const g = this.context.createGain()
-        osc.frequency.value = frequency
-        osc.detune.setValueAtTime(cents, now)
-        g.gain.value = 0.24
-        osc.connect(g).connect(filter ?? envelope)
-        osc.start(now)
-        ensemble.push(osc)
-      }
     }
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
@@ -497,7 +484,8 @@ export class ReferenceSynth {
     if (bass && bassMix) {
       bass.frequency.value = frequency
       bass.setPeriodicWave(this.bassHarmonics)
-      bass.connect(bassMix).connect(envelope)
+      // Route bass through the SAME filter as partials so filter phase sweep never causes beating ("Wummern")!
+      bass.connect(bassMix).connect(filter ?? envelope)
     }
     let bassFrom = bassLevel(midi)
     let bassTarget = bassFrom
@@ -513,7 +501,6 @@ export class ReferenceSynth {
       oscillator.detune.setValueAtTime(0, now)
       oscillator.start(now)
     }
-    for (const osc of ensemble) oscillators.push(osc)
     let stopAt = Infinity
     let releaseAt = Infinity
     let releaseLevel = 1

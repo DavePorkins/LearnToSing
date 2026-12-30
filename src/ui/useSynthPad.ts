@@ -11,19 +11,22 @@ const pinHitRadiusPx = 28
 const maxPadVoices = 16
 
 /**
- * Gentle magnetic semitone well: helps you lock cleanly onto exact notes (0.0 ct / 0.0 Hz)
- * while preserving full micro-Hz flexibility between notes (and narrows when zoomed in close).
+ * True flat-center magnetic semitone well:
+ * - Inside the inner lock zone (±8 ct in wide view, narrowing to ±2.5 ct when zoomed close),
+ *   locks DEAD ON to exact `nearest` (0 ct · 0.0 Hz)!
+ * - Smoothly eases out to full continuous micro-Hz control beyond the lock zone.
  */
 export function magneticSnapMidi(rawMidi: number, viewSpan: number) {
   const nearest = Math.round(rawMidi)
   const delta = rawMidi - nearest
   const abs = Math.abs(delta)
-  // Wide view: generous ±16 ct snap well; close-up zoom (3–6 st): delicate ±4 ct well for fine Hz tuning.
-  const radius = Math.max(0.04, Math.min(0.16, viewSpan * 0.0045))
-  if (abs >= radius) return rawMidi
-  const u = abs / radius
-  // Smooth cubic ease pulls gently toward 0 near the center without a jarring step edge.
-  return nearest + delta * (u * u)
+  const outer = Math.max(0.05, Math.min(0.18, viewSpan * 0.0055))
+  const lock = outer * 0.52
+  if (abs <= lock) return nearest
+  if (abs >= outer) return rawMidi
+  const u = (abs - lock) / (outer - lock)
+  // Smooth ease from 0 at `lock` to `delta` at `outer` with zero jump discontinuity.
+  return nearest + delta * (u * u * (3 - 2 * u))
 }
 
 export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {

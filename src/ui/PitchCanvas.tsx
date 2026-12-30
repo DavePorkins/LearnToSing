@@ -143,16 +143,15 @@ export function PitchCanvas({
   const [sampleMode, setSampleMode] = useState(false)
   const [frozenEndMs, setFrozenEndMs] = useState<number | undefined>(undefined)
   const frozenEndRef = useRef<number | undefined>(undefined)
-  frozenEndRef.current = sampleMode ? frozenEndMs : undefined
-  useEffect(() => {
-    if (!sampleMode) setFrozenEndMs(undefined)
-  }, [sampleMode])
+  frozenEndRef.current = frozenEndMs
   const enabled = visible && !padBlocked
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold)
-  const sampler = useLiveSampler(enabled && sampleMode, plot, studio, padHold, frozenEndRef)
+  const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
+    studio, padHold, frozenEndRef, setFrozenEndMs)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
+  // Bottom timeline bar is ALWAYS scrollable in BOTH Synth & Sample modes!
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
-    sampleMode, frozenEndMs, setFrozenEndMs)
+    true, frozenEndMs, setFrozenEndMs)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -178,11 +177,12 @@ export function PitchCanvas({
     const left = 6
     const tip = width - 38
     const top = plotTop.current
-    const bottom = height - (sampleMode ? 38 : status ? 42 : 22)
+    const showTimelineBar = sampleMode || frozenEndRef.current !== undefined
+    const bottom = height - (showTimelineBar ? 38 : status ? 42 : 24)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
-    const frozen = sampleMode ? frozenEndRef.current : undefined
+    const frozen = frozenEndRef.current
     const minEnd = now - maxHistorySec * 1000 + duration
     const viewEnd = frozen !== undefined ? Math.max(minEnd, Math.min(now, frozen)) : now
     const xFor = (time: number) => tip + (time - viewEnd) * (tip - left) / duration
@@ -757,12 +757,12 @@ export function PitchCanvas({
         if (raw2 < left + 8) {
           const chipX = left + 8
           const chipY = top + 8 + offscreenIdx * 28
-          pill(context, chipX, chipY, 64, 22, theme.accent)
+          pill(context, chipX, chipY, 56, 22, theme.accent)
           context.fillStyle = theme.accentText
           context.font = '700 11px system-ui, sans-serif'
           context.textAlign = 'center'
           context.textBaseline = 'middle'
-          context.fillText(`↺ #${idx + 1} ×`, chipX + 32, chipY + 11)
+          context.fillText(`↺ #${idx + 1}`, chipX + 28, chipY + 11)
           offscreenIdx++
           continue
         }
@@ -785,16 +785,6 @@ export function PitchCanvas({
             context.lineTo(px, bottom)
             context.stroke()
           }
-          // Crisp top-center × badge makes deleting even 1-pixel micro-loops effortless.
-          const midX = Math.max(left + 12, Math.min(tip - 12, (x1 + x2) / 2))
-          context.globalAlpha = 0.92
-          pill(context, midX - 10, top + 3, 20, 18, theme.accent)
-          context.globalAlpha = 1
-          context.fillStyle = theme.accentText
-          context.font = '700 11px system-ui, sans-serif'
-          context.textAlign = 'center'
-          context.textBaseline = 'middle'
-          context.fillText('×', midX, top + 12)
         }
       }
       for (const sel of sampleState.selections) {
@@ -835,8 +825,8 @@ export function PitchCanvas({
     context.stroke()
     const offsetSec = Math.max(0, (now - viewEnd) / 1000)
     const leftSec = studio.timeSpanSec + offsetSec
-    if (sampleMode) {
-      // Richer timeline bar with mini 30s overview track & ticks for effortless scrolling.
+    if (showTimelineBar) {
+      // Richer timeline bar with mini overview track for effortless scrolling in BOTH Synth & Sample modes.
       const trackY = bottom + 6
       const trackH = 5
       const trackW = Math.max(20, tip - left)
@@ -857,8 +847,8 @@ export function PitchCanvas({
       context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 24)
       if (offsetSec <= 0.15) context.fillText('0 s', tip - 10, bottom + 24)
     } else {
-      context.fillText('−' + leftSec.toFixed(1) + ' s', left + 22, bottom + 12)
-      context.fillText('0 s', tip - 10, bottom + 12)
+      context.fillText('−' + leftSec.toFixed(1) + ' s', left + 22, bottom + 13)
+      context.fillText('0 s', tip - 10, bottom + 13)
     }
     context.restore()
   })
@@ -907,7 +897,7 @@ export function PitchCanvas({
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
       sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)} />
-    {sampleMode && frozenEndMs !== undefined && <button type="button" className="live-return-pill"
+    {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       onClick={() => setFrozenEndMs(undefined)}>Live ▸</button>}
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>

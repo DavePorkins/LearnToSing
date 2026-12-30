@@ -26,14 +26,20 @@ export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpe
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19h16M9 15h11m-6-4h6m-2-4h2M4 15v4m5-8v4" /></svg>
       <span className="trainer-pill-label">{t.trainer}</span>
     </button>
-    <button type="button" className="studio-pill sample-pill" aria-label={t.liveSample} title={t.liveSampleHint}
-      aria-pressed={sampleMode} onClick={onToggleSampleMode}>
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 12h2m14 0h2M6.5 9v6M10 6.5v11M13.5 9.5v5M17 8v8" />
-        <path d="M10 3v18" strokeWidth="1.3" opacity=".55" />
-      </svg>
-      <span className="sample-pill-label">{t.liveSample}</span>
-    </button>
+    <div className="mode-island segmented-control" role="group" aria-label={t.liveSample}>
+      <button type="button" aria-pressed={!sampleMode} aria-label={t.synthPad} title={t.synthPad}
+        onClick={() => { if (sampleMode) onToggleSampleMode() }}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+        </svg>
+      </button>
+      <button type="button" aria-pressed={sampleMode} aria-label={t.liveSample} title={t.liveSampleHint}
+        onClick={() => { if (!sampleMode) onToggleSampleMode() }}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 12h2m14 0h2M6.5 9v6M10 6.5v11M13.5 9.5v5M17 8v8" />
+        </svg>
+      </button>
+    </div>
     <div className="capture-controls">
       {!micOn && <button data-mic-toggle type="button" className={'mic-button' + (micOn ? '' : ' mic-muted')} disabled={starting}
         aria-label={starting ? t.micStarting : micOn ? t.muteMic : t.unmuteMic}

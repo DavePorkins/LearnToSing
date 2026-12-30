@@ -37,11 +37,11 @@ const makePalettes = () => ({
     [35, 18, 83], [67, 45, 193], [22, 111, 247], [38, 224, 240],
     [35, 213, 144], [255, 206, 93], [255, 109, 112], [251, 91, 198],
   ], 0.78, 1.3),
-  // Serene cool-to-warm studio watercolor ink for Light Mode: periwinkle → cerulean → teal → violet → rose (never orange glare or negative!).
+  // Vivid studio jewel-ink ramp for Light Mode: crisp bold contrast so melodies pop cleanly without looking washed out!
   light: makePalette([
-    [152, 178, 232], [92, 152, 224], [64, 172, 176],
-    [148, 102, 198], [206, 76, 134],
-  ], 0.76, 1.15),
+    [102, 128, 224], [46, 118, 226], [18, 158, 174],
+    [136, 62, 206], [216, 42, 122],
+  ], 0.88, 1.02),
 })
 let cachedPalettes: ReturnType<typeof makePalettes> | undefined
 

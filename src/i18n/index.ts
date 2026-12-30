@@ -19,7 +19,7 @@ const en = {
 
   synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
   studio: 'Studio', progress: 'Routine', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
-  palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint', rainbow: 'Prism', trans: 'Cloud', bi: 'Twilight', lesbian: 'Sunset' },
+  palettes: { bi: 'Twilight', berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint', rainbow: 'Prism', trans: 'Cloud', lesbian: 'Sunset' },
   audioSettings: 'Settings', tapMic: 'Tap to start mic', muteMic: 'Mute microphone', unmuteMic: 'Unmute microphone',
   auto: 'Automatic mode', modeToggle: (current: string, next: string) => current + ' · Switch to ' + next,
   zoom: 'Pitch range', zooms: { auto: 'Auto', full: 'Full', manual: 'Manual' },
@@ -174,7 +174,7 @@ const de: Copy = {
 
   synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',
   studio: 'Studio', progress: 'Routine', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
-  palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint', rainbow: 'Prism', trans: 'Cloud', bi: 'Twilight', lesbian: 'Sunset' },
+  palettes: { bi: 'Twilight', berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint', rainbow: 'Prism', trans: 'Cloud', lesbian: 'Sunset' },
   audioSettings: 'Einstellungen', tapMic: 'Tippen zum Starten', muteMic: 'Mikrofon stummschalten', unmuteMic: 'Mikrofon einschalten',
   auto: 'Automatischer Modus', modeToggle: (current, next) => current + ' · Wechsel zu ' + next,
   zoom: 'Tonhöhenbereich', zooms: { auto: 'Auto', full: 'Voll', manual: 'Manuell' },

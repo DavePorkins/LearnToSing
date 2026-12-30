@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
-import type { PointerEvent, RefObject } from 'react'
+import type { PointerEvent, RefObject, SetStateAction } from 'react'
 import { LiveSampler } from '../audio/liveSampler'
+import { clampTimeSpan, zoomPitchView } from './pitchView'
+import type { PitchView } from './pitchView'
 import { maxHistorySec } from './spectrogram'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
@@ -18,6 +20,16 @@ interface DragState {
   resize?: { loopId: number; anchorMs: number }
 }
 
+interface TwoFingerGesture {
+  startSpanSec: number
+  startEndMs: number
+  startPitch: PitchView
+  startDistX: number
+  startDistY: number
+  startMidX: number
+  anchorY: number
+}
+
 export interface SamplerDrawState {
   replayTimesMs: number[]
   scrubTimesMs: number[]
@@ -28,12 +40,18 @@ export interface SamplerDrawState {
 export function useLiveSampler(
   active: boolean,
   plot: RefObject<LivePlot | undefined>,
+  pitchRange: RefObject<PitchView>,
+  onPitch: (range: PitchView) => void,
+  onTime: (sec: SetStateAction<number>) => void,
   studio: Studio,
   hold: boolean,
   frozenEndMsRef: RefObject<number | undefined>,
+  onFrozenEnd: (endMs: number | undefined) => void,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
-  const dragsRef = useRef(new Map<number, DragState>())
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>())
+  const gestureRef = useRef<TwoFingerGesture | undefined>(undefined)
+  const dragRef = useRef<DragState | undefined>(undefined)
   const nextVoiceId = useRef(1)
   const lastCaptureAt = useRef(0)
 
@@ -60,7 +78,9 @@ export function useLiveSampler(
 
   useEffect(() => {
     if (!active) {
-      dragsRef.current.clear()
+      pointersRef.current.clear()
+      gestureRef.current = undefined
+      dragRef.current = undefined
       samplerRef.current?.stopAll()
     }
   }, [active])
@@ -101,7 +121,7 @@ export function useLiveSampler(
       if (x2 < bounds.left + 8) {
         const chipX = bounds.left + 8
         const chipY = bounds.top + 8 + offscreenIdx * 28
-        if (x >= chipX && x <= chipX + 64 && y >= chipY && y <= chipY + 24) {
+        if (x >= chipX && x <= chipX + 58 && y >= chipY && y <= chipY + 24) {
           return { kind: 'delete' as const, loop }
         }
         offscreenIdx++
@@ -109,15 +129,10 @@ export function useLiveSampler(
       }
       const vis1 = Math.max(bounds.left, x1)
       const vis2 = Math.min(bounds.tip, x2)
-      const midX = (vis1 + vis2) / 2
-      // Generous top-center × delete button hit target works even on ultra-narrow 1-pixel micro-loops!
-      if (Math.abs(x - midX) <= 16 && y >= bounds.top && y <= bounds.top + 28) {
-        return { kind: 'delete' as const, loop }
-      }
       const width = vis2 - vis1
       if (width >= 28 && Math.abs(x - x1) <= 11) return { kind: 'edge-start' as const, loop }
       if (width >= 28 && Math.abs(x - x2) <= 11) return { kind: 'edge-end' as const, loop }
-      if (x >= vis1 - 8 && x <= vis2 + 8) {
+      if (x >= vis1 - 10 && x <= vis2 + 10) {
         return { kind: 'delete' as const, loop }
       }
     }
@@ -135,6 +150,30 @@ export function useLiveSampler(
 
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
+    pointersRef.current.set(event.pointerId, { x, y })
+
+    // Second finger on canvas: immediately switch into buttery 2-finger Timeline Zoom & Pan!
+    if (pointersRef.current.size === 2) {
+      if (dragRef.current) {
+        samplerRef.current?.stopReplay(dragRef.current.voiceId)
+        dragRef.current = undefined
+      }
+      const [a, b] = Array.from(pointersRef.current.values())
+      const nowMs = performance.now()
+      const anchorY = Math.max(0, Math.min(1, (bounds.bottom - (a.y + b.y) / 2) / Math.max(1, bounds.bottom - bounds.top)))
+      gestureRef.current = {
+        startSpanSec: studio.timeSpanSec,
+        startEndMs: viewEndAt(nowMs),
+        startPitch: pitchRange.current,
+        startDistX: Math.abs(a.x - b.x),
+        startDistY: Math.abs(a.y - b.y),
+        startMidX: (a.x + b.x) / 2,
+        anchorY,
+      }
+      return
+    }
+    if (pointersRef.current.size > 2) return
+
     const nowMs = performance.now()
     const downTimeMs = timeFromX(x, bounds, nowMs)
 
@@ -146,7 +185,7 @@ export function useLiveSampler(
       }
       if (hit && (hit.kind === 'edge-start' || hit.kind === 'edge-end')) {
         const anchorMs = hit.kind === 'edge-start' ? hit.loop.endMs : hit.loop.startMs
-        dragsRef.current.set(event.pointerId, {
+        dragRef.current = {
           pointerId: event.pointerId,
           voiceId: nextVoiceId.current++,
           downAtMs: nowMs,
@@ -157,7 +196,7 @@ export function useLiveSampler(
           moved: false,
           scrubbing: false,
           resize: { loopId: hit.loop.id, anchorMs },
-        })
+        }
         return
       }
     }
@@ -173,7 +212,7 @@ export function useLiveSampler(
       moved: false,
       scrubbing: false,
     }
-    dragsRef.current.set(event.pointerId, drag)
+    dragRef.current = drag
     const shouldRefresh = nowMs - lastCaptureAt.current > 220
 
     void (async () => {
@@ -189,21 +228,56 @@ export function useLiveSampler(
         }
       }
       if (!sampler.currentTimeline) return
-      // Non-hold mode plays ONLY while your finger is held down (multi-finger works cleanly!).
-      const stillDown = dragsRef.current.get(event.pointerId) === drag
+      if (gestureRef.current) return
+      const stillDown = dragRef.current === drag
       if (!hold && stillDown && !drag.scrubbing) {
+        sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
+      } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 240) {
+        // Short tap echo-replay completes cleanly even if snapshot took ~15 ms.
         sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
       }
     })()
   }
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
-    const drag = dragsRef.current.get(event.pointerId)
     const bounds = plot.current
-    if (!drag || !bounds) return
+    if (!bounds || !pointersRef.current.has(event.pointerId)) return
     event.preventDefault()
     const rect = event.currentTarget.getBoundingClientRect()
     const x = Math.max(bounds.left, Math.min(bounds.tip, event.clientX - rect.left))
+    const y = Math.max(bounds.top, Math.min(bounds.bottom, event.clientY - rect.top))
+    pointersRef.current.set(event.pointerId, { x, y })
+
+    const gesture = gestureRef.current
+    if (gesture && pointersRef.current.size === 2) {
+      const [a, b] = Array.from(pointersRef.current.values())
+      const distX = Math.abs(a.x - b.x)
+      const distY = Math.abs(a.y - b.y)
+      const midX = (a.x + b.x) / 2
+      const width = Math.max(80, bounds.tip - bounds.left)
+      let spanSec = gesture.startSpanSec
+      if (gesture.startDistX >= 22 || distX >= 26) {
+        const ratioX = Math.max(20, gesture.startDistX) / Math.max(20, distX)
+        spanSec = clampTimeSpan(gesture.startSpanSec * ratioX)
+        onTime(spanSec)
+      }
+      if (gesture.startDistY >= 28 && Math.abs(distY - gesture.startDistY) >= 10) {
+        const ratioY = Math.max(24, gesture.startDistY) / Math.max(24, distY)
+        onPitch(zoomPitchView(gesture.startPitch, ratioY, gesture.anchorY))
+      }
+      const deltaX = midX - gesture.startMidX
+      if (Math.abs(deltaX) >= 4) {
+        const now = performance.now()
+        const minEnd = now - maxHistorySec * 1000 + spanSec * 1000
+        const rawEnd = gesture.startEndMs - (deltaX / width) * spanSec * 1000
+        if (rawEnd >= now - 80) onFrozenEnd(undefined)
+        else onFrozenEnd(Math.max(minEnd, rawEnd))
+      }
+      return
+    }
+
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
     const dx = x - drag.lastX
     if (!drag.moved && Math.abs(x - drag.downX) >= 6) drag.moved = true
     const nowMs = performance.now()
@@ -223,9 +297,11 @@ export function useLiveSampler(
   }
 
   function up(event: PointerEvent<HTMLCanvasElement>, cancelled = false) {
-    const drag = dragsRef.current.get(event.pointerId)
-    if (!drag) return
-    dragsRef.current.delete(event.pointerId)
+    pointersRef.current.delete(event.pointerId)
+    if (pointersRef.current.size < 2) gestureRef.current = undefined
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = undefined
     const sampler = samplerRef.current
     if (!sampler || cancelled) {
       sampler?.stopReplay(drag.voiceId)
@@ -235,37 +311,41 @@ export function useLiveSampler(
     if (hold) {
       if (!sampler.currentTimeline) return
       if (drag.resize) {
-        // Short tap on an edge without dragging deletes the loop cleanly; dragging trims it!
         if (!drag.moved) sampler.removeLoop(drag.resize.loopId)
         else sampler.updateLoop(drag.resize.loopId, drag.resize.anchorMs, drag.currentTimeMs, nowMs)
       } else if (drag.moved) {
         sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs)
       } else {
-        // Single-point tap: exact micro-freeze loop right on that moment!
         sampler.addLoop(drag.downTimeMs, drag.downTimeMs, nowMs)
       }
       return
     }
-    // Non-hold mode always stops cleanly when you lift your finger.
-    sampler.stopReplay(drag.voiceId)
+    // Quick tap (< 220 ms, no drag): lets Echo Replay play smoothly; long-hold/scrub stops on release!
+    const quickTap = !drag.moved && !drag.scrubbing && (nowMs - drag.downAtMs) < 220
+    if (!quickTap) sampler.stopReplay(drag.voiceId)
   }
 
   function drawState(nowMs: number): SamplerDrawState {
     const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], loops: [] }
-    const scrubTimesMs: number[] = []
-    const selections: Array<{ startMs: number; endMs: number }> = []
-    for (const drag of dragsRef.current.values()) {
-      if (drag.scrubbing) scrubTimesMs.push(drag.currentTimeMs)
-      if (hold && drag.moved) {
-        selections.push({ startMs: Math.min(drag.downTimeMs, drag.currentTimeMs), endMs: Math.max(drag.downTimeMs, drag.currentTimeMs) })
-      }
+    const drag = dragRef.current
+    return {
+      replayTimesMs: state.replayTimesMs,
+      scrubTimesMs: drag?.scrubbing ? [drag.currentTimeMs] : [],
+      selections: drag && hold && drag.moved
+        ? [{ startMs: Math.min(drag.downTimeMs, drag.currentTimeMs), endMs: Math.max(drag.downTimeMs, drag.currentTimeMs) }]
+        : [],
+      loops: state.loops,
     }
-    return { replayTimesMs: state.replayTimesMs, scrubTimesMs, selections, loops: state.loops }
   }
 
   return {
     drawState,
-    stopAll: () => { dragsRef.current.clear(); samplerRef.current?.stopAll() },
+    stopAll: () => {
+      pointersRef.current.clear()
+      gestureRef.current = undefined
+      dragRef.current = undefined
+      samplerRef.current?.stopAll()
+    },
     handlers: {
       onPointerDown: down,
       onPointerMove: move,

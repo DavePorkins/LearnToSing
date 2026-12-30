@@ -9,8 +9,8 @@ describe('synth pad mapping', () => {
     expect(padPoint(235, 308, plot, pitch).midi).toBeCloseTo(60.48)
     expect(padPoint(235, 320, plot, pitch).morph).toBeGreaterThan(0.5)
   })
-  it('gently pulls nearby touches toward exact semitones while preserving fine micro-Hz tuning when zoomed in', () => {
-    expect(Math.abs(magneticSnapMidi(60.05, 36) - 60)).toBeLessThan(0.015)
+  it('locks dead-on to exact semitones inside the magnetic well while preserving micro-Hz tuning when zoomed in', () => {
+    expect(magneticSnapMidi(60.06, 36)).toBe(60)
     expect(magneticSnapMidi(60.45, 36)).toBe(60.45)
     expect(magneticSnapMidi(60.06, 4)).toBe(60.06)
   })

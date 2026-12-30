@@ -30,8 +30,8 @@ describe('locale and musical notation', () => {
     expect(en.number(261.6, 1)).toBe('261.6')
   })
 
-  it('defaults to Berry Dark and provides matching light and dark tokens for every localized palette', () => {
-    expect(defaultSettings).toMatchObject({ palette: 'berry', colorMode: 'dark', timbre: 'warmPiano' })
+  it('defaults to Twilight Dark and provides matching light and dark tokens for every localized palette', () => {
+    expect(defaultSettings).toMatchObject({ palette: 'bi', colorMode: 'dark', timbre: 'warmPiano' })
     const de = locale('de', 'german').t
     const en = locale('en', 'international').t
     expect(de.tapMic).toBe('Tippen zum Starten')

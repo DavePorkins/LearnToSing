@@ -90,14 +90,18 @@ input, textarea, .share-link {
   background: transparent; border-color: transparent; position: relative; font-size: 1.3rem;
 }
 .language-toggle {
-  padding: 0 5px; border: 0; background: transparent; font-size: .84rem; font-weight: 700; white-space: nowrap;
+  padding: 0 4px; border: 0; background: transparent; font-size: .74rem; font-weight: 700;
+  letter-spacing: -.02em; white-space: nowrap; color: var(--muted);
 }
-.language-toggle span { opacity: .45; }
-.language-toggle span[data-active="true"] { opacity: 1; }
+.language-toggle span { opacity: .48; }
+.language-toggle span[data-active="true"] { opacity: 1; color: var(--text); }
 .icon-button svg { display: block; }
 .refresh-button svg { transform-origin: center; }
 .palette-picker { position: relative; }
-.spectrum { display: block; width: 20px; height: 20px; border-radius: 7px; border: 1px solid var(--border); }
+.spectrum {
+  display: block; width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--text) 20%, transparent);
+}
 .palette-popover {
   position: absolute; z-index: 5; top: 100%; left: 0; min-width: 134px; padding: 4px;
   display: grid; gap: 3px; border: 1px solid var(--border); border-radius: 13px;
@@ -344,7 +348,7 @@ button.studio-pill.stop-pill::before {
 }
 
 .piano-bar { display: grid; gap: 0; min-width: 0; }
-.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -5px -3px; }
+.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: 0 -6px; }
 .octave-picker { position: relative; flex: none; }
 .segmented-control { display: flex; align-items: center; flex: none; }
 .segmented-control::before { inset: 6px 0; }
@@ -404,7 +408,7 @@ button.studio-pill.stop-pill::before {
 .chords-toggle { flex: 0 1 auto; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
 .chord-strip {
   display: flex; align-items: center; justify-content: space-between; gap: 1px;
-  padding-inline: 1px; margin-block: -5px -3px; min-width: 0;
+  padding-inline: 1px; margin-block: -4px -6px; min-width: 0;
 }
 .chord-key-pill { flex: 0 1 auto; min-width: 40px; padding-inline: .45rem; font-size: .73rem; }
 .chord-mode-switch {
@@ -806,8 +810,8 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   content: ''; position: absolute; inset: 7px 6px; border-radius: 999px; background: var(--lilac); z-index: -1;
 }
 .header-language {
-  min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;
-  font-size: .76rem;
+  min-width: 40px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+  font-size: .72rem;
 }
 .header-refresh { display: contents; }
 @media (max-width: 520px) {
@@ -850,6 +854,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .settings-swatch { display: block; width: 18px; height: 18px; border-radius: 50%; margin: auto; }
 .settings-footer { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .preview-version { color: var(--muted); font: 600 .68rem system-ui; margin-inline-start: .2rem; }
+.mode-island > button { width: 38px; min-width: 36px; }
 .live-return-pill {
   position: absolute; z-index: 3; right: 42px; bottom: 5px;
   min-width: 0; min-height: 24px; height: 24px; padding: 0 .55rem;
