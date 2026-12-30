@@ -37,22 +37,22 @@ export function pickNearestSample<T extends { rootMidi: number }>(midi: number, 
   return best
 }
 
-export const pianoSustainLoopStartSec = 0.36
+export const pianoSustainLoopStartSec = 1.65
 
 /**
- * Build a level-steady, click-free equal-power sustain loop from the warm singing body
- * of each real Yamaha C5 sample so held keys stay clearly audible instead of fading out.
+ * Keep the full natural 1.65s Yamaha C5 grand piano attack & decay untouched (zero artificial
+ * wobble or re-strike!), and only place a subtle, ultra-smooth long sustain tail way out at
+ * 1.65s–3.25s so notes held for many seconds stay warmly singing.
  */
 function buildSustainLoop(context: AudioContext, raw: AudioBuffer): AudioBuffer | undefined {
   const rate = raw.sampleRate
   const channels = raw.numberOfChannels
   const loopStart = Math.round(rate * pianoSustainLoopStartSec)
-  const loopLen = Math.round(rate * 0.88)
-  const fadeLen = Math.round(rate * 0.24)
+  const loopLen = Math.round(rate * 1.60)
+  const fadeLen = Math.round(rate * 0.42)
   if (raw.length < loopStart + loopLen + fadeLen) return undefined
 
-  // Measure gentle decay across the loop window so we can keep sustain volume rock-steady.
-  const rmsWindow = Math.round(rate * 0.08)
+  const rmsWindow = Math.round(rate * 0.12)
   const measureRms = (chData: Float32Array, at: number) => {
     let sum = 0
     const end = Math.min(chData.length, at + rmsWindow)
@@ -67,18 +67,15 @@ function buildSustainLoop(context: AudioContext, raw: AudioBuffer): AudioBuffer 
     const dst = out.getChannelData(ch)
     const startRms = Math.max(1e-4, measureRms(src, loopStart))
     const endRms = Math.max(1e-4, measureRms(src, loopStart + loopLen))
-    // Cap compensation at 2.8× to stay silky and noise-free.
-    const endBoost = Math.min(2.8, Math.max(1, startRms / endRms))
+    // Very gentle leveling (<= 1.6×) avoids any throbbing or artificial pumping.
+    const endBoost = Math.min(1.6, Math.max(1, startRms / endRms))
 
-    // Copy natural attack untouched up to loopStart.
     dst.set(src.subarray(0, loopStart))
-    // Fill leveled sustain loop body.
     for (let i = 0; i < loopLen; i++) {
       const progress = i / loopLen
       const gain = 1 + (endBoost - 1) * progress
       dst[loopStart + i] = src[loopStart + i] * gain
     }
-    // Equal-power cosine/sine crossfade at loop seam using leveled tail.
     for (let i = 0; i < fadeLen; i++) {
       const t = i / fadeLen
       const head = Math.sin(t * Math.PI * 0.5)

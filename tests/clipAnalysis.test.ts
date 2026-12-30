@@ -45,11 +45,11 @@ describe('offline clip analysis', () => {
       expect(note.track).toBe('lead')
       expect(Math.abs(note.startSec - i / 2)).toBeLessThan(0.06)
       expect(Math.abs(note.endSec - (i + 1) / 2)).toBeLessThan(0.06)
-      expect(result.spectrogram[(i * 25 + 12) * 169 + (108 - note.midi) * 2]).toBeGreaterThan(200)
+      expect(result.spectrogram[(i * 25 + 12) * 217 + (132 - note.midi) * 2]).toBeGreaterThan(200)
     })
     expect(result.keys.some(key => key.rootMidi % 12 === 0 && key.kind === 'major')).toBe(true)
     expect(result.columns).toBe(100)
-    expect(result.spectrogram.length).toBe(16900)
+    expect(result.spectrogram.length).toBe(21700)
   })
 
   it.each([48, 53, 55])('keeps harmony %i across the changing lead', harmony => {

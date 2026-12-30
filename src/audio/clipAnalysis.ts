@@ -21,7 +21,7 @@ export interface ClipAnalysisResult {
   durationSec: number
   columns: number
   rows: number
-  /** Column-major intensity bytes, from MIDI 108 down to 24. */
+  /** Column-major intensity bytes, from MIDI 132 (C10 ~16.7 kHz) down to 24 (C1). */
   spectrogram: Uint8Array
   /** Fractional MIDI estimates at each hop. A zero lead denotes silence. */
   frames: { midi: number; secondary: number[] }[]
@@ -32,8 +32,8 @@ export interface ClipAnalysisResult {
 
 export const clipHopSec = 0.02
 export const clipLowMidi = 24
-export const clipHighMidi = 108
-const rows = 169
+export const clipHighMidi = 132
+const rows = (clipHighMidi - clipLowMidi) * 2 + 1
 const fftSize = 4096
 const low = 36
 const high = 84

@@ -46,7 +46,8 @@ export function PianoBar({
   const [chordRootPc, setChordRootPc] = useState(0)
   const [chordMode, setChordMode] = useState<KeyMode>('major')
   const [activeChordIdx, setActiveChordIdx] = useState<number[]>([])
-  const heldRef = useRef(new Map<number, { midi: number; reference?: ReferenceSynth }>())
+  const heldRef = useRef(new Map<number, { id: string; midi: number; reference?: ReferenceSynth }>())
+  const staggerTimers = useRef<number[]>([])
   const keys = useRef(new Map<string, KeyPress>())
   const deferredTouches = useRef(new Set<number>())
   const selected = studio.referenceMidi ?? settings.targetMidi
@@ -104,11 +105,16 @@ export function PianoBar({
 
   function rebalancePressed() {
     const activePressed = Array.from(keys.current.entries()).filter(([, value]) => !value.ended)
-    const activeHeld = Array.from(heldRef.current.entries())
+    const activeHeld = Array.from(heldRef.current.values())
     const total = activePressed.length + activeHeld.length
     const level = 1 / Math.sqrt(Math.max(1, total))
     for (const [id, key] of activePressed) key.reference?.updateVoiceLevel(id, level)
-    for (const [midi, entry] of activeHeld) entry.reference?.updateVoiceLevel('hold-' + midi, level)
+    for (const entry of activeHeld) entry.reference?.updateVoiceLevel(entry.id, level)
+  }
+
+  function clearStaggerTimers() {
+    for (const timer of staggerTimers.current) window.clearTimeout(timer)
+    staggerTimers.current.length = 0
   }
 
   function finish(id: string, cancel = false) {
@@ -126,13 +132,14 @@ export function PianoBar({
     if (midi !== undefined) {
       const entry = heldRef.current.get(midi)
       if (!entry) return
-      entry.reference?.noteOff(entry.midi, 'hold-' + midi)
+      entry.reference?.noteOff(entry.midi, entry.id)
       heldRef.current.delete(midi)
       rebalancePressed()
       setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
       return
     }
-    for (const [id, entry] of heldRef.current) entry.reference?.noteOff(entry.midi, 'hold-' + id)
+    clearStaggerTimers()
+    for (const entry of heldRef.current.values()) entry.reference?.noteOff(entry.midi, entry.id)
     heldRef.current.clear()
     rebalancePressed()
     setHeldMidis([])
@@ -169,7 +176,12 @@ export function PianoBar({
     const references = new Set([...carried.map(key => key.reference), ...carriedHeld.map(entry => entry.reference)])
     for (const reference of references) reference?.shiftHeldOctave(delta)
     for (const key of carried) key.midi += delta
-    for (const entry of carriedHeld) entry.midi += delta
+    // Re-key heldRef by the new shifted MIDI so toggling chords or keys after an octave switch always finds & stops them!
+    heldRef.current.clear()
+    for (const entry of carriedHeld) {
+      entry.midi += delta
+      heldRef.current.set(entry.midi, entry)
+    }
     studio.setReference(nextReference)
     onRootChange?.(nextNote)
     setHeldMidis(Array.from(heldRef.current.values(), entry => entry.midi))
@@ -193,12 +205,11 @@ export function PianoBar({
     onRootChange?.(midi)
     custom?.toggle(midi)
     if (hold && !trainerActive) {
-      const existing = Array.from(heldRef.current.entries()).find(([, entry]) => entry.midi === midi)
-      if (existing) {
-        stopHeld(existing[0])
+      if (heldRef.current.has(midi)) {
+        stopHeld(midi)
         return
       }
-      const key = { midi } as { midi: number; reference?: ReferenceSynth }
+      const key = { id: 'hold-' + midi + '-' + performance.now(), midi } as { id: string; midi: number; reference?: ReferenceSynth }
       heldRef.current.set(midi, key)
       setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
       const reference = await studio.getSynth()
@@ -209,7 +220,7 @@ export function PianoBar({
       }
       key.reference = reference
       const total = Array.from(keys.current.values()).filter(value => !value.ended).length + heldRef.current.size
-      reference.noteOn(key.midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, total)))
+      reference.noteOn(key.midi, key.id, true, 1 / Math.sqrt(Math.max(1, total)))
       rebalancePressed()
       return
     }
@@ -314,19 +325,22 @@ export function PianoBar({
     if (!reference) return
     if (shouldHold && !trainerActive) {
       allMidis.forEach((midi, idx) => {
-        const entry = { midi, reference }
+        const entry = { id: 'hold-' + midi + '-' + performance.now(), midi, reference }
         heldRef.current.set(midi, entry)
-        window.setTimeout(() => {
+        const timer = window.setTimeout(() => {
           if (heldRef.current.get(midi) !== entry) return
-          reference.noteOn(midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
+          reference.noteOn(midi, entry.id, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
           rebalancePressed()
         }, idx * 14)
+        staggerTimers.current.push(timer)
       })
       setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
     } else {
+      clearStaggerTimers()
       const chordLevel = 1 / Math.sqrt(Math.max(1, allMidis.length))
       allMidis.forEach((midi, idx) => {
-        window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+        const timer = window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+        staggerTimers.current.push(timer)
       })
     }
   }
@@ -341,9 +355,10 @@ export function PianoBar({
           const other = theoryChords[index]
           if (other) for (const pc of other.pitchClasses) stillNeededPcs.add(pc)
         }
-        for (const midi of chordMidis) {
-          const pc = ((midi % 12) + 12) % 12
-          if (!stillNeededPcs.has(pc)) stopHeld(midi)
+        // Check EVERY currently held note (even across shifted octaves) so no chord note is ever stranded.
+        for (const [heldMidi] of Array.from(heldRef.current.entries())) {
+          const pc = ((heldMidi % 12) + 12) % 12
+          if (chord.pitchClasses.includes(pc) && !stillNeededPcs.has(pc)) stopHeld(heldMidi)
         }
         return
       }
@@ -351,13 +366,14 @@ export function PianoBar({
       if (!reference) return
       chordMidis.forEach((midi, idx) => {
         if (heldRef.current.has(midi)) return
-        const entry = { midi, reference }
+        const entry = { id: 'hold-' + midi + '-' + performance.now(), midi, reference }
         heldRef.current.set(midi, entry)
-        window.setTimeout(() => {
+        const timer = window.setTimeout(() => {
           if (heldRef.current.get(midi) !== entry) return
-          reference.noteOn(midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
+          reference.noteOn(midi, entry.id, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
           rebalancePressed()
         }, idx * 14)
+        staggerTimers.current.push(timer)
       })
       setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
       return
@@ -365,10 +381,12 @@ export function PianoBar({
     if (!turningOn) return
     const reference = await studio.getSynth()
     if (!reference) return
+    clearStaggerTimers()
     const chordLevel = 1 / Math.sqrt(Math.max(1, chordMidis.length))
     // Gentle 14 ms piano-hand roll prevents 3× simultaneous phase-peak speaker rattle ("scheppern").
     chordMidis.forEach((midi, idx) => {
-      window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+      const timer = window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+      staggerTimers.current.push(timer)
     })
   }
 

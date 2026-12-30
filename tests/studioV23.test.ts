@@ -127,10 +127,10 @@ describe('pitch canvas axes', () => {
     expect(defaultTimeSpan).toBe(3)
     expect([clampTimeSpan(0.1), clampTimeSpan(7.7), clampTimeSpan(45)]).toEqual([1, 7.7, 30])
     expect(clampPitchView(-100, 44)).toEqual({ min: 24, max: 68 })
-    expect(clampPitchView(108, 44)).toEqual({ min: 64, max: 108 })
+    expect(clampPitchView(132, 44)).toEqual({ min: 88, max: 132 })
     expect(zoomPitchView(fullPitchView, 0.05, 0)).toEqual({ min: 35.5, max: 38.5 })
     expect(zoomPitchView(fullPitchView, 0.05, 1)).toEqual({ min: 76.5, max: 79.5 })
-    expect(zoomPitchView(fullPitchView, 3)).toEqual({ min: 24, max: 108 })
+    expect(zoomPitchView(fullPitchView, 3)).toEqual({ min: 24, max: 132 })
   })
   it('uses the exact beat period at supported tempos', () => {
     expect(beatPeriod(30)).toBe(2000)

@@ -230,13 +230,14 @@ export class ReferenceSynth {
     const pressed = this.voices.get(id)
     const voice = pressed?.voice
     if (!voice || !Number.isFinite(midi) || voice.midi === midi) return
-    // When gliding a real piano sample more than 4.5 semitones away from its recorded key,
-    // crossfade seamlessly to the closer Yamaha C5 recording so it never sounds chipmunk-stretched!
-    if (voice.sampleRootMidi !== undefined && Math.abs(midi - voice.sampleRootMidi) > 4.5) {
-      const replacement = this.createSampledPianoVoice(midi, pressed.sustained, voice.level, voice.morph, 0.24, 0.045)
+    // A real acoustic grand piano cannot bend pitch like warped tape! When sliding across
+    // semitones on the Touch Pad in Piano mode, cleanly strike each new real Yamaha C5 key
+    // like a sparkling harp/piano glissando (while keeping smooth micro-bend within a single note).
+    if (voice.sampleRootMidi !== undefined && Math.round(midi) !== Math.round(voice.midi)) {
+      const replacement = this.createSampledPianoVoice(midi, pressed.sustained, voice.level, voice.morph, 0, 0.008)
       if (replacement) {
         this.transient.add(voice)
-        voice.release(this.context.currentTime, 0.045)
+        voice.release(this.context.currentTime, 0.12)
         pressed.voice = replacement
         return
       }
