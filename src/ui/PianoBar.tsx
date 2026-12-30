@@ -171,7 +171,7 @@ export function PianoBar({
       if (keys.current.get(id) === key) finish(id, true)
     } else {
       key.reference = reference
-      reference.noteOn(key.midi, id)
+      reference.noteOn(key.midi, id, true)
     }
   }
 

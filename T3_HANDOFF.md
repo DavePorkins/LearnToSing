@@ -17,9 +17,10 @@ npm run build
 
 ## Nächster Bugfix
 
-1. Info-Button direkt im Header wiederherstellen (src/ui/App.tsx, styles.css). Bestehendes InfoModal und Zugang über Einstellungen behalten. Bei 360 und 390 px auf Platz für Farbauswahl und Vollbild prüfen.
-2. Gehaltene Pianotöne verlieren laut Gerätetest an Lautstärke. In src/ui/PianoBar.tsx und src/audio/synth.ts die Hüllkurve und Obertöne für gedrückte Taste und Halten-Modus getrennt über mehrere Sekunden messen. Natürliches Abklingen nach Loslassen erhalten.
-3. Tiefe Akkorde am Gerät testen. Signalweg von audioEngine über spectrogram, musicMelody und fundamentalTracks bis PitchCanvas prüfen. FFT 8192 kann zusätzliche Verzögerung verursachen. Testfälle in tests/musicMelody.test.ts.
+1. ~~Info-Button direkt im Header wiederherstellen~~ — **Erledigt** (inkl. Light/Dark/Auto-Toggle & DE/EN-Switch direkt im Header, 360/390-px-tauglich mit 44×44-px-Flächen).
+2. ~~Gehaltene Pianotöne verlieren an Lautstärke~~ — **Erledigt** (`sustained: true` für gedrückte Tasten + konstante Hüllkurve & Obertöne bei `warmPiano` im Halten/Drücken, natürliches Abklingen beim Loslassen, Regressionstest in `tests/synth.test.ts`).
+3. ~~Synth-Pad-Tonanzeige & Vollbild~~ — **Erledigt** (Pill höher über dem Finger `hy - 66`, nur `Note · Hz` ohne `+ct`, echtes Full-Height-Fullscreen inkl. `app-fullscreen` + ausgeblendeter Tab-Leiste).
+4. Tiefe Akkorde am Gerät testen. Signalweg von audioEngine über spectrogram, musicMelody und fundamentalTracks bis PitchCanvas prüfen. FFT 8192 kann zusätzliche Verzögerung verursachen. Testfälle in tests/musicMelody.test.ts.
 
 ## Verhalten erhalten
 

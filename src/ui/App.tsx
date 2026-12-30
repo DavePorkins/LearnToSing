@@ -120,11 +120,11 @@ export function App() {
       aria-label={t.language + ' · ' + t[settings.language]} title={t.language}
       onClick={() => studio.updateSettings({ language: settings.language === 'de' ? 'en' : 'de' })}>
       <span data-active={settings.language === 'de'}>{t.de}</span>
-      <span aria-hidden="true"> / </span>
+      <span className="lang-sep" aria-hidden="true">/</span>
       <span data-active={settings.language === 'en'}>{t.en}</span>
     </button>
   }
-  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '')}>
+  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.active ? ' app-fullscreen' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '')}>
     <header className="app-header">
       <div className="header-inner">
         <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
@@ -142,6 +142,15 @@ export function App() {
               </button>)}
             </div>}
           </div>
+          <button type="button" className="icon-button" aria-label={modeLabel} title={modeLabel}
+            onClick={() => studio.updateSettings({ colorMode: nextMode })}>
+            <HeaderIcon>{modeIcons[settings.colorMode]}</HeaderIcon>
+          </button>
+          {languageToggle('header-language')}
+          <button type="button" className="icon-button" aria-label={copy.about.info}
+            title={copy.about.info} aria-haspopup="dialog" onClick={() => setDialog('info')}>
+            <HeaderIcon><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></HeaderIcon>
+          </button>
           <button type="button" className="icon-button settings-button" aria-label={t.audioSettings} title={t.audioSettings}
             onClick={() => { studio.silence(); setSettingsOpen(true) }}>
             <HeaderIcon>

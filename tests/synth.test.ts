@@ -362,4 +362,30 @@ describe('pad expression', () => {
     synth.noteOff(60, 'pad-a')
     expect(synth.soundingMidi(60, 0.3)).toBe(67)
   })
+
+  it('keeps warmPiano volume and overtones steady while held or droned and fades cleanly on release', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('warmPiano')
+    synth.noteOn(60, 'piano-key', true)
+    const heldEnvelope = nodes.createGain.mock.results[2].value.gain
+    const heldH2 = nodes.createGain.mock.results[7].value.gain
+    expect(heldEnvelope.exponentialRampToValueAtTime).not.toHaveBeenCalled()
+    expect(heldH2.setTargetAtTime).not.toHaveBeenCalled()
+    time.currentTime = 3.0
+    synth.noteOff(60, 'piano-key')
+    const heldRelease = nodes.createGain.mock.results[3].value.gain
+    expect(heldRelease.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, expect.closeTo(3.055, 6))
+
+    const beforeDrone = nodes.createGain.mock.results.length
+    synth.startDrone(64)
+    const droneEnvelope = nodes.createGain.mock.results[beforeDrone].value.gain
+    const droneH2 = nodes.createGain.mock.results[beforeDrone + 5].value.gain
+    expect(droneEnvelope.exponentialRampToValueAtTime).not.toHaveBeenCalled()
+    expect(droneH2.setTargetAtTime).not.toHaveBeenCalled()
+    time.currentTime = 6.0
+    synth.stopDrone()
+    const droneRelease = nodes.createGain.mock.results[beforeDrone + 1].value.gain
+    expect(droneRelease.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, expect.closeTo(6.055, 6))
+  })
 })

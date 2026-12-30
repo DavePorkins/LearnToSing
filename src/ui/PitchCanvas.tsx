@@ -162,7 +162,7 @@ export function PitchCanvas({
     const left = 9
     const tip = width - 57
     const top = plotTop.current
-    const bottom = height - (status ? 50 : 34)
+    const bottom = height - (status ? 42 : 22)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const period = beatPeriod(settings.bpm)
@@ -589,12 +589,13 @@ export function PitchCanvas({
       }
       context.globalAlpha = 1
       drawHead(context, hx, hy, 5.5, 0.9, theme.accent)
-      const noteText = formatMicrotonalNote(held.midi, settings.tuning === '12-edo' ? 'ribbon' : settings.tuning,
-        settings.notation, settings.tuningRootMidi)
+      const noteText = settings.tuning === '12-edo' || settings.tuning === 'ribbon'
+        ? copy.note(Math.round(held.midi))
+        : formatMicrotonalNote(held.midi, settings.tuning, settings.notation, settings.tuningRootMidi).replace(/\s*[+−-]\d+\s*ct$/, '')
       const text = `${noteText} · ${Math.round(midiToHz(held.midi))} Hz`
       const pillW = context.measureText(text).width + 16
       const pillX = Math.max(left, Math.min(tip - pillW, hx - pillW / 2))
-      const pillY = hy - top < 34 ? hy + 14 : hy - 34
+      const pillY = hy - top < 70 ? Math.min(bottom - 20, hy + 44) : hy - 66
       pill(context, pillX, pillY, pillW, 20, theme.accent)
       context.fillStyle = theme.accentText
       context.fillText(text, pillX + pillW / 2, pillY + 10)
@@ -609,8 +610,8 @@ export function PitchCanvas({
     context.moveTo(left, bottom + 1)
     context.lineTo(tip, bottom + 1)
     context.stroke()
-    context.fillText('−' + studio.timeSpanSec.toFixed(1) + ' s', left + 22, bottom + 15)
-    context.fillText('0 s', tip - 10, bottom + 15)
+    context.fillText('−' + studio.timeSpanSec.toFixed(1) + ' s', left + 22, bottom + 12)
+    context.fillText('0 s', tip - 10, bottom + 12)
     context.restore()
   })
 

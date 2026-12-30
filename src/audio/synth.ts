@@ -315,8 +315,7 @@ export class ReferenceSynth {
     const attackTime = attack ?? (isPad ? .018 : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
     const amplitude = isPad ? .74 : activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
-    const floor = sustained ? amplitude * 0.72 : 0.018
-    const decayTime = sustained ? 0.80 : 1.65
+    const pianoDecay = piano && !sustained
     const envelope = this.context.createGain()
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(0, now)
@@ -324,7 +323,7 @@ export class ReferenceSynth {
     const rampStart = now + Math.min(0.008, attackTime * 0.35)
     envelope.gain.setValueAtTime(0, rampStart)
     envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
-    if (piano) envelope.gain.exponentialRampToValueAtTime(floor, now + attackTime + decayTime)
+    if (pianoDecay) envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
     const filter = !isPad && !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
@@ -354,7 +353,7 @@ export class ReferenceSynth {
       const gain = this.context.createGain()
       oscillator.frequency.value = frequency * (i + 1) * (piano ? 1 + i * 0.0015 : 1)
       gain.gain.value = amplitude
-      if (piano && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
+      if (pianoDecay && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })

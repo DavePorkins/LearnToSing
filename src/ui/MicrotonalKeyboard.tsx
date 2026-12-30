@@ -147,7 +147,7 @@ export function MicrotonalKeyboard({
       return
     }
     note.reference = reference
-    reference.noteOn(note.midi, note.id, ribbon || note.latched)
+    reference.noteOn(note.midi, note.id, true)
   }
 
   function play(midi: number, pointerId?: number) {
