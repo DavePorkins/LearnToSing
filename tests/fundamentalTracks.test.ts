@@ -33,9 +33,9 @@ describe('confirmed polyphonic trajectories', () => {
   })
 })
 describe('direct time zoom', () => {
-  it('drags right to magnify time, clamped to available span', () => {
-    expect(timeDrag(3,110)).toBe(2)
-    expect(timeDrag(3,-110)).toBeGreaterThan(3)
-    expect(timeDrag(3,-1000)).toBe(12)
+  it('pushes right to compress/zoom out to the bigger picture and pulls left to stretch/zoom in', () => {
+    expect(timeDrag(3, -140)).toBe(2)
+    expect(timeDrag(3, 140)).toBeGreaterThan(3)
+    expect(timeDrag(3, 1000)).toBe(12)
   })
 })

@@ -2,6 +2,8 @@ const listeners = new Set<(ready: boolean) => void>()
 let registration: ServiceWorkerRegistration | null = null
 let updateReady = false
 let lastCheckAt = 0
+const bootAt = typeof performance !== 'undefined' ? performance.now() : 0
+const autoReloadKey = 'learn2sing.otaAutoReloaded'
 
 function notify(ready: boolean) {
   if (updateReady === ready) return
@@ -9,10 +11,25 @@ function notify(ready: boolean) {
   for (const listener of listeners) listener(ready)
 }
 
+function maybeAutoApplyOnBoot(worker: ServiceWorker) {
+  // If an OTA update finishes installing within the first few seconds after opening
+  // the app, silently apply it once so the user lands on the latest build without hunting Refresh.
+  if (typeof performance === 'undefined' || performance.now() - bootAt > 6000) return
+  try {
+    if (sessionStorage.getItem(autoReloadKey) === '1') return
+    sessionStorage.setItem(autoReloadKey, '1')
+  } catch {
+    return
+  }
+  navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
+  worker.postMessage({ type: 'SKIP_WAITING' })
+}
+
 function trackRegistration(reg: ServiceWorkerRegistration) {
   registration = reg
   if (reg.waiting && navigator.serviceWorker.controller) {
     notify(true)
+    maybeAutoApplyOnBoot(reg.waiting)
   }
   reg.addEventListener('updatefound', () => {
     const installing = reg.installing
@@ -20,6 +37,7 @@ function trackRegistration(reg: ServiceWorkerRegistration) {
     installing.addEventListener('statechange', () => {
       if (installing.state === 'installed' && navigator.serviceWorker.controller) {
         notify(true)
+        maybeAutoApplyOnBoot(installing)
       }
     })
   })
@@ -81,8 +99,9 @@ export function initPwaServiceWorker() {
       .then(reg => {
         trackRegistration(reg)
         lastCheckAt = Date.now()
+        void reg.update().catch(() => undefined)
         document.addEventListener('visibilitychange', () => {
-          if (document.hidden || Date.now() - lastCheckAt < 60_000) return
+          if (document.hidden || Date.now() - lastCheckAt < 15_000) return
           lastCheckAt = Date.now()
           void reg.update().catch(() => undefined)
         })

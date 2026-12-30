@@ -2,8 +2,10 @@ import { useRef } from 'react'
 import type { PointerEvent, SetStateAction } from 'react'
 import { clampTimeSpan, defaultTimeSpan } from './pitchView'
 
+// Timeline flows right-to-left (0 s on the right): pushing right compresses/zooms out
+// to the bigger picture (more seconds); pulling left stretches/zooms in (faster detail).
 export function timeDrag(start: number, deltaX: number) {
-  return clampTimeSpan(start * Math.exp(-deltaX / 110))
+  return clampTimeSpan(start * Math.exp(deltaX / 140))
 }
 
 export function TimeZoom({ seconds, setSeconds, label, title }: {

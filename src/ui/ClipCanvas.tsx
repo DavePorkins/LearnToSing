@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import type { PointerEvent, ReactNode } from 'react'
 import { clipHighMidi, clipHopSec, clipLowMidi, isClipNoteSounding } from '../audio/clipAnalysis'
 import type { ClipNote } from '../audio/clipAnalysis'
+import { midiToHz } from '../audio/pitchMath'
 import type { PlaybackSettings } from '../audio/clipPlayer'
 import type { ClipDisplayAnalysis } from './clipWorker'
 import { axisLabels } from './pitchView'
@@ -39,7 +40,6 @@ interface Props {
   studio: Studio
   result: ClipDisplayAnalysis
   notes: ClipNote[]
-  selected?: ClipNote
   settings: PlaybackSettings
   position: number
   span: number
@@ -47,7 +47,7 @@ interface Props {
   scrub: (time: number, velocity: number) => void
   endScrub: (time: number) => void
   seek: (time: number) => void
-  choose: (note?: ClipNote) => void
+  auditionPitch: (midi: number) => void
   children?: ReactNode
 }
 
@@ -99,8 +99,8 @@ export function clipRange(notes: ClipNote[]) {
   return { low: clamp(low, clipLowMidi, ceiling - 18), high: clamp(high, clipLowMidi + 18, ceiling) }
 }
 
-export function ClipCanvas({ studio, result, notes, selected, position, span, settings, zoom, scrub, endScrub,
-  seek, choose, children }: Props) {
+export function ClipCanvas({ studio, result, notes, position, span, settings, zoom, scrub, endScrub,
+  seek, auditionPitch, children }: Props) {
   const { copy, resolvedMode } = studio
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -108,6 +108,9 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture>(undefined)
   const [manualRange, setManualRange] = useState<PitchRange>()
+  const [ping, setPing] = useState<{ x: number; y: number; midi: number }>()
+  const pingTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => { if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current) }, [])
   const autoRange = useMemo(() => clipRange(notes), [notes])
   const range = manualRange ?? autoRange
   const tiles = useMemo(() => paintSpectrum(result, resolvedMode), [result, resolvedMode])
@@ -201,27 +204,21 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       const x = Math.max(left, xAt(note.startSec))
       const w = Math.max(2, Math.min(width, xAt(note.endSec)) - x - 1)
       const y = yAt(note.midi)
-      const active = note === selected
       const lead = note.track === 'lead'
       const sounding = isClipNoteSounding(note, position, settings.reverse)
       if (sounding && lead && (!current || note.startSec > current.startSec)) current = note
-      const h = active ? 18 : lead || sounding ? clamp(step, 2, 17) : clamp(step * 0.6, 2, 8)
+      const h = lead || sounding ? clamp(step, 2, 17) : clamp(step * 0.6, 2, 8)
       if (sounding) {
         ctx.shadowColor = colors.glow
         ctx.shadowBlur = 10
       }
-      ctx.fillStyle = active ? colors.text : sounding ? colors.glow : lead ? colors.accent : colors.reference + '72'
+      ctx.fillStyle = sounding ? colors.glow : lead ? colors.accent : colors.reference + '72'
       ctx.beginPath()
       ctx.roundRect(x, y - h / 2, w, h, 4)
       ctx.fill()
       ctx.shadowBlur = 0
-      if (active) {
-        ctx.strokeStyle = colors.canvas
-        ctx.lineWidth = 2
-        ctx.stroke()
-      }
-      if ((lead || active) && w >= 22 && h >= 11) {
-        ctx.fillStyle = active ? colors.canvas : sounding && resolvedMode === 'light' ? colors.text : colors.accentText
+      if (lead && w >= 22 && h >= 11) {
+        ctx.fillStyle = sounding && resolvedMode === 'light' ? colors.text : colors.accentText
         ctx.fillText(copy.note(note.midi), x + w / 2, y, w - 3)
       }
     }
@@ -242,6 +239,25 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
       ctx.fillStyle = colors.canvas
       ctx.font = '700 14px system-ui'
       ctx.fillText(copy.note(current.midi), head, top + 11.5)
+    }
+    if (ping) {
+      const py = yAt(ping.midi)
+      const label = `${copy.note(ping.midi)} · ${Math.round(midiToHz(ping.midi))} Hz`
+      ctx.font = '700 12px system-ui'
+      const pw = ctx.measureText(label).width + 16
+      const px = clamp(ping.x - pw / 2, left + 4, width - pw - 4)
+      const pillY = py > 62 ? py - 48 : py + 24
+      ctx.strokeStyle = colors.accent
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.arc(ping.x, py, 7, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.fillStyle = colors.accent
+      ctx.beginPath()
+      ctx.roundRect(px, pillY, pw, 22, 11)
+      ctx.fill()
+      ctx.fillStyle = colors.accentText
+      ctx.fillText(label, px + pw / 2, pillY + 11.5)
     }
     ctx.restore()
     ctx.fillStyle = colors.muted
@@ -306,24 +322,17 @@ export function ClipCanvas({ studio, result, notes, selected, position, span, se
     if (!released || drag.axis) return
     if (Math.max(Math.abs(drag.origin.x - event.clientX), Math.abs(drag.origin.y - event.clientY)) > 4) return
     const rect = event.currentTarget.getBoundingClientRect()
-    // Hit-test the frame seen on touch-down, even if playback has moved on.
-    const time = drag.position + (drag.origin.x - rect.left - head) / scale
-    let best: ClipNote | undefined
-    let distance = 22
-    for (const note of notes) {
-      if (note.midi < range.low - 0.5 || note.midi > range.high + 0.5) continue
-      const dx = Math.max(0, note.startSec - time, time - note.endSec) * scale
-      const d = Math.hypot(dx, yAt(note.midi) - (event.clientY - rect.top))
-      if (d < distance) {
-        best = note
-        distance = d
-      }
-    }
-    choose(best)
-    if (!best) seek(clamp(time, 0, duration))
+    const tapX = event.clientX - rect.left
+    const tapY = event.clientY - rect.top
+    // Tapping anywhere in the spectrogram auditions that exact pitch without jumping the playhead.
+    const tappedMidi = Math.round(clamp(range.high - (tapY - 12) / step, clipLowMidi, clipHighMidi))
+    auditionPitch(tappedMidi)
+    setPing({ x: tapX, y: tapY, midi: tappedMidi })
+    if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current)
+    pingTimer.current = window.setTimeout(() => { pingTimer.current = undefined; setPing(undefined) }, 750)
   }
 
-  return <div className="pitch-canvas clip-canvas" data-edit-bottom={selected && yAt(selected.midi) < 64}>
+  return <div className="pitch-canvas clip-canvas">
     <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} title={copy.t.clipPitchGestures}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}
       onKeyDown={event => {

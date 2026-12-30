@@ -1,5 +1,5 @@
 import { midiToHz } from './pitchMath'
-import { normalizeMorph, padFilterProfile, padHarmonicLevels } from './padTimbre'
+import { normalizeMorph, padFilterProfile, padHarmonicLevels, padPartialMultipliers } from './padTimbre'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
@@ -318,7 +318,9 @@ export class ReferenceSynth {
     const isPad = morph !== undefined
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
-    const attackTime = attack ?? (isPad ? .022 : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
+    const attackTime = attack ?? (isPad
+      ? (timbre === 'softPad' ? 0.095 : timbre === 'organ' ? 0.012 : timbre === 'warmPiano' ? 0.014 : 0.025)
+      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
     const amplitude = isPad ? .74 : activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -357,21 +359,32 @@ export class ReferenceSynth {
     oddBus?.connect(envelope)
     evenBus?.connect(envelope)
     const spectrum = isPad ? padHarmonicLevels(midi, morphValue!, timbre) : activeSustain ? [0.78, 0.30, 0.11, 0.04] : harmonics[timbre]
+    const padMults = isPad ? padPartialMultipliers[timbre] : undefined
     const partials = spectrum.map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
-      oscillator.frequency.value = frequency * (i + 1) * (piano ? 1 + i * 0.0015 : 1)
-      gain.gain.value = amplitude
-      if (pianoDecay && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
+      oscillator.frequency.value = frequency * (padMults ? padMults[i] : (i + 1) * (piano ? 1 + i * 0.0015 : 1))
+      // Piano on the Pad gets a crisp, warm acoustic hammer-attack bloom that settles into sustained body.
+      if (isPad && timbre === 'warmPiano' && i > 0) {
+        const bloom = Math.min(1, amplitude * 1.45 + 0.08 / i)
+        gain.gain.value = bloom
+        gain.gain.setValueAtTime(bloom, now)
+        gain.gain.setTargetAtTime(amplitude, now + 0.018, 0.11)
+      } else {
+        gain.gain.value = amplitude
+        if (pianoDecay && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
+      }
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
-    // Clean, slightly chorused sine shimmer companion (+2.5 ct) adds lush warmth on the right without buzz.
+    // Instrument-tailored companion: SoftPad uses a lush +5 ct unison chorus pair; Organ adds crisp 2' upper harmonic;
+    // Piano/Sine add clean +2.5 ct octave shimmer.
     const padShimmer = isPad ? this.context.createOscillator() : undefined
     const padShimmerGain = isPad ? this.context.createGain() : undefined
     if (padShimmer && padShimmerGain && padProfile) {
-      padShimmer.type = 'sine'
-      padShimmer.frequency.value = frequency * 2 * 1.00145
+      padShimmer.type = timbre === 'softPad' ? 'triangle' : 'sine'
+      const companionRatio = timbre === 'softPad' ? 1.0029 : timbre === 'organ' ? 4 : 2 * 1.00145
+      padShimmer.frequency.value = frequency * companionRatio
       padShimmerGain.gain.value = padProfile.shimmerGain
       padShimmer.connect(padShimmerGain).connect(filter ?? envelope)
     }

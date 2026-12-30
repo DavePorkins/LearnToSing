@@ -86,11 +86,21 @@ export function axisLabels(firstNote: number, lastNote: number, step: number,
       const guide = guideMidis.find(anchor => anchor !== reference && Math.abs(anchor - midi) === 1)
       if (guide !== undefined) offsetY = Math.sign(guide - midi) * Math.max(0, guideHeight(step) / 2 + halfLabel + 0.5 - step)
     }
+    if (!guided && !isC && !offsetY) {
+      const oct = octaveMidis.find(anchor => Math.abs(anchor - midi) === 1)
+      if (oct !== undefined) {
+        const octHalf = Math.max(6.5, Math.min(8.5, guideHeight(step) / 2))
+        const extra = octHalf + halfLabel + 1.0 - step
+        if (extra > step * 0.45) continue
+        if (extra > 0) offsetY = Math.sign(oct - midi) * extra
+      }
+    }
     const y = (lastNote - midi) * step + offsetY
 
     if (!guided) {
       if (guideMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap)) continue
-      if (!isC && (y - lastY < minGap || octaveMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < minGap))) continue
+      const octGap = Math.max(minGap, 10.5)
+      if (!isC && (y - lastY < minGap || octaveMidis.some(anchor => Math.abs((lastNote - anchor) * step - y) < octGap))) continue
       if (scale.kind === 'off' && !isC) {
         if (step < 7) continue
         if (!naturalNotes.has((midi + 120) % 12) && step < 20) continue

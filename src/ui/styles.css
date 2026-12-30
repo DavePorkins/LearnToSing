@@ -389,13 +389,33 @@ button.studio-pill.stop-pill::before {
 .black-key {
   left: calc(var(--key-position) * 100% / var(--white-keys)); transform: translateX(-50%); top: 0; z-index: 1;
   width: clamp(44px, calc(60% / var(--white-keys)), 84px);
-  height: min(60%, calc(100% - 44px)); color: var(--blackKeyText); font-size: .75rem;
+  height: min(52%, calc(100% - 46px)); color: var(--blackKeyText); font-size: .75rem;
   background: linear-gradient(var(--blackKeyTop), var(--blackKeyBottom)); border-color: var(--blackKeyTop);
 }
 @media (max-width: 719px) {
   .keyboard[data-octaves="2"] .piano-key { min-width: 0; font-size: .62rem; }
-  .keyboard[data-octaves="2"] .black-key { width: calc(64% / var(--white-keys)); font-size: .56rem; }
+  .keyboard[data-octaves="2"] .black-key { width: calc(62% / var(--white-keys)); height: 48%; font-size: .54rem; }
 }
+.chords-toggle { flex: 0 1 auto; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
+.chord-strip {
+  display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  padding-inline: 2px; margin-block: -4px -2px;
+}
+.chord-strip::-webkit-scrollbar { display: none; }
+.chord-key-select { flex: none; min-width: 50px; }
+.chord-pill { gap: 4px; flex: none; font-size: .74rem; padding-inline: .5rem; }
+.chord-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none;
+}
+.chord-dot[data-slot="0"] { background: #e04f7a; }
+.chord-dot[data-slot="1"] { background: #2f95d6; }
+.chord-dot[data-slot="2"] { background: #e69524; }
+.chord-dot[data-slot="3"] { background: #7b5cd6; }
+.chord-dot[data-root="true"] { width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--surface); }
+.chord-dots {
+  position: absolute; top: 56%; display: flex; gap: 2px; align-items: center; justify-content: center; pointer-events: none;
+}
+.black-key .chord-dots { top: auto; bottom: 20px; }
 .white-key[data-selected="true"] { background: linear-gradient(var(--lilac), color-mix(in srgb, var(--accent) 19%, var(--surface))); }
 .black-key[data-selected="true"] { background: linear-gradient(var(--blackKeyTop), color-mix(in srgb, var(--accent) 30%, var(--blackKeyBottom))); }
 .piano-key[data-selected="true"] { box-shadow: inset 0 -2px var(--accent); }
@@ -756,7 +776,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 }
 .app-shell.app-fullscreen .app-header .tabs,
 .app-shell.app-fullscreen-fallback .app-header .tabs { display: none; }
-.app-shell.app-fullscreen .studio-view { padding-bottom: env(safe-area-inset-bottom); }
+.app-shell.app-fullscreen .studio-view { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
 .fullscreen-button { flex: 0 0 44px; }
 .header-language {
   min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;

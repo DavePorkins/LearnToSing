@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { clipHighMidi, clipLowMidi, estimateClipKeys, isClipNoteSounding } from '../audio/clipAnalysis'
+import { estimateClipKeys, isClipNoteSounding } from '../audio/clipAnalysis'
 import type { ClipKey, ClipNote } from '../audio/clipAnalysis'
 import { ClipPlayer, monoPcm, setLoopPoint } from '../audio/clipPlayer'
 import type { PlaybackSettings } from '../audio/clipPlayer'
@@ -34,17 +33,14 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
   const [neural, setNeural] = useState<{ notes: ClipNote[]; keys: ClipKey[] }>()
   const [unavailable, setUnavailable] = useState(false)
   const [useNeural, setUseNeural] = useState(true)
-  const [edits, setEdits] = useState<Partial<Record<AnalysisMode, ClipNote[]>>>({})
-  const [selection, setSelection] = useState<{ mode: AnalysisMode; note: ClipNote }>()
   const [span, setSpan] = useState(Math.min(6, session.buffer.duration))
   const fullSpan = session.buffer.duration * 2
   const zoom = useCallback((seconds: number) => setSpan(Math.min(fullSpan, Math.max(0.5, seconds))), [fullSpan])
   const audition = useRef(0)
   const mode = useNeural && neural ? 'neural' : 'fast'
   const analysis = mode === 'neural' ? neural : result
-  const notes = edits[mode] ?? analysis?.notes ?? emptyNotes
-  const selected = selection?.mode === mode ? selection.note : undefined
-  const keys = useMemo(() => analysis?.notes === notes ? analysis.keys : estimateClipKeys(notes), [notes, analysis])
+  const notes = analysis?.notes ?? emptyNotes
+  const keys = useMemo(() => analysis?.keys ?? estimateClipKeys(notes), [notes, analysis])
   const analyzing = useNeural && !neural && !unavailable
 
   useEffect(() => {
@@ -75,19 +71,11 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
     }
   }, [session])
 
-  function choose(note?: ClipNote) {
-    setSelection(note && { mode, note })
+  function auditionPitch(midi: number) {
     const request = ++audition.current
-    if (note) void studio.getSynth().then(synth => {
-      if (request === audition.current) synth?.playNote(note.midi, 0.6)
+    void studio.getSynth().then(synth => {
+      if (request === audition.current) synth?.playNote(midi, 0.55)
     })
-  }
-
-  function adjust(delta: number) {
-    if (!selected) return
-    const updated = { ...selected, midi: selected.midi + delta }
-    setEdits(current => ({ ...current, [mode]: notes.map(note => note === selected ? updated : note) }))
-    choose(updated)
   }
 
   return <section className="view clip-studio" aria-label={t.clipPlayer(session.label)}>
@@ -117,32 +105,17 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
         </span>}
       </div>
       <ClipTransport studio={studio} session={session} blocked={blocked} result={result}
-        notes={notes} selected={selected} choose={choose} span={span} zoom={zoom}>
-        {selected && <div className="clip-edit">
-          <strong>{copy.note(selected.midi)}</strong>
-          <button type="button" className="studio-pill" disabled={selected.midi - 12 < clipLowMidi}
-            onClick={() => adjust(-12)}>{t.octaveDown}</button>
-          <button type="button" className="studio-pill" disabled={selected.midi + 12 > clipHighMidi}
-            onClick={() => adjust(12)}>{t.octaveUp}</button>
-          <button type="button" className="studio-pill" onClick={() => {
-            setEdits(current => ({ ...current, [mode]: notes.filter(note => note !== selected) }))
-            choose()
-          }}>{t.ignoreNote}</button>
-          <button type="button" className="studio-pill" aria-label={t.close} onClick={() => choose()}>×</button>
-        </div>}
-      </ClipTransport>
+        notes={notes} auditionPitch={auditionPitch} span={span} zoom={zoom} />
     </> : <p role="status">{failed ? t.clipFailed : t.clipLoading}</p>}
   </section>
 }
 
-function ClipTransport({ studio, session, blocked, result, notes, selected, choose, children, span, zoom }: Omit<Props, 'onLive'> & {
-  children: ReactNode
+function ClipTransport({ studio, session, blocked, result, notes, auditionPitch, span, zoom }: Omit<Props, 'onLive'> & {
   span: number
   zoom: (seconds: number) => void
   result: ClipDisplayAnalysis
   notes: ClipNote[]
-  selected?: ClipNote
-  choose: (note?: ClipNote) => void
+  auditionPitch: (midi: number) => void
 }) {
   const { copy, engine } = studio
   const { t } = copy
@@ -283,9 +256,8 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
   const clearLoop = a !== undefined && <button type="button" className="studio-pill clip-clear" aria-label={t.clearLoop}
     title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>
   return <>
-    <ClipCanvas studio={studio} result={result} notes={notes} selected={selected} choose={choose}
+    <ClipCanvas studio={studio} result={result} notes={notes} auditionPitch={auditionPitch}
       settings={settings} position={position} span={span} zoom={zoom} scrub={scrub} endScrub={endScrub} seek={seek}>
-      {children}
       {clearLoop}
     </ClipCanvas>
     <div className="clip-tools">
@@ -321,9 +293,9 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
     {requestedSpeed !== undefined && <span role="status" className="sr-only">{t.stretching}</span>}
     {failed && <p role="alert">{t.audioFailed}</p>}
     {studio.settings.tuning !== '12-edo'
-      ? <MicrotonalKeyboard studio={studio} offline blocked={blocked} target={selected?.midi}
+      ? <MicrotonalKeyboard studio={studio} offline blocked={blocked}
         detectedMidis={soundingMidis} hold={hold} onToggleHold={() => setHold(value => !value)} trainerActive={false} />
-      : <PianoBar studio={studio} offline blocked={blocked} target={selected?.midi}
+      : <PianoBar studio={studio} offline blocked={blocked}
         detectedMidis={soundingMidis} hold={hold} onToggleHold={() => setHold(value => !value)} trainerActive={false} />}
   </>
 }
