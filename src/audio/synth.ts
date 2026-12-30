@@ -237,7 +237,8 @@ export class ReferenceSynth {
       const replacement = this.createSampledPianoVoice(midi, pressed.sustained, voice.level, voice.morph, 0, 0.008)
       if (replacement) {
         this.transient.add(voice)
-        voice.release(this.context.currentTime, 0.12)
+        // Lush 0.65 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
+        voice.release(this.context.currentTime, 0.65)
         pressed.voice = replacement
         return
       }
@@ -458,7 +459,7 @@ export class ReferenceSynth {
         }
         voice.reportReference()
       },
-      release: (at = this.context.currentTime, fade = 0.16) => {
+      release: (at = this.context.currentTime, fade = 0.42) => {
         const end = at + Math.max(minRelease, fade)
         if (end + stopPadding >= stopAt) return
         const ramping = at > releaseAt

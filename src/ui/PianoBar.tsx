@@ -234,7 +234,7 @@ export function PianoBar({
       return
     }
     if (discrete || key.ended) {
-      reference.playNote(key.midi, settings.timbre === 'warmPiano' ? 0.92 : 0.34)
+      reference.playNote(key.midi, settings.timbre === 'warmPiano' ? 1.65 : 0.34)
       if (keys.current.get(id) === key) finish(id, true)
     } else {
       key.reference = reference
@@ -385,7 +385,7 @@ export function PianoBar({
     const chordLevel = 1 / Math.sqrt(Math.max(1, chordMidis.length))
     // Gentle 14 ms piano-hand roll prevents 3× simultaneous phase-peak speaker rattle ("scheppern").
     chordMidis.forEach((midi, idx) => {
-      const timer = window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+      const timer = window.setTimeout(() => reference.playNote(midi, settings.timbre === 'warmPiano' ? 1.75 : 0.92, undefined, undefined, chordLevel), idx * 14)
       staggerTimers.current.push(timer)
     })
   }

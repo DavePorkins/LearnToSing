@@ -303,7 +303,9 @@ export function useStudio(tab: Tab, checking: boolean) {
     }
     const resume = () => {
       if (document.hidden || !micWasRunning.current) return
-      void engine.resumeMicIfPermitted()
+      void engine.resumeMicIfPermitted().then(started => {
+        if (!started && settingsRef.current.autoMic) autoEntryGesture.current = true
+      })
     }
     const visibility = () => { if (document.hidden) hide(); else resume() }
     const timer = window.setInterval(() => void flushProgress(), 5000)
@@ -385,7 +387,9 @@ export function useStudio(tab: Tab, checking: boolean) {
       startEntryMic()
     }
     function firstTouch(event: PointerEvent) {
-      if (event.target instanceof Element && event.target.closest('button,input,select,dialog,a')) return
+      // Only skip the explicit mic mute/unmute toggle; any other tap (canvas, piano key, etc.)
+      // cleanly satisfies browser autoplay gesture rules and reconnects the already-permitted mic!
+      if (event.target instanceof Element && event.target.closest('[data-mic-toggle],dialog')) return
       retryEntryMic()
     }
     window.addEventListener('pointerdown', firstTouch, true)

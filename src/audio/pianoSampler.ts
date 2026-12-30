@@ -37,12 +37,12 @@ export function pickNearestSample<T extends { rootMidi: number }>(midi: number, 
   return best
 }
 
-export const pianoSustainLoopStartSec = 1.65
+export const pianoSustainLoopStartSec = 1.25
 
 /**
- * Keep the full natural 1.65s Yamaha C5 grand piano attack & decay untouched (zero artificial
- * wobble or re-strike!), and only place a subtle, ultra-smooth long sustain tail way out at
- * 1.65s–3.25s so notes held for many seconds stay warmly singing.
+ * Keep the natural Yamaha C5 grand piano attack & decay untouched (zero artificial
+ * wobble!), and transition smoothly into a warm, level-balanced sustain tail at
+ * 1.25s–2.85s so held & glissando notes ring out richly instead of dying quickly.
  */
 function buildSustainLoop(context: AudioContext, raw: AudioBuffer): AudioBuffer | undefined {
   const rate = raw.sampleRate
@@ -67,8 +67,8 @@ function buildSustainLoop(context: AudioContext, raw: AudioBuffer): AudioBuffer 
     const dst = out.getChannelData(ch)
     const startRms = Math.max(1e-4, measureRms(src, loopStart))
     const endRms = Math.max(1e-4, measureRms(src, loopStart + loopLen))
-    // Very gentle leveling (<= 1.6×) avoids any throbbing or artificial pumping.
-    const endBoost = Math.min(1.6, Math.max(1, startRms / endRms))
+    // Gentle leveling (<= 1.85×) keeps held grand piano notes full & warm without pumping.
+    const endBoost = Math.min(1.85, Math.max(1, startRms / endRms))
 
     dst.set(src.subarray(0, loopStart))
     for (let i = 0; i < loopLen; i++) {
