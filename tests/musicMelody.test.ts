@@ -359,7 +359,8 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     const held = tracker.analyze(mix(554), sampleRate, fftSize, 40)
     expect(held.frequency).toBeCloseTo(measured.frequency)
     expect(held.tracks).toEqual([])
-    const resumed = tracker.analyze(bins, sampleRate, fftSize, 60)
+    expect(tracker.analyze(bins, sampleRate, fftSize, 60).tracks).toEqual([])
+    const resumed = tracker.analyze(bins, sampleRate, fftSize, 80)
     expect(resumed.tracks).toHaveLength(1)
     expect(resumed.tracks[0].id).not.toBe(measured.tracks[0].id)
   })
@@ -374,6 +375,28 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     for (let i=1; i<=8; i++) latest = tracker.analyze(bins, sampleRate, fftSize, i*20)
     expect(latest.tracks.some(track => Math.abs(centsBetween(midiToHz(track.midi), 220)) < 35)).toBe(true)
     expect(latest.tracks.some(track => Math.abs(centsBetween(midiToHz(track.midi), 98)) < 50)).toBe(true)
+  })
+
+  it('keeps independently measured sustained notes as their relative loudness changes', () => {
+    const tracker = new MusicMelodyTracker()
+    const pair = (a: number,b: number) => {
+      const samples=new Float32Array(fftSize)
+      addHarmonicTone(samples,220,a,5,.65)
+      addHarmonicTone(samples,370,b,5,.65)
+      addDeterministicNoise(samples,.002)
+      return spectrumDbFromSignal(samples)
+    }
+    const a=pair(.18,.11), b=pair(.11,.18)
+    let latest=tracker.analyze(a,sampleRate,fftSize,0)
+    for (let i=1;i<=5;i++) latest=tracker.analyze(a,sampleRate,fftSize,i*20)
+    const find=(frame:typeof latest,hz:number)=>frame.tracks.find(track=>Math.abs(centsBetween(midiToHz(track.midi),hz))<35)
+    const id220=find(latest,220)?.id, id370=find(latest,370)?.id
+    expect(id220).toBeDefined(); expect(id370).toBeDefined()
+    for (let i=6;i<=12;i++) {
+      latest=tracker.analyze(b,sampleRate,fftSize,i*20)
+      expect(find(latest,220)?.id).toBe(id220)
+      expect(find(latest,370)?.id).toBe(id370)
+    }
   })
 
 })

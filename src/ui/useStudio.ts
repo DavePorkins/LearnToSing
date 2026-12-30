@@ -15,6 +15,7 @@ import type { Clip, UserSettings } from '../storage/db'
 import { ProgressTracker } from '../storage/progress'
 import type { DailyProgress } from '../storage/progress'
 import { clampTimeSpan, defaultTimeSpan, fullPitchView } from './pitchView'
+import { loadAnalysisLayers, saveAnalysisLayers, type AnalysisLayer } from './VoiceAnalysisOverlay'
 import type { ZoomMode } from './pitchView'
 import { applyTheme, resolveColorMode } from './themes'
 
@@ -122,6 +123,8 @@ export function useStudio(tab: Tab, checking: boolean) {
   const [timeSpanSec, setTimeSpan] = useState(defaultTimeSpan)
   const [trainerOpen, setTrainerOpen] = useState(false)
   const [autoBpm, setAutoBpm] = useState(false)
+  const [detectedBpm, setDetectedBpm] = useState<number>()
+  const [layers, setLayers] = useState(loadAnalysisLayers)
   const [musicMode, setMusicModeState] = useState(false)
   const musicModeRef = useRef(false)
   const [resolvedMode, setResolvedMode] = useState(() => resolveColorMode('auto',
@@ -137,6 +140,8 @@ export function useStudio(tab: Tab, checking: boolean) {
   const synth = useRef<ReferenceSynth | undefined>(undefined)
   const activeRecording = useRef<ActiveRecording | undefined>(undefined)
   const savingRecording = useRef<Promise<void> | undefined>(undefined)
+  const autoEntryAttempt = useRef(false)
+  const autoEntryGesture = useRef(false)
   const pendingMic = useRef<Promise<boolean> | undefined>(undefined)
   const flushChain = useRef(Promise.resolve())
   const copy = useMemo(() => locale(settings.language, settings.notation), [settings.language, settings.notation])
@@ -360,6 +365,47 @@ export function useStudio(tab: Tab, checking: boolean) {
     return pending
   }
 
+  // Automatic entry is consent-preserving: only a previously granted browser
+  // permission may auto-start. Autoplay-blocked browsers wait for a real tap.
+  const startEntryMic = useEffectEvent(() => {
+    if (!settingsRef.current.autoMic || document.hidden || pendingMic.current) return
+    void engine.startMicIfAlreadyPermitted().then(result => {
+      if (result === 'gesture-needed' && settingsRef.current.autoMic) autoEntryGesture.current = true
+    })
+  })
+  const retryEntryMic = useEffectEvent(() => {
+    if (!autoEntryGesture.current || !settingsRef.current.autoMic || document.hidden || mic === 'on') return
+    autoEntryGesture.current = false
+    void beginMic()
+  })
+  useEffect(() => {
+    if (ready && tab === 'studio' && settings.autoMic && !autoEntryAttempt.current) {
+      autoEntryAttempt.current = true
+      startEntryMic()
+    }
+    function firstTouch(event: PointerEvent) {
+      if (event.target instanceof Element && event.target.closest('button,input,select,dialog,a')) return
+      retryEntryMic()
+    }
+    window.addEventListener('pointerdown', firstTouch, true)
+    return () => window.removeEventListener('pointerdown', firstTouch, true)
+  }, [ready, tab, settings.autoMic])
+
+  function stopMic(manual = false) {
+    if (manual) {
+      autoEntryGesture.current = false
+      updateSettings({ autoMic: false })
+    }
+    engine.stopMic()
+  }
+  function toggleLayer(layer: AnalysisLayer) {
+    setLayers(current => {
+      const next = { ...current, [layer]: !current[layer] }
+      saveAnalysisLayers(next)
+      return next
+    })
+  }
+
   function updateMic(options: MicOptions) {
     const previous = settingsRef.current.mic
     const restart = (options.referenceFilter === 'aec') !== (previous.referenceFilter === 'aec')
@@ -413,7 +459,6 @@ export function useStudio(tab: Tab, checking: boolean) {
     if (enabled) {
       synth.current?.stopAll()
       setZoom(mode => mode === 'manual' ? mode : 'full')
-      if (mic === 'off') void beginMic()
     }
   }
 
@@ -565,11 +610,11 @@ export function useStudio(tab: Tab, checking: boolean) {
 
   return {
     settings, copy, updateSettings, engine, updateMic, pickInput, pickOutput, getSynth, history, resolvedMode, zoom, setZoom,
-    manualPitchView, setManualPitchView, timeSpanSec, setTimeSpanSec, trainerOpen, setTrainerOpen, autoBpm, setAutoBpm, followBpm,
+    manualPitchView, setManualPitchView, timeSpanSec, setTimeSpanSec, trainerOpen, setTrainerOpen, autoBpm, setAutoBpm, followBpm, detectedBpm, setDetectedBpm, layers, toggleLayer,
     musicMode, setMusicMode, toggleMusicMode,
     referenceMidi, setReference, trackReferenceCue,
     silence: () => synth.current?.stopAll(),
-    mic, micUsed, beginMic, stopMic: () => engine.stopMic(), notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
+    mic, micUsed, beginMic, stopMic, notice, dismissNotice: () => setNotice(undefined), prepareRefresh,
     recording, recordedAt, clipSaved, toggleRecording, clips, importClip, renameClip, deleteClip, exportMetadata,
     isClipUnsaved: (id: string) => unsavedClips.current.has(id),
     progress, trackedRange, flushProgress, resetProgress,

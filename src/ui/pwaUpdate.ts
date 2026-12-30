@@ -100,6 +100,24 @@ export function subscribePwaUpdate(listener: (ready: boolean) => void) {
 }
 
 export async function refreshPwaApp() {
+  if (window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site') {
+    // Explicit update after prepareRefresh() saved active recordings. This
+    // test origin must never stay on a stale cache-first app shell.
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined
+      if (reg?.scope === window.location.origin + '/' &&
+          [reg.active,reg.waiting,reg.installing].some(worker => worker && new URL(worker.scriptURL).pathname === '/sw.js')) {
+        await reg.unregister()
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys()
+        await Promise.all(keys.filter(key => key.startsWith('learn-to-sing-')).map(key => caches.delete(key)))
+      }
+    } catch { /* continue with a fresh network navigation */ }
+    window.location.replace('/?preview-refresh=' + Date.now())
+    return
+  }
+
   if ('serviceWorker' in navigator) {
     try {
       const reg = registration ?? (await navigator.serviceWorker.getRegistration()) ?? null

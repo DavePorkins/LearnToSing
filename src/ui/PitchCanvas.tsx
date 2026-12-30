@@ -10,8 +10,8 @@ import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOL
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
 import { CanvasControls } from './CanvasControls'
-import { loadAnalysisLayers, saveAnalysisLayers, VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
-import type { AnalysisLayer } from './VoiceAnalysisOverlay'
+import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
+import { useTimeRail } from './useTimeRail'
 import {
   axisLabels, beatPeriod, clampPitchView, followPitch, fullPitchView, guideHeight,
   maxTimeSpan, pitchRange, targetHeight, zoomPitchView,
@@ -71,19 +71,20 @@ export function PitchCanvas({
   const { t } = studio.copy
   const status = importStatus === 'loading' ? t.clipLoading : importStatus === 'failed' ? t.clipFailed : trainerStatus
   const { zoom } = studio
-  const [layers, setLayers] = useState(loadAnalysisLayers)
+  const { layers } = studio
   const canvas = useRef<HTMLCanvasElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const plot = useRef<LivePlot | undefined>(undefined)
   const plotTop = useRef(50)
   const spectrogram = useRef<LiveSpectrogram>(null)
   const [bpmDetector] = useState(() => new LiveBpmDetector())
-  const [detectedBpm, setDetectedBpm] = useState<number>()
+  const { setDetectedBpm } = studio
   const lastDetected = useRef<{ time: number; midis: readonly number[] }>({ time: -Infinity, midis: [] })
   const musicTracker = useRef<MusicMelodyTracker>(null)
   const musicHistory = useRef<MusicHistory>(null)
   const { engine, musicMode } = studio
-  const showSpectrogram = layers.spectrogram || musicMode
+  const polyphonic = (musicMode || studio.settings.analysisMode === 'polyphonic') && !trainer
+  const showSpectrogram = layers.spectrogram
   useEffect(() => {
     if (!visible) return
     spectrogram.current = new LiveSpectrogram(engine)
@@ -98,10 +99,10 @@ export function PitchCanvas({
   useEffect(() => {
     lastDetected.current = { time: -Infinity, midis: [] }
     onDetectedMidis([])
-  }, [onDetectedMidis, studio.mic, visible, musicMode])
+  }, [onDetectedMidis, studio.mic, visible, polyphonic])
 
   useEffect(() => {
-    if (!musicMode) {
+    if (!polyphonic) {
       musicTracker.current?.reset()
       musicHistory.current?.clear()
       return
@@ -110,7 +111,7 @@ export function PitchCanvas({
     musicHistory.current ??= new MusicHistory()
     musicTracker.current.reset()
     musicHistory.current.clear()
-  }, [musicMode])
+  }, [polyphonic])
 
   useEffect(() => {
     if (studio.mic !== 'on') {
@@ -119,23 +120,11 @@ export function PitchCanvas({
     }
   }, [studio.mic])
 
-  function toggleLayer(layer: AnalysisLayer) {
-    setLayers(current => {
-      const next = { ...current, [layer]: !current[layer] }
-      saveAnalysisLayers(next)
-      return next
-    })
-  }
   const view = useRef({ center: 52, last: 0, progress: 0, target: reference, mode: zoom })
   const pitchView = useRef(zoom === 'manual' ? studio.manualPitchView : fullPitchView)
   const beatGrid = useRef({ anchor: 0, period: 0 })
   const trace = useRef(new SynthTrace())
 
-  function changeZoom(mode: ZoomMode) {
-    if (mode === zoom) return
-    if (mode === 'manual') studio.setManualPitchView(zoomPitchView(pitchView.current, 1))
-    studio.setZoom(mode)
-  }
   function adjustPitch(range: PitchView) {
     pitchView.current = range
     studio.setManualPitchView(range)
@@ -146,17 +135,18 @@ export function PitchCanvas({
   const enabled = visible && !padBlocked
   const pad = useSynthPad(enabled, plot, pitchView, studio.getSynth)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled)
+  const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
-    const isMusic = studio.musicMode
+    const isMusic = polyphonic
     const theme = themes[settings.palette][resolvedMode]
     const colors = laserColors[settings.palette][resolvedMode]
     context.clearRect(0, 0, width, height)
     plot.current = undefined
     if (width < 64 || height < 80) return
 
-    const spec = spectrogram.current?.update(now, resolvedMode, isMusic, showSpectrogram)
+    const spec = spectrogram.current?.update(now, resolvedMode, musicMode, showSpectrogram)
     if (spec && studio.mic === 'on') {
       const estimate = bpmDetector.pushSpectrum(spec.binsDb, spec.time, spec.sampleRate)
       if (estimate) {
@@ -171,7 +161,7 @@ export function PitchCanvas({
     const left = 9
     const tip = width - 57
     const top = plotTop.current
-    const bottom = height - (status ? 30 : 14)
+    const bottom = height - (status ? 50 : 34)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const period = beatPeriod(settings.bpm)
@@ -609,6 +599,18 @@ export function PitchCanvas({
       context.fillText(text, pillX + pillW / 2, pillY + 10)
       context.restore()
     }
+    context.save()
+    context.font = '600 11px system-ui, sans-serif'
+    context.textAlign = 'center'
+    context.fillStyle = theme.muted
+    context.strokeStyle = theme.border
+    context.beginPath()
+    context.moveTo(left, bottom + 1)
+    context.lineTo(tip, bottom + 1)
+    context.stroke()
+    context.fillText('−' + studio.timeSpanSec.toFixed(1) + ' s', left + 22, bottom + 15)
+    context.fillText('0 s', tip - 10, bottom + 15)
+    context.restore()
   })
 
   useEffect(() => {
@@ -644,16 +646,15 @@ export function PitchCanvas({
 
   return <section className="pitch-canvas live-pitch-canvas" aria-label={t.pitchTrace}>
     <canvas ref={canvas} aria-hidden="true"
-      onPointerDown={e => { if (!rail.down(e)) pad.handlers.onPointerDown(e) }}
-      onPointerMove={e => { if (rail.contains(e)) rail.move(e); else pad.handlers.onPointerMove(e) }}
-      onPointerUp={e => { if (rail.contains(e)) rail.up(e); else pad.handlers.onPointerUp(e) }}
-      onPointerCancel={e => { rail.up(e); pad.handlers.onPointerCancel(e) }}
-      onLostPointerCapture={e => { rail.up(e); pad.handlers.onLostPointerCapture(e) }}
+      onPointerDown={e => { if (!timeRail.down(e) && !rail.down(e)) pad.handlers.onPointerDown(e) }}
+      onPointerMove={e => { if (timeRail.contains(e)) timeRail.move(e); else if (rail.contains(e)) rail.move(e); else pad.handlers.onPointerMove(e) }}
+      onPointerUp={e => { if (timeRail.contains(e)) timeRail.up(e); else if (rail.contains(e)) rail.up(e); else pad.handlers.onPointerUp(e) }}
+      onPointerCancel={e => { timeRail.up(e); rail.up(e); pad.handlers.onPointerCancel(e) }}
+      onLostPointerCapture={e => { timeRail.up(e); rail.up(e); pad.handlers.onLostPointerCapture(e) }}
       onContextMenu={pad.handlers.onContextMenu} />
     <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
-    <CanvasControls studio={studio} visible={visible} layers={layers} onToggleLayer={toggleLayer} toolbar={toolbar}
-      detectedBpm={detectedBpm} onZoomMode={changeZoom} importBusy={importStatus === 'loading'} onImport={onImport}
+    <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano} />
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>

@@ -171,8 +171,7 @@ export class AudioEngine {
     return this.outputSelection
   }
 
-  /** Call synchronously in a click, pointer or keyboard handler. */
-  async resumeFromGesture(): Promise<AudioContext> {
+  private ensureContext(): AudioContext {
     if (!this.context) {
       this.context = new AudioContext({ latencyHint: 'interactive' })
       this.referenceBus = this.context.createGain()
@@ -182,9 +181,26 @@ export class AudioEngine {
       })
       if (this.options.outputDeviceId) void this.setOutputDevice(this.options.outputDeviceId)
     }
-    const context = this.context
+    return this.context
+  }
+
+  /** Call synchronously in a click, pointer or keyboard handler. */
+  async resumeFromGesture(): Promise<AudioContext> {
+    const context = this.ensureContext()
     if (context.state !== 'running') await context.resume()
     return context
+  }
+
+  /** Entry auto-start never prompts for permission and never waits on blocked autoplay. */
+  async startMicIfAlreadyPermitted(): Promise<'started' | 'gesture-needed' | 'not-permitted'> {
+    const generation = this.generation
+    const permission = await navigator.permissions?.query({ name: 'microphone' }).catch(() => undefined)
+    if (permission?.state !== 'granted' || generation !== this.generation || document.hidden) return 'not-permitted'
+    try {
+      const context = this.ensureContext()
+      if (context.state !== 'running') return 'gesture-needed'
+      return await this.startMic(true) ? 'started' : 'not-permitted'
+    } catch { return 'not-permitted' }
   }
 
   /** Call from the user gesture, before awaiting media permission or any other work. */

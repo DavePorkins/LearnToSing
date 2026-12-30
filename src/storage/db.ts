@@ -45,6 +45,8 @@ export interface UserSettings {
   tuningRootMidi: number
   pianoScale: ScaleKind
   bpm: number
+  analysisMode: 'polyphonic' | 'voice'
+  autoMic: boolean
   volumeMode: VolumeMode
   mic: MicOptions
 }
@@ -66,6 +68,8 @@ export const defaultSettings: UserSettings = {
   tuningRootMidi: defaultTuningRootMidi,
   pianoScale: 'off',
   bpm: 200,
+  analysisMode: 'polyphonic',
+  autoMic: true,
   volumeMode: 'apartment',
   mic: { ...defaultMicOptions },
 }
@@ -194,6 +198,8 @@ export class ClipRepository {
       ...defaultSettings,
       ...preferences,
       bpm: normalizeBpm(preferences.bpm),
+      analysisMode: preferences.analysisMode === 'voice' ? 'voice' : 'polyphonic',
+      autoMic: preferences.autoMic !== false,
       tuning: normalizeTuning(preferences.tuning),
       tuningRootMidi: normalizeTuningRoot(preferences.tuningRootMidi),
       vocalRange: { ...defaultSettings.vocalRange, ...preferences.vocalRange },

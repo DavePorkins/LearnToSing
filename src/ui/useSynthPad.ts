@@ -8,7 +8,7 @@ const clamp = (x: number) => Math.max(0, Math.min(1, x))
 export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {
   const pitch = clamp((bounds.bottom - y) / (bounds.bottom - bounds.top))
   const level = clamp((x - bounds.left) / (bounds.tip - bounds.left))
-  return { x, y, midi: range.min + pitch * (range.max - range.min), level: 0.48 + 0.52 * level }
+  return { x, y, midi: range.min + pitch * (range.max - range.min), level: 0.9, morph: level }
 }
 
 export function padMixLevel(level: number, voices: number) {
@@ -16,7 +16,7 @@ export function padMixLevel(level: number, voices: number) {
 }
 
 export interface PadTouch {
-  x: number; y: number; midi: number; level: number; traceId: number
+  x: number; y: number; midi: number; level: number; morph: number; traceId: number
   synth?: ReferenceSynth
 }
 
@@ -71,7 +71,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     void getSynth().then(synth => {
       if (!synth || voices.current.get(pointer) !== voice) return
       voice.synth = synth
-      synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size))
+      synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size), voice.morph)
     })
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -81,7 +81,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     event.preventDefault()
     Object.assign(voice, result.point)
     voice.synth?.updateVoicePitch(id(event.pointerId), voice.midi)
-    voice.synth?.updateVoiceLevel(id(event.pointerId), padMixLevel(voice.level, voices.current.size))
+    voice.synth?.updateVoiceMorph(id(event.pointerId), voice.morph)
   }
   const up = (event: PointerEvent<HTMLCanvasElement>) => stop(event.pointerId)
   return { voices, handlers: {

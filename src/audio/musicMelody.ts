@@ -76,7 +76,7 @@ export class MusicMelodyTracker {
   private readonly centroidRatios = new Float32Array(candidateCount)
   private readonly sideScores = new Float32Array(candidateCount)
   private readonly sides: SideTrack[] = []
-  private readonly tracks = new FundamentalTracks()
+  private readonly tracks = new FundamentalTracks(2)
 
   private sanitized = new Float32Array(0)
   private prefix = new Float64Array(0)
@@ -112,11 +112,11 @@ export class MusicMelodyTracker {
     this.lastSampleMs = timeMs
     if (this.lead && timeMs - this.lead.lastObservedMs >= musicHoldMs) this.lead = undefined
     const previous = this.lead
-    const empty = (peakDb = -120): MusicMelodyFrame => ({
+    const empty = (peakDb = -120, clearTracks = true): MusicMelodyFrame => ({
       time: timeMs,
       lastObservedMs: previous?.lastObservedMs ?? -Infinity,
       secondary: [],
-      tracks: this.tracks.update([], timeMs),
+      tracks: clearTracks ? this.tracks.update([], timeMs) : [],
       frequency: 0,
       midi: 0,
       visualMidi: 0,
@@ -288,6 +288,8 @@ export class MusicMelodyTracker {
     }
 
     const midi = this.refine(bestIdx)
+    const confidence = clamp((salienceRatio - 1.35) / 3.5, 0.2, 1)
+    const tracks = this.observeFundamentals(bestIdx, meanSalience, binScale, limit, timeMs, confidence)
     const interval = previous ? Math.abs(midi - previous.midi) : Infinity
     const delay = !previous ? 16 : interval > 5 ? 40 : interval > 2.5 ? 16 : 0
     if (delay) {
@@ -296,7 +298,10 @@ export class MusicMelodyTracker {
         this.pendingMidi = midi
         this.pendingMs = timeMs
       }
-      if (timeMs - this.pendingMs < delay) return this.hold(timeMs) ?? empty(vocalPeakDb)
+      if (timeMs - this.pendingMs < delay) {
+        const held = this.hold(timeMs, tracks)
+        return held ?? { ...empty(vocalPeakDb, false), tracks }
+      }
     }
     this.pendingMidi = 0
 
@@ -308,10 +313,7 @@ export class MusicMelodyTracker {
       visualMidi = previous.visualMidi + (midi - previous.visualMidi) * blend
     }
     const secondary = this.trackSides(bestIdx, meanSalience, binScale, limit, timeMs)
-    const confidence = clamp((salienceRatio - 1.35) / 3.5, 0.2, 1)
-    const tracks = this.tracks.update([{ midi, confidence },
-      ...this.sides.filter(side => side.observed === timeMs && side.observed - side.since >= 60)
-        .map(side => ({ midi: side.rawMidi, confidence: side.rawConfidence }))], timeMs)
+
     this.lead = {
       time: timeMs,
       lastObservedMs: timeMs,
@@ -336,13 +338,13 @@ export class MusicMelodyTracker {
     return false
   }
 
-  private hold(time: number): MusicMelodyFrame | undefined {
+  private hold(time: number, tracks = this.tracks.update([], time)): MusicMelodyFrame | undefined {
     const lead = this.lead
     if (!lead) return
     const fade = 1 - (time - lead.lastObservedMs) / musicHoldMs
     // Derive each preview from the last real measurement, never from another preview.
     return { ...lead, time, confidence: lead.confidence * fade, stability: lead.stability * fade,
-      rms: lead.rms * fade, secondary: this.visibleSides(time), tracks: this.tracks.update([], time) }
+      rms: lead.rms * fade, secondary: this.visibleSides(time), tracks }
   }
 
   private refine(index: number) {
@@ -443,6 +445,30 @@ export class MusicMelodyTracker {
       }
     }
     return visible
+  }
+
+  /** Track supported peaks independently of the lead's onset/jump hysteresis.
+   * Each candidate must have independent harmonic evidence or its own peak.
+   */
+  private observeFundamentals(best: number, mean: number, binScale: number, limit: number, now: number, confidence: number) {
+    const observations = [{ midi: this.refine(best), confidence }]
+    const selected = [best]
+    const threshold = Math.max(10, (mean + 1) * 1.65, this.rawSalience[best] * 0.26)
+    for (let rank=0; rank<3; rank++) {
+      let winner=-1, winnerScore=0
+      for (let i=0; i<candidateCount; i++) {
+        const raw = this.rawSalience[i]
+        if (raw < threshold || (i>0 && raw<this.rawSalience[i-1]) ||
+          (i+1<candidateCount && raw<=this.rawSalience[i+1])) continue
+        let score = raw
+        for (const anchor of selected) score = Math.min(score,this.independentScore(i,anchor,binScale,limit))
+        if (score>=threshold && score>winnerScore) {winner=i;winnerScore=score}
+      }
+      if (winner<0) break
+      selected.push(winner)
+      observations.push({midi:this.refine(winner),confidence:clamp(winnerScore/this.rawSalience[best],0,1)})
+    }
+    return this.tracks.update(observations,now)
   }
 
   private ensureCapacity(size: number) {

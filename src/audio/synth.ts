@@ -1,4 +1,5 @@
 import { midiToHz } from './pitchMath'
+import { normalizeMorph, padHarmonicLevels } from './padTimbre'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
@@ -12,6 +13,8 @@ interface Voice {
   readonly glideTimeConstant: number
   readonly stopAt: number
   readonly level: number
+  readonly morph?: number
+  setMorph(morph: number): void
   setLevel(level: number): void
   pitchAt(at: number): number
   soundsAt(at: number): boolean
@@ -168,9 +171,9 @@ export class ReferenceSynth {
     return voice.stopAt
   }
 
-  noteOn(midi: number, id = String(midi), sustained = false, level = 1) {
+  noteOn(midi: number, id = String(midi), sustained = false, level = 1, morph?: number) {
     this.noteOff(midi, id)
-    const voice = this.createVoice(midi, this.timbre, sustained, undefined, false, level)
+    const voice = this.createVoice(midi, this.timbre, sustained, undefined, false, level, morph)
     const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.16 : 0)
     this.voices.set(id, { voice, releaseAt, sustained })
   }
@@ -183,6 +186,10 @@ export class ReferenceSynth {
 
   updateVoiceLevel(id: string, level: number) {
     if (Number.isFinite(level)) this.voices.get(id)?.voice.setLevel(level)
+  }
+
+  updateVoiceMorph(id: string, morph: number) {
+    this.voices.get(id)?.voice.setMorph(morph)
   }
 
   noteOff(midi: number, id = String(midi)) {
@@ -290,7 +297,7 @@ export class ReferenceSynth {
 
   private crossfade(oldVoice: Voice, sustained: boolean) {
     const now = this.context.currentTime
-    const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade, false, oldVoice.level)
+    const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade, false, oldVoice.level, oldVoice.morph)
     if (oldVoice.glideEnd > now) {
       voice.glideTo(oldVoice.midi, oldVoice.glideEnd - now, oldVoice.glideTimeConstant)
     }
@@ -299,13 +306,15 @@ export class ReferenceSynth {
     return voice
   }
 
-  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false, level = 1): Voice {
+  private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false, level = 1, morph?: number): Voice {
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)
-    const attackTime = attack ?? (activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
-    const amplitude = activeSustain ? 0.56 : voiceLevels[timbre]
-    const piano = !activeSustain && timbre === 'warmPiano'
+    const isPad = morph !== undefined
+    let morphValue = isPad ? normalizeMorph(morph!) : undefined
+    const attackTime = attack ?? (isPad ? .018 : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
+    const amplitude = isPad ? .74 : activeSustain ? 0.56 : voiceLevels[timbre]
+    const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const floor = sustained ? amplitude * 0.72 : 0.018
     const decayTime = sustained ? 0.80 : 1.65
     const envelope = this.context.createGain()
@@ -316,7 +325,7 @@ export class ReferenceSynth {
     envelope.gain.setValueAtTime(0, rampStart)
     envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
     if (piano) envelope.gain.exponentialRampToValueAtTime(floor, now + attackTime + decayTime)
-    const filter = !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
+    const filter = !isPad && !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
       filter.frequency.value = Math.max(650, frequency * 2.4)
@@ -339,7 +348,7 @@ export class ReferenceSynth {
     const evenBus = activeSustain ? this.context.createGain() : undefined
     oddBus?.connect(envelope)
     evenBus?.connect(envelope)
-    const spectrum = activeSustain ? [0.78, 0.30, 0.11, 0.04] : harmonics[timbre]
+    const spectrum = isPad ? padHarmonicLevels(midi, morphValue!, timbre) : activeSustain ? [0.78, 0.30, 0.11, 0.04] : harmonics[timbre]
     const partials = spectrum.map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
@@ -349,7 +358,7 @@ export class ReferenceSynth {
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
-    const bass = activeSustain ? undefined : this.context.createOscillator()
+    const bass = isPad || activeSustain ? undefined : this.context.createOscillator()
     const bassMix = bass ? this.context.createGain() : undefined
     if (bass && bassMix) {
       bass.frequency.value = frequency
@@ -391,6 +400,14 @@ export class ReferenceSynth {
       get glideTimeConstant() { return glideTimeConstant },
       get stopAt() { return stopAt },
       get level() { return voiceLevel },
+      get morph() { return morphValue },
+      setMorph: value => {
+        if (!isPad) return
+        morphValue = normalizeMorph(value)
+        const levels = padHarmonicLevels(voice.midi, morphValue, timbre)
+        const at = this.context.currentTime
+        for (let i=0; i<partials.length; i++) partials[i].gain.gain.setTargetAtTime(levels[i], at, .025)
+      },
       setLevel: value => {
         voiceLevel = Math.max(0, Math.min(1, value))
         expression.gain.setTargetAtTime(voiceLevel, this.context.currentTime, volumeSmoothing)
@@ -409,6 +426,10 @@ export class ReferenceSynth {
         const ramping = glideTimeConstant === 0 && at > glideStart && at <= glideEnd
         const progress = glideProgress(at)
         const targetHz = midiToHz(target)
+        if (isPad && morphValue !== undefined) {
+          const levels = padHarmonicLevels(target, morphValue, timbre)
+          for (let i=0; i<partials.length; i++) partials[i].gain.gain.setTargetAtTime(levels[i], at, .025)
+        }
         bassFrom += (bassTarget - bassFrom) * progress
         bassTarget = bassLevel(target)
         registerFrom += (registerTarget - registerFrom) * progress

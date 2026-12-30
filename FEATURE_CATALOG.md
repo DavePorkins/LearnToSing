@@ -131,3 +131,10 @@
 - `AUD-21`: visuelle Synth-Spur optional; Aufnahme/Export noch nicht umgesetzt.
 - Musik-Modus: unabhängige bestätigte Fundamentallinien, Pitch-ID unabhängig von Lead-Rank, nur bei tatsächlichen Beobachtungen; keine künstlichen Brücken über erkannte Lücken. Test anhand synthetischer Akkorde und Frequenzverläufe, kein Nachweis für jedes reale Mikrofon/Room-Mix. Im Gesangsmodus ebenfalls keine Linien über unbestätigte Frames (Training-Scoring unverändert).
 - Testdomain: deaktiviertes SW-Caching, updates automatisch verfügbar; direkte Reparaturseite unter /assets/preview-recovery.html entfernt nur vorhandenen app-spezifischen Cache und SW (Aufnahmen/Einstellungen bleiben). Original-Firebase-Origin behält bestehende Offline-Strategie.
+
+### Live-Studio Iteration v4 (30.12.2026)
+- `AUD-20`: keine getrennte Synth-Surface; vertikale Tonhöhe, horizontales stufenloses Sinus↔Oberton-Morphing bei nahezu konstantem Pegel und polyphonem Headroom. Tiefe Töne behalten den Grundton und erhalten hörbare harmonische Hinweise.
+- Zentrale Settings-Fläche (Mikrofon/Analyse, Klang, Canvas, Aussehen), direkte Mikrofonschaltfläche; Zeitachse mit Wisch-Zoom plus normalem Slider in Settings. BPM nur in optionalem Takt-Raster. Vorherige Kalibrierung und erweiterte Overlays weiterhin erreichbar.
+- Mehrtonerkennung standardmäßig auch im normalen Studio, getrennt von optionalem Musik-Boost; Trainer bleibt Einzelstimmen-Feedback. Bestätigte unabhängige Grundton-IDs werden nicht von einem Wechsel des lautesten Grundtons unterbrochen; echte fehlende Beobachtungen bleiben Lücken. Geräte-/Mikrofontest weiter offen.
+- Auto-Mikrofon nur mit bereits erteilter Browserfreigabe und laufendem AudioContext; sonst erste bewusste Spielflächen-Berührung oder Mikrofontaste. Manueller Mic-Aus-Schalter deaktiviert den Auto-Start, keine automatische Aufnahme. Browser mit blockiertem Autoplay können nicht umgangen werden.
+- Testdomain: sichtbare v4-Kennung; Refresh aus der App räumt ausschließlich den Learn2Sing-Testcache auf, Original-Firebase-Origin unverändert.
