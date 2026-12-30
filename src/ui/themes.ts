@@ -102,6 +102,70 @@ export const themes = {
       logoWaveStart: '#9fbeaa', logoWaveEnd: '#9bbcbc',
     },
   },
+  rainbow: {
+    light: {
+      bg: '#fcf9ff', panel: '#f6effd', surface: '#ffffff', border: '#dccce8', text: '#2b1e3d', muted: '#65527a',
+      accent: '#7c2ea0', accentText: '#ffffff', lilac: '#ebe0ff', highlight: '#ffe794', canvas: '#fefcff',
+      grid: '#e7dcf2', trace: '#d63384', reference: '#3b6fd4', glow: '#f09c1f',
+      blackKeyTop: '#2d243b', blackKeyBottom: '#4e3f63', blackKeyText: '#fbf4ff',
+      logoWaveStart: '#d6456b', logoWaveEnd: '#3b7ed9',
+    },
+    dark: {
+      bg: '#191425', panel: '#231c33', surface: '#2f2642', border: '#4e4169', text: '#f8f2ff', muted: '#c4b4da',
+      accent: '#f0a6ff', accentText: '#2c113b', lilac: '#3f3060', highlight: '#6c5220', canvas: '#1f192d',
+      grid: '#392e50', trace: '#ff7ec6', reference: '#8fc2ff', glow: '#ffe182',
+      blackKeyTop: '#261f36', blackKeyBottom: '#463a5e', blackKeyText: '#f7eeff',
+      logoWaveStart: '#ff8da8', logoWaveEnd: '#7fc9ff',
+    },
+  },
+  trans: {
+    light: {
+      bg: '#f7fbff', panel: '#eef6fc', surface: '#ffffff', border: '#cde0ee', text: '#213044', muted: '#576b82',
+      accent: '#2382b8', accentText: '#ffffff', lilac: '#fbe1ea', highlight: '#d5f1fd', canvas: '#fcfdff',
+      grid: '#dfeaf4', trace: '#d85c8a', reference: '#3a9fd6', glow: '#f29cb5',
+      blackKeyTop: '#273545', blackKeyBottom: '#44586e', blackKeyText: '#f4faff',
+      logoWaveStart: '#5bcefa', logoWaveEnd: '#f5a9b8',
+    },
+    dark: {
+      bg: '#151e2b', panel: '#1d293a', surface: '#27364c', border: '#435874', text: '#f2f8ff', muted: '#b6c9df',
+      accent: '#7cd7fc', accentText: '#102c3d', lilac: '#4e3547', highlight: '#274d67', canvas: '#192333',
+      grid: '#314259', trace: '#f7a8bd', reference: '#82d7fa', glow: '#ffd6e2',
+      blackKeyTop: '#222f40', blackKeyBottom: '#3c5068', blackKeyText: '#f0f7ff',
+      logoWaveStart: '#5bcefa', logoWaveEnd: '#f5a9b8',
+    },
+  },
+  bi: {
+    light: {
+      bg: '#fbf7fc', panel: '#f3eaf8', surface: '#ffffff', border: '#dcc7e6', text: '#2c1c3e', muted: '#65507d',
+      accent: '#b40d65', accentText: '#ffffff', lilac: '#e6daf8', highlight: '#d9e3ff', canvas: '#fdfaff',
+      grid: '#e8dcf0', trace: '#c9126d', reference: '#3154b8', glow: '#9b4f96',
+      blackKeyTop: '#2c223c', blackKeyBottom: '#4b3b66', blackKeyText: '#faf2ff',
+      logoWaveStart: '#d60270', logoWaveEnd: '#3862c7',
+    },
+    dark: {
+      bg: '#1b1429', panel: '#251c38', surface: '#32264a', border: '#544175', text: '#f8f0ff', muted: '#c7b5de',
+      accent: '#ff7cc2', accentText: '#3b0b28', lilac: '#3a2e63', highlight: '#263a72', canvas: '#211932',
+      grid: '#3d3058', trace: '#ff64b4', reference: '#8da8ff', glow: '#d89dff',
+      blackKeyTop: '#281f3d', blackKeyBottom: '#463766', blackKeyText: '#f6edff',
+      logoWaveStart: '#ff5cad', logoWaveEnd: '#769aff',
+    },
+  },
+  lesbian: {
+    light: {
+      bg: '#fff8f6', panel: '#ffefe9', surface: '#fffdfb', border: '#ecd0c8', text: '#3e202d', muted: '#7a5260',
+      accent: '#b8326a', accentText: '#ffffff', lilac: '#fce0ec', highlight: '#ffdcb8', canvas: '#fffbfa',
+      grid: '#f2dfd9', trace: '#d9532f', reference: '#a8336e', glow: '#f29552',
+      blackKeyTop: '#3c2630', blackKeyBottom: '#61414f', blackKeyText: '#fff3f6',
+      logoWaveStart: '#e56835', logoWaveEnd: '#c85094',
+    },
+    dark: {
+      bg: '#26171d', panel: '#331f27', surface: '#432a34', border: '#694553', text: '#fff0f4', muted: '#dbb4c1',
+      accent: '#ffa3c8', accentText: '#3e1226', lilac: '#542c44', highlight: '#6e3f25', canvas: '#2c1b22',
+      grid: '#4b303b', trace: '#ff9666', reference: '#ea8ac1', glow: '#ffc78c',
+      blackKeyTop: '#36212a', blackKeyBottom: '#593947', blackKeyText: '#ffeff4',
+      logoWaveStart: '#ff9a56', logoWaveEnd: '#d973b2',
+    },
+  },
 } satisfies Record<Palette, PaletteTheme>
 
 function gradient(warm: string, bright: string) {
@@ -118,9 +182,21 @@ export const laserColors = {
   sky: { light: gradient('#ba6f93', '#1679bd'), dark: gradient('#e9a1bd', '#65e6ff') },
   peach: { light: gradient('#ca766c', '#ae6400'), dark: gradient('#ffa28f', '#ffe167') },
   mint: { light: gradient('#b77384', '#008779'), dark: gradient('#ebb19c', '#75ffd6') },
+  rainbow: { light: gradient('#e0485a', '#4a6fe3'), dark: gradient('#ff8c7a', '#82c4ff') },
+  trans: { light: gradient('#d85c8a', '#2382b8'), dark: gradient('#f7a8bd', '#7cd7fc') },
+  bi: { light: gradient('#d60270', '#3154b8'), dark: gradient('#ff64b4', '#8da8ff') },
+  lesbian: { light: gradient('#d9532f', '#a32968'), dark: gradient('#ff9a56', '#ea8ac1') },
 } satisfies Record<Palette, Record<ResolvedMode, string[]>>
 
+const prideFlags: Partial<Record<Palette, string>> = {
+  rainbow: 'linear-gradient(135deg, #e40303 0%, #ff8c00 22%, #ffed00 42%, #008026 62%, #24408e 82%, #732982 100%)',
+  trans: 'linear-gradient(180deg, #5bcefa 0% 20%, #f5a9b8 20% 40%, #ffffff 40% 60%, #f5a9b8 60% 80%, #5bcefa 80% 100%)',
+  bi: 'linear-gradient(180deg, #d60270 0% 40%, #9b4f96 40% 60%, #0038a8 60% 100%)',
+  lesbian: 'linear-gradient(180deg, #d52d00 0% 20%, #ff9a56 20% 40%, #ffffff 40% 60%, #d162a4 60% 80%, #a30262 80% 100%)',
+}
+
 export function themeSpectrum(palette: Palette, colorMode: ResolvedMode) {
+  if (prideFlags[palette]) return prideFlags[palette]!
   const { panel, trace, lilac, highlight } = themes[palette][colorMode]
   return [
     `radial-gradient(ellipse at 15% 80%, ${highlight}, transparent 65%)`,
@@ -135,5 +211,6 @@ export function applyTheme(palette: Palette, colorMode: ResolvedMode) {
   const root = document.documentElement
   root.style.colorScheme = colorMode
   for (const [name, value] of Object.entries(tokens)) root.style.setProperty('--' + name, value)
+  root.style.setProperty('--prideStripe', prideFlags[palette]?.replace('180deg', '90deg').replace('135deg', '90deg') ?? 'none')
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tokens.bg)
 }

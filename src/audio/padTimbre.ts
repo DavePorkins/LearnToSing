@@ -6,9 +6,9 @@ import type { Timbre } from './synth'
  * Trackpad and keyboard share the same clean musical voice — X only adds a gentle warmth/brightness tilt.
  */
 const rich: Record<Timbre, readonly number[]> = {
-  warmPiano: [1, .24, .065, .016, .005, .002],
-  softPad: [1, .06, .14, .015, .008, .002],
-  organ: [1, .50, .34, .25, .10, .05],
+  warmPiano: [1, .16, .042, .012, .003, 0],
+  softPad: [1, .05, .10, .012, .004, 0],
+  organ: [1, .42, .26, .18, .08, .03],
   sine: [1, 0, 0, 0, 0, 0],
 }
 

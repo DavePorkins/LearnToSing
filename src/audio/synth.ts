@@ -46,12 +46,12 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 
 const harmonics = {
   sine: [1],
-  softPad: [0.92, 0.05, 0.14, 0.01],
-  warmPiano: [0.84, 0.34, 0.14, 0.05],
-  organ: [0.64, 0.46, 0.32, 0.26],
+  softPad: [0.92, 0.05, 0.12, 0.01],
+  warmPiano: [0.84, 0.30, 0.11, 0.035],
+  organ: [0.64, 0.44, 0.30, 0.22],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.72, warmPiano: 0.74, softPad: 0.72, organ: 0.48 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.46, warmPiano: 0.48, softPad: 0.46, organ: 0.36 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -160,14 +160,14 @@ export class ReferenceSynth {
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(6),
       new Float32Array([0, 0, 0.52, 0.41, 0.06, 0.01]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
-    limiter.threshold.value = -6
-    limiter.knee.value = 18
+    // Transparent safety ceiling only — never squash single notes or low bass cycles into a "motor" buzz!
+    limiter.threshold.value = -1
+    limiter.knee.value = 6
     limiter.ratio.value = 4
-    limiter.attack.value = 0.005
-    limiter.release.value = 0.14
+    limiter.attack.value = 0.004
+    limiter.release.value = 0.18
     const headroom = context.createGain()
-    // Keep single notes clean and prevent phone speaker rattle or chord clipping.
-    headroom.gain.value = 0.78
+    headroom.gain.value = 0.86
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
 
     // Optional studio soundboard convolution + felt-hammer buffer (active in all real browsers; safely skipped in minimal mock contexts).
@@ -176,8 +176,8 @@ export class ReferenceSynth {
       const convolver = context.createConvolver()
       convolver.buffer = buildStudioImpulse(context)
       const reverbSend = context.createGain()
-      reverbSend.gain.value = 0.22
-      reverbSend.connect(convolver).connect(limiter)
+      reverbSend.gain.value = 0.18
+      reverbSend.connect(convolver).connect(this.output)
       this.reverbSend = reverbSend
       this.hammerBuffer = buildHammerBuffer(context)
     }
@@ -380,7 +380,7 @@ export class ReferenceSynth {
     const attackTime = attack ?? (isPad
       ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.005 : 0.022)
       : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.005 : minRamp)
-    const amplitude = isPad ? voiceLevels[timbre] : activeSustain ? 0.56 : voiceLevels[timbre]
+    const amplitude = isPad ? voiceLevels[timbre] * 0.82 : activeSustain ? 0.48 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
     const envelope = this.context.createGain()
@@ -391,11 +391,11 @@ export class ReferenceSynth {
     envelope.gain.setValueAtTime(0, rampStart)
     if (timbre === 'warmPiano' && !activeSustain && !attack) {
       // Authentic struck-string grand piano strike peak -> lush singing decay -> warm audible sustain.
-      envelope.gain.linearRampToValueAtTime(amplitude * 1.38, now + attackTime)
+      envelope.gain.linearRampToValueAtTime(amplitude * 1.28, now + attackTime)
       if (pianoDecay) {
         envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
       } else {
-        envelope.gain.setTargetAtTime(amplitude * 0.62, now + attackTime, 0.32)
+        envelope.gain.setTargetAtTime(amplitude * 0.68, now + attackTime, 0.32)
       }
     } else {
       envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
@@ -448,7 +448,7 @@ export class ReferenceSynth {
       hammerFilter.frequency.value = Math.max(360, Math.min(3400, frequency * 2.8))
       hammerFilter.Q.value = 1.1
       const hammerGain = this.context.createGain()
-      hammerGain.gain.value = 0.34 * voiceLevel * registerFrom
+      hammerGain.gain.value = 0.24 * voiceLevel * registerFrom
       hammer.connect(hammerFilter).connect(hammerGain).connect(this.output)
       if (this.reverbSend) hammerGain.connect(this.reverbSend)
       hammer.onended = () => { hammer.disconnect(); hammerFilter.disconnect(); hammerGain.disconnect() }

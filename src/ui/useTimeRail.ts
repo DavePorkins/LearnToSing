@@ -64,8 +64,8 @@ export function useTimeRail(
       const width = Math.max(80, bounds.tip - bounds.left)
       const now = performance.now()
       const minEnd = now - maxHistorySec * 1000 + start.seconds * 1000
-      // Dragging right pulls older past history into view and freezes the canvas there!
-      const rawEnd = start.startEndMs - (deltaX / width) * start.seconds * 1000
+      // 1:1 scrollbar feel: dragging LEFT moves left into the past, dragging RIGHT returns toward Live 0 s!
+      const rawEnd = start.startEndMs + (deltaX / width) * maxHistorySec * 1000
       if (rawEnd >= now - 80) onFrozenEnd(undefined)
       else onFrozenEnd(Math.max(minEnd, rawEnd))
       return

@@ -10,7 +10,7 @@ import { defaultTrainerConfig } from '../curriculum/trainer'
 import { mergeDailyProgress } from './progress'
 import type { DailyProgress } from './progress'
 
-export type Palette = 'berry' | 'sky' | 'peach' | 'mint'
+export type Palette = 'berry' | 'sky' | 'peach' | 'mint' | 'rainbow' | 'trans' | 'bi' | 'lesbian'
 export type ColorMode = 'auto' | 'light' | 'dark'
 
 export interface VocalRangeSettings {

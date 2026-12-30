@@ -10,7 +10,6 @@ import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
-import { buildOctaveGradient } from './octaveColors'
 import { CanvasControls } from './CanvasControls'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
@@ -132,6 +131,7 @@ export function PitchCanvas({
   const pitchView = useRef(zoom === 'manual' ? studio.manualPitchView : fullPitchView)
   const trace = useRef(new SynthTrace())
   const stableBadge = useRef<{ text: string; until: number }>({ text: '', until: 0 })
+  const padLabelY = useRef(new Map<number, number>())
 
   function adjustPitch(range: PitchView) {
     pitchView.current = range
@@ -290,12 +290,18 @@ export function PitchCanvas({
 
     const firstNote = Math.ceil(range.min)
     const lastNote = Math.floor(range.max)
-    // Paint a smooth, continuous theme-cohesive pastel gradient across the canvas & right note rail!
+    // Whisper-subtle neutral alternating octave bands keep the canvas cohesive with every theme.
     context.save()
-    context.fillStyle = buildOctaveGradient(context, top, bottom, range.min, range.max, settings.palette, resolvedMode, 'canvas')
-    context.fillRect(left, top, tip - left, bottom - top)
-    context.fillStyle = buildOctaveGradient(context, top, bottom, range.min, range.max, settings.palette, resolvedMode, 'rail')
-    context.fillRect(tip + 1, top, Math.max(0, width - tip - 2), bottom - top)
+    const firstOctave = Math.floor(range.min / 12)
+    const lastOctave = Math.floor(range.max / 12)
+    context.fillStyle = theme.lilac
+    context.globalAlpha = resolvedMode === 'light' ? 0.12 : 0.06
+    for (let oct = firstOctave; oct <= lastOctave; oct++) {
+      if (oct % 2 !== 0) continue
+      const yTop = Math.max(top, yFor((oct + 1) * 12))
+      const yBot = Math.min(bottom, yFor(oct * 12))
+      if (yBot > yTop) context.fillRect(left, yTop, width - left - 2, yBot - yTop)
+    }
     context.restore()
 
     const isGuide = (midi: number) => reference !== undefined &&
@@ -642,60 +648,80 @@ export function PitchCanvas({
     context.restore()
     }
     const heldVoices = Array.from(pad.voices.current.values())
+    const activeTraceIds = new Set(heldVoices.map(v => v.traceId))
+    for (const id of padLabelY.current.keys()) if (!activeTraceIds.has(id)) padLabelY.current.delete(id)
     const placedPills: Array<{ x: number; y: number; w: number; h: number }> = []
-    // Pass 1: draw solid subtle guide lines and semi-transparent non-overlapping Hz/ct labels well above finger.
+    const labelEase = 1 - Math.exp(-elapsed / 85)
+    // Pass 1: draw solid subtle guide lines and smooth-gliding stacked Note·Hz / ±ct·±Hz badges.
     for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
       const hx = Math.max(left, Math.min(tip, held.x))
       context.save()
       if (layers.synthTrace) {
         context.strokeStyle = theme.accent
-        context.globalAlpha = 0.26
+        context.globalAlpha = 0.24
         context.lineWidth = 1.1
         context.beginPath()
         context.moveTo(left, hy)
         context.lineTo(tip, hy)
         context.stroke()
       }
-      const hz = Math.round(midiToHz(held.midi))
-      let text: string
+      const exactHz = midiToHz(held.midi)
+      let line1: string
+      let line2: string
       let inTune = false
       if (settings.tuning === '12-edo' || settings.tuning === 'ribbon') {
         const nearest = Math.round(held.midi)
+        const nearestHz = midiToHz(nearest)
         const cents = Math.round((held.midi - nearest) * 100)
+        const diffHz = exactHz - nearestHz
         inTune = Math.abs(cents) <= 3
-        const noteText = copy.note(nearest)
-        text = inTune
-          ? `${noteText} · ${hz} Hz ✓`
-          : `${noteText} · ${hz} Hz (${cents > 0 ? '+' : '−'}${Math.abs(cents)} ct)`
+        const signCt = cents > 0 ? '+' : cents < 0 ? '−' : '±'
+        const signHz = diffHz > 0.05 ? '+' : diffHz < -0.05 ? '−' : '±'
+        line1 = `${copy.note(nearest)} · ${exactHz.toFixed(1)} Hz`
+        line2 = `${signCt}${Math.abs(cents)} ct · ${signHz}${Math.abs(diffHz).toFixed(1)} Hz`
       } else {
         const formatted = formatMicrotonalNote(held.midi, settings.tuning, settings.notation, settings.tuningRootMidi)
         inTune = !/[+−-]\d+\s*ct$/.test(formatted)
-        text = `${formatted} · ${hz} Hz${inTune ? ' ✓' : ''}`
+        line1 = formatted
+        line2 = `${exactHz.toFixed(1)} Hz`
       }
-      const pillH = 20
-      const pillW = context.measureText(text).width + 14
+      const pillH = 30
+      context.font = '700 10.5px system-ui, sans-serif'
+      const w1 = context.measureText(line1).width
+      context.font = '600 9.5px system-ui, sans-serif'
+      const w2 = context.measureText(line2).width
+      const pillW = Math.max(w1, w2) + 14
       const pillX = Math.max(left, Math.min(tip - pillW, hx - pillW / 2))
       const settledPin = Boolean(held.pinned && !held.dragging)
-      const preferBelow = settledPin ? hy - top < 34 : hy - top < 96
-      let pillY = settledPin
-        ? (preferBelow ? Math.min(bottom - pillH - 2, hy + 15) : Math.max(top + 2, hy - 33))
-        : (preferBelow ? Math.min(bottom - pillH - 2, hy + 44) : Math.max(top + 2, hy - 78))
+      const preferBelow = settledPin ? hy - top < 44 : hy - top < 104
+      let targetY = settledPin
+        ? (preferBelow ? Math.min(bottom - pillH - 2, hy + 15) : Math.max(top + 2, hy - 43))
+        : (preferBelow ? Math.min(bottom - pillH - 2, hy + 44) : Math.max(top + 2, hy - 84))
       const stepY = preferBelow ? pillH + 3 : -(pillH + 3)
       for (let tries = 0; tries < 6; tries++) {
         const overlaps = placedPills.some(p =>
-          pillX < p.x + p.w + 4 && pillX + pillW + 4 > p.x && pillY < p.y + p.h + 2 && pillY + pillH + 2 > p.y)
+          pillX < p.x + p.w + 4 && pillX + pillW + 4 > p.x && targetY < p.y + p.h + 2 && targetY + pillH + 2 > p.y)
         if (!overlaps) break
-        const nextY = pillY + stepY
-        if (nextY >= top + 2 && nextY + pillH <= bottom - 2) pillY = nextY
+        const nextY = targetY + stepY
+        if (nextY >= top + 2 && nextY + pillH <= bottom - 2) targetY = nextY
         else break
       }
+      const prevY = padLabelY.current.get(held.traceId)
+      const pillY = prevY === undefined ? targetY : prevY + (targetY - prevY) * labelEase
+      padLabelY.current.set(held.traceId, pillY)
       placedPills.push({ x: pillX, y: pillY, w: pillW, h: pillH })
-      context.globalAlpha = 0.84
+      context.globalAlpha = 0.86
       pill(context, pillX, pillY, pillW, pillH, inTune ? theme.highlight : theme.accent)
       context.globalAlpha = 1
       context.fillStyle = inTune ? theme.text : theme.accentText
-      context.fillText(text, pillX + pillW / 2, pillY + pillH / 2)
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.font = '700 10.5px system-ui, sans-serif'
+      context.fillText(line1, pillX + pillW / 2, pillY + 9.5)
+      context.globalAlpha = 0.86
+      context.font = '600 9.5px system-ui, sans-serif'
+      context.fillText(line2, pillX + pillW / 2, pillY + 21)
       context.restore()
     }
     // Pass 2: ALWAYS draw active and pinned Synth Pad dots strictly in the foreground.
@@ -871,7 +897,7 @@ export function PitchCanvas({
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
       sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)} />
-    {sampleMode && frozenEndMs !== undefined && <button type="button" className="studio-pill live-return-pill"
+    {sampleMode && frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       onClick={() => setFrozenEndMs(undefined)}>Live ▸</button>}
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>

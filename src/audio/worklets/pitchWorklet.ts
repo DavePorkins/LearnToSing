@@ -31,8 +31,8 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly discriminator = new VoiceDiscriminator(this.analysisRate, this.analysis.length, this.pitchWindow.length)
   private readonly tones: ReferenceTone[] = []
   private readonly hop = Math.round(sampleRate * 0.016)
-  // 30-second rolling PCM ring buffer covers deep live scroll-back & retro-sampling.
-  private readonly pcm = new Float32Array(Math.round(sampleRate * 30))
+  // 60-second rolling PCM ring buffer covers deep live scroll-back & retro-sampling.
+  private readonly pcm = new Float32Array(Math.round(sampleRate * 60))
   private readonly message: Extract<PitchMessage, { type: 'frame' }> = {
     type: 'frame',
     frame: {

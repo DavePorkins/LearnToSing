@@ -60,6 +60,7 @@ output, time, .daily-stats dd { font-variant-numeric: tabular-nums; }
 
 .app-shell {
   height: 100dvh;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -121,6 +122,7 @@ input, textarea, .share-link {
 .tab-icon, .compact-preferences { display: none; }
 .app-header { border-bottom: 1px solid var(--border); }
 main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.studio-active main { overflow: hidden; }
 .view { padding-top: clamp(6px, 1.6dvh, 18px); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 
 .studio-active main, .studio-area { overflow: clip; }
@@ -380,6 +382,10 @@ button.studio-pill.stop-pill::before {
   isolation: isolate; border-top: 2px solid color-mix(in srgb, var(--accent) 54%, var(--border)); border-radius: 4px 4px 10px 10px;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
+.keyboard::before {
+  content: ''; position: absolute; inset: -3px 0 auto 0; height: 3px; z-index: 3; pointer-events: none;
+  background: var(--prideStripe, none); border-radius: 2px 2px 0 0;
+}
 .piano-key {
   position: absolute; display: flex; flex-direction: column; justify-content: end; align-items: center;
   gap: .12rem; padding: 4px 0; border-radius: 0 0 6px 6px;
@@ -387,7 +393,7 @@ button.studio-pill.stop-pill::before {
 }
 .white-key {
   left: calc(var(--key-position) * 100% / var(--white-keys)); width: calc(100% / var(--white-keys)); height: 100%;
-  background: linear-gradient(var(--oct-top, var(--lilac)) 0%, var(--oct-tint, var(--lilac)) 34%, var(--surface) 92%);
+  background: linear-gradient(var(--lilac), var(--surface) 74%);
 }
 .black-key {
   left: calc(var(--key-position) * 100% / var(--white-keys)); transform: translateX(-50%); top: 0; z-index: 1;
@@ -425,7 +431,7 @@ button.studio-pill.stop-pill::before {
   position: absolute; top: 55%; display: flex; gap: 2px; align-items: center; justify-content: center; pointer-events: none;
 }
 .black-key .chord-dots { top: auto; bottom: 18px; }
-.white-key[data-selected="true"] { background: linear-gradient(var(--oct-tint, var(--lilac)), color-mix(in srgb, var(--accent) 19%, var(--surface))); }
+.white-key[data-selected="true"] { background: linear-gradient(var(--lilac), color-mix(in srgb, var(--accent) 19%, var(--surface))); }
 .black-key[data-selected="true"] { background: linear-gradient(var(--blackKeyTop), color-mix(in srgb, var(--accent) 30%, var(--blackKeyBottom))); }
 .piano-key[data-selected="true"] { box-shadow: inset 0 -2px var(--accent); }
 .white-key[aria-pressed="true"] { background: var(--lilac); color: var(--text); }
@@ -612,7 +618,6 @@ main > .notice {
   .brand { flex-direction: column; font-size: .55rem; gap: 0; }
   .exercise-select select { padding-inline: 5px 13px; font-size: .72rem; }
   .exercise-select::after { right: 6px; }
-  .header-inner .refresh-button { display: none; }
   .compact-preferences, .compact-palettes { display: flex; flex-wrap: wrap; align-items: center; }
 }
 @media (max-width: 335px) {
@@ -798,6 +803,12 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .app-shell.app-fullscreen-fallback .app-header .tabs { display: none; }
 .app-shell.app-fullscreen .studio-view { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
 .fullscreen-button { flex: 0 0 44px; }
+.fullscreen-button[aria-pressed="true"] {
+  border-color: transparent; background: transparent; color: var(--accent);
+}
+.fullscreen-button[aria-pressed="true"]::before {
+  content: ''; position: absolute; inset: 7px 6px; border-radius: 999px; background: var(--lilac); z-index: -1;
+}
 .header-language {
   min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;
   font-size: .76rem;
@@ -844,9 +855,10 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .settings-footer { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .preview-version { color: var(--muted); font: 600 .68rem system-ui; margin-inline-start: .2rem; }
 .live-return-pill {
-  position: absolute; z-index: 3; right: 42px; bottom: 6px;
-  min-height: 30px; padding: 0 .6rem; font-size: .74rem; font-weight: 750;
-  color: var(--accentText); background: var(--accent); border-color: var(--accent);
+  position: absolute; z-index: 3; right: 42px; bottom: 5px;
+  min-width: 0; min-height: 24px; height: 24px; padding: 0 .55rem;
+  border: 0; border-radius: 999px; font-size: .70rem; font-weight: 750; line-height: 1;
+  color: var(--accentText); background: var(--accent);
 }
 .canvas-controls { flex-wrap: nowrap; gap: 2px; }
 .canvas-controls .trainer-pill { min-width: 44px; }

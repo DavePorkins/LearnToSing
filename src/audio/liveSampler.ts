@@ -241,25 +241,27 @@ export class LiveSampler {
     this.rebalanceVoices()
   }
 
-  /** Pin a seamless crossfaded live loop of `[startMs, endMs]` (layered polyphonic live remixing!). */
+  /** Pin a seamless crossfaded live loop of `[startMs, endMs]` (down to an 80 ms single-note grain freeze!). */
   addLoop(startMs: number, endMs: number, nowMs: number): ActiveLoop | undefined {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 256 || this.loops.size >= maxLoops) return
     const loMs = Math.min(startMs, endMs)
     const hiMs = Math.max(startMs, endMs)
-    const minSamples = Math.round(0.16 * timeline.sampleRate)
-    const maxSamples = Math.round(10.0 * timeline.sampleRate)
+    const minSamples = Math.round(0.08 * timeline.sampleRate)
+    const maxSamples = Math.round(12.0 * timeline.sampleRate)
 
     let startIdx = this.sampleIndexAt(loMs, timeline)
     let endIdx = this.sampleIndexAt(hiMs, timeline)
     if (endIdx - startIdx < minSamples) {
-      endIdx = Math.min(timeline.samples.length, startIdx + Math.round(1.4 * timeline.sampleRate))
-      startIdx = Math.max(0, endIdx - Math.max(minSamples, endIdx - startIdx))
+      // Single-point tap: micro-freeze ~180 ms centered on the tapped moment!
+      const half = Math.round(0.09 * timeline.sampleRate)
+      startIdx = Math.max(0, startIdx - half)
+      endIdx = Math.min(timeline.samples.length, startIdx + half * 2)
     }
     if (endIdx - startIdx > maxSamples) endIdx = startIdx + maxSamples
     if (endIdx - startIdx < minSamples) return
 
-    const fadeSamples = Math.round(loopFadeSec * timeline.sampleRate)
+    const fadeSamples = Math.min(Math.round(loopFadeSec * timeline.sampleRate), Math.floor((endIdx - startIdx) / 4))
     const looped = extractCrossfadedLoop(timeline.samples, startIdx, endIdx, fadeSamples)
     const baseGain = computeSampleGain(looped)
     const buffer = this.context.createBuffer(1, looped.length, timeline.sampleRate)
@@ -285,6 +287,13 @@ export class LiveSampler {
     this.rebalanceVoices()
     source.start(now)
     return { id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs: nowMs }
+  }
+
+  /** Resize an existing pinned loop cleanly (e.g. when dragging its start/end edge). */
+  updateLoop(id: number, startMs: number, endMs: number, nowMs: number): ActiveLoop | undefined {
+    if (!this.loops.has(id)) return
+    this.removeLoop(id)
+    return this.addLoop(startMs, endMs, nowMs)
   }
 
   removeLoop(id: number) {

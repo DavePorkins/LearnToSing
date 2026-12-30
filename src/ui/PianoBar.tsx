@@ -4,7 +4,6 @@ import { diatonicChords, formatChordLabel } from '../audio/chords'
 import type { DiatonicChord, KeyMode } from '../audio/chords'
 import { timbres } from '../audio/synth'
 import type { ReferenceSynth, Timbre } from '../audio/synth'
-import { midiKeyTint, midiKeyTopTint } from './octaveColors'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
 import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
 import type { Studio } from './useStudio'
@@ -181,8 +180,11 @@ export function PianoBar({
   async function press(midi: number, id: string, discrete = false) {
     if (blocked || keys.current.has(id)) return
     if (pickingKey) {
+      stopHeld()
+      setActiveChordIdx([])
       setChordRootPc(((midi % 12) + 12) % 12)
       setPickingKey(false)
+      return
     }
     studio.setReference(midi)
     onRootChange?.(midi)
@@ -218,7 +220,7 @@ export function PianoBar({
       return
     }
     if (discrete || key.ended) {
-      reference.playNote(key.midi, 0.26)
+      reference.playNote(key.midi, settings.timbre === 'warmPiano' ? 0.92 : 0.34)
       if (keys.current.get(id) === key) finish(id, true)
     } else {
       key.reference = reference
@@ -332,11 +334,7 @@ export function PianoBar({
         .filter(chord => chord && chord.pitchClasses.includes(notePc))
       : []
     return <button type="button" className={'piano-key ' + className} key={offset}
-      style={{
-        '--key-position': position,
-        '--oct-tint': midiKeyTint(midi, settings.palette, studio.resolvedMode),
-        '--oct-top': midiKeyTopTint(midi, settings.palette, studio.resolvedMode),
-      } as CSSProperties}
+      style={{ '--key-position': position } as CSSProperties}
       aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={custom ? custom.notes.includes(midi) : active}
       data-midi={midi}
       data-selected={!custom && midi === selected} data-target={targetKey} data-playing={active}
@@ -438,7 +436,11 @@ export function PianoBar({
         {pickingKey ? t.pickChordKey : copy.pitchClass(60 + chordRootPc)}
       </button>
       <button type="button" className="studio-pill chord-mode-switch"
-        onClick={() => setChordMode(mode => mode === 'major' ? 'minor' : 'major')}>
+        onClick={() => {
+          stopHeld()
+          setActiveChordIdx([])
+          setChordMode(mode => mode === 'major' ? 'minor' : 'major')
+        }}>
         <span data-current={chordMode === 'major'}>{t.scales.major}</span>
         <span aria-hidden="true">/</span>
         <span data-current={chordMode === 'minor'}>{t.scales.minor}</span>

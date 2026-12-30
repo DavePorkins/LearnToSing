@@ -75,15 +75,19 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     expect(sources).toHaveLength(3)
 
     const loop1 = sampler.addLoop(7000, 8200, 10700)
-    const loop2 = sampler.addLoop(8400, 9600, 10800)
+    const loop2 = sampler.addLoop(8400, 8400, 10800) // single-point micro-freeze!
     expect(loop1).toBeDefined()
     expect(loop2).toBeDefined()
+    expect(loop2!.durationMs).toBeLessThan(250)
     expect(sampler.loopCount).toBe(2)
     expect(sources[3].loop).toBe(true)
     expect(sources[4].loop).toBe(true)
     expect(sampler.activeState(11000).loops).toHaveLength(2)
 
-    sampler.removeLoop(loop1!.id)
+    const resized = sampler.updateLoop(loop1!.id, 7200, 8000, 11100)
+    expect(resized).toBeDefined()
+    expect(sampler.loopCount).toBe(2)
+    sampler.removeLoop(resized!.id)
     expect(sampler.loopCount).toBe(1)
     sampler.stopAll()
     expect(sampler.replayCount).toBe(0)

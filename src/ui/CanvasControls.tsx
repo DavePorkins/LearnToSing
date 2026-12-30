@@ -28,7 +28,7 @@ export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpe
     </button>
     <button type="button" className="studio-pill sample-pill" aria-label={t.liveSample} title={t.liveSampleHint}
       aria-pressed={sampleMode} onClick={onToggleSampleMode}>
-      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 12h2m14 0h2M6.5 9v6M10 6.5v11M13.5 9.5v5M17 8v8" />
         <path d="M10 3v18" strokeWidth="1.3" opacity=".55" />
       </svg>

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { PointerEvent, RefObject } from 'react'
 import { LiveSampler } from '../audio/liveSampler'
+import { maxHistorySec } from './spectrogram'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
 
@@ -14,6 +15,7 @@ interface DragState {
   currentTimeMs: number
   moved: boolean
   scrubbing: boolean
+  resize?: { loopId: number; anchorMs: number }
 }
 
 export interface SamplerDrawState {
@@ -76,7 +78,7 @@ export function useLiveSampler(
     const frozen = frozenEndMsRef.current
     if (frozen === undefined) return nowMs
     const durationMs = studio.timeSpanSec * 1000
-    return Math.max(nowMs - 30_000 + durationMs, Math.min(nowMs, frozen))
+    return Math.max(nowMs - maxHistorySec * 1000 + durationMs, Math.min(nowMs, frozen))
   }
 
   function timeFromX(x: number, bounds: LivePlot, nowMs: number) {
@@ -85,7 +87,7 @@ export function useLiveSampler(
     return viewEndAt(nowMs) - ratio * durationMs
   }
 
-  function findLoopAt(x: number, y: number, bounds: LivePlot, nowMs: number) {
+  function hitTestLoop(x: number, y: number, bounds: LivePlot, nowMs: number) {
     const sampler = samplerRef.current
     if (!sampler) return undefined
     const durationMs = studio.timeSpanSec * 1000
@@ -99,10 +101,16 @@ export function useLiveSampler(
       if (x2 < bounds.left + 8) {
         const chipX = bounds.left + 8
         const chipY = bounds.top + 8 + offscreenIdx * 28
-        if (x >= chipX && x <= chipX + 58 && y >= chipY && y <= chipY + 24) return loop.id
+        if (x >= chipX && x <= chipX + 58 && y >= chipY && y <= chipY + 24) {
+          return { kind: 'body' as const, loop }
+        }
         offscreenIdx++
-      } else if (x >= Math.max(bounds.left, x1) - 10 && x <= Math.min(bounds.tip, x2) + 10) {
-        return loop.id
+        continue
+      }
+      if (Math.abs(x - x1) <= 12) return { kind: 'edge-start' as const, loop }
+      if (Math.abs(x - x2) <= 12) return { kind: 'edge-end' as const, loop }
+      if (x > Math.max(bounds.left, x1) && x < Math.min(bounds.tip, x2)) {
+        return { kind: 'body' as const, loop }
       }
     }
     return undefined
@@ -123,9 +131,25 @@ export function useLiveSampler(
     const downTimeMs = timeFromX(x, bounds, nowMs)
 
     if (hold) {
-      const hitLoop = findLoopAt(x, y, bounds, nowMs)
-      if (hitLoop !== undefined) {
-        samplerRef.current?.removeLoop(hitLoop)
+      const hit = hitTestLoop(x, y, bounds, nowMs)
+      if (hit?.kind === 'body') {
+        samplerRef.current?.removeLoop(hit.loop.id)
+        return
+      }
+      if (hit && (hit.kind === 'edge-start' || hit.kind === 'edge-end')) {
+        const anchorMs = hit.kind === 'edge-start' ? hit.loop.endMs : hit.loop.startMs
+        dragsRef.current.set(event.pointerId, {
+          pointerId: event.pointerId,
+          voiceId: nextVoiceId.current++,
+          downAtMs: nowMs,
+          downX: x,
+          lastX: x,
+          downTimeMs: anchorMs,
+          currentTimeMs: downTimeMs,
+          moved: true,
+          scrubbing: false,
+          resize: { loopId: hit.loop.id, anchorMs },
+        })
         return
       }
     }
@@ -150,17 +174,16 @@ export function useLiveSampler(
       if (studio.mic === 'on' && (shouldRefresh || !sampler.currentTimeline)) {
         lastCaptureAt.current = performance.now()
         try {
-          const snap = await studio.engine.snapshot(30)
+          const snap = await studio.engine.snapshot(maxHistorySec)
           sampler.loadTimeline(snap.samples, snap.sampleRate, performance.now())
         } catch {
           // Keep existing timeline if mic paused.
         }
       }
       if (!sampler.currentTimeline) return
+      // Non-hold mode plays ONLY while your finger is held down (multi-finger works cleanly!).
       const stillDown = dragsRef.current.get(event.pointerId) === drag
       if (!hold && stillDown && !drag.scrubbing) {
-        sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
-      } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 260) {
         sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
       }
     })()
@@ -174,7 +197,7 @@ export function useLiveSampler(
     const rect = event.currentTarget.getBoundingClientRect()
     const x = Math.max(bounds.left, Math.min(bounds.tip, event.clientX - rect.left))
     const dx = x - drag.lastX
-    if (!drag.moved && Math.abs(x - drag.downX) >= 8) drag.moved = true
+    if (!drag.moved && Math.abs(x - drag.downX) >= 6) drag.moved = true
     const nowMs = performance.now()
     drag.currentTimeMs = timeFromX(x, bounds, nowMs)
     drag.lastX = x
@@ -203,15 +226,18 @@ export function useLiveSampler(
     const nowMs = performance.now()
     if (hold) {
       if (!sampler.currentTimeline) return
-      if (drag.moved) {
+      if (drag.resize) {
+        sampler.updateLoop(drag.resize.loopId, drag.resize.anchorMs, drag.currentTimeMs, nowMs)
+      } else if (drag.moved) {
         sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs)
       } else {
-        sampler.addLoop(drag.downTimeMs, drag.downTimeMs + 1400, nowMs)
+        // Single-point tap: exact micro-freeze loop right on that moment!
+        sampler.addLoop(drag.downTimeMs, drag.downTimeMs, nowMs)
       }
       return
     }
-    const quickTap = !drag.moved && !drag.scrubbing && (nowMs - drag.downAtMs) < 240
-    if (!quickTap) sampler.stopReplay(drag.voiceId)
+    // Non-hold mode always stops cleanly when you lift your finger.
+    sampler.stopReplay(drag.voiceId)
   }
 
   function drawState(nowMs: number): SamplerDrawState {
