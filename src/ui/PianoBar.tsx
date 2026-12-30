@@ -279,8 +279,16 @@ export function PianoBar({
     const hit = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-midi]')
     const nextMidi = hit?.dataset.midi !== undefined ? Number(hit.dataset.midi) : NaN
     if (!Number.isFinite(nextMidi) || nextMidi === key.midi) return
+    const previousMidi = key.midi
     key.midi = nextMidi
-    key.reference?.updateVoicePitch(id, nextMidi)
+    if (settings.timbre === 'warmPiano') {
+      // Real piano glissando strikes each new key cleanly instead of stretching one key's sample!
+      const activeCount = Array.from(keys.current.values()).filter(value => !value.ended).length + heldRef.current.size
+      key.reference?.noteOff(previousMidi, id)
+      key.reference?.noteOn(nextMidi, id, true, 1 / Math.sqrt(Math.max(1, activeCount)))
+    } else {
+      key.reference?.updateVoicePitch(id, nextMidi)
+    }
     studio.setReference(nextMidi)
     onRootChange?.(nextMidi)
     setPressed(Array.from(keys.current.values()).filter(value => !value.ended).map(value => value.midi))

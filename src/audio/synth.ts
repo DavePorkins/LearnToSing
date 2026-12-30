@@ -1,6 +1,6 @@
 import { midiToHz } from './pitchMath'
 import { normalizeMorph, padFilterProfile, padHarmonicLevels, padPartialMultipliers } from './padTimbre'
-import { PianoSampleBank } from './pianoSampler'
+import { PianoSampleBank, pianoSustainLoopStartSec } from './pianoSampler'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
@@ -9,6 +9,7 @@ export type Timbre = typeof timbres[number]
 interface Voice {
   readonly midi: number
   readonly oddBus?: GainNode
+  readonly sampleRootMidi?: number
   readonly id: number
   readonly glideEnd: number
   readonly glideTimeConstant: number
@@ -226,8 +227,21 @@ export class ReferenceSynth {
 
   /** Retarget a pressed voice without restarting its envelope or changing its ID. */
   updateVoicePitch(id: string, midi: number) {
-    const voice = this.voices.get(id)?.voice
-    if (voice && Number.isFinite(midi) && voice.midi !== midi) voice.glideTo(midi, pitchSettle, pitchSmoothing)
+    const pressed = this.voices.get(id)
+    const voice = pressed?.voice
+    if (!voice || !Number.isFinite(midi) || voice.midi === midi) return
+    // When gliding a real piano sample more than 4.5 semitones away from its recorded key,
+    // crossfade seamlessly to the closer Yamaha C5 recording so it never sounds chipmunk-stretched!
+    if (voice.sampleRootMidi !== undefined && Math.abs(midi - voice.sampleRootMidi) > 4.5) {
+      const replacement = this.createSampledPianoVoice(midi, pressed.sustained, voice.level, voice.morph, 0.24, 0.045)
+      if (replacement) {
+        this.transient.add(voice)
+        voice.release(this.context.currentTime, 0.045)
+        pressed.voice = replacement
+        return
+      }
+    }
+    voice.glideTo(midi, pitchSettle, pitchSmoothing)
   }
 
   updateVoiceLevel(id: string, level: number) {
@@ -356,7 +370,9 @@ export class ReferenceSynth {
     return voice
   }
 
-  private createSampledPianoVoice(midi: number, sustained: boolean, level: number, morph?: number): Voice | undefined {
+  private createSampledPianoVoice(
+    midi: number, sustained: boolean, level: number, morph?: number, startOffsetSec = 0, attackSec = 0.006,
+  ): Voice | undefined {
     if (typeof this.context.createBufferSource !== 'function') return undefined
     const sample = this.pianoBank.pick(midi)
     if (!sample) return undefined
@@ -370,12 +386,12 @@ export class ReferenceSynth {
     source.playbackRate.value = baseRate
     if (useLoop) {
       source.loop = true
-      source.loopStart = 0.95
+      source.loopStart = pianoSustainLoopStartSec
       source.loopEnd = buffer.duration
     }
     const envelope = this.context.createGain()
     envelope.gain.setValueAtTime(0, now)
-    envelope.gain.linearRampToValueAtTime(1.18, now + 0.006)
+    envelope.gain.linearRampToValueAtTime(1.18, now + Math.max(0.006, attackSec))
     const releaseGate = this.context.createGain()
     releaseGate.gain.value = 1
     const expression = this.context.createGain()
@@ -383,7 +399,7 @@ export class ReferenceSynth {
     expression.gain.value = voiceLevel
     source.connect(envelope).connect(releaseGate).connect(expression).connect(this.output)
     if (this.reverbSend) expression.connect(this.reverbSend)
-    source.start(now)
+    source.start(now, Math.min(startOffsetSec, Math.max(0, buffer.duration - 0.1)))
 
     let stopAt = Infinity
     let releaseAt = Infinity
@@ -402,6 +418,7 @@ export class ReferenceSynth {
 
     const voice: Voice = {
       id: referenceId,
+      sampleRootMidi: sample.rootMidi,
       get midi() { return midi + glideTarget / 100 },
       get glideEnd() { return glideEnd },
       get glideTimeConstant() { return glideTimeConstant },
