@@ -304,13 +304,16 @@ export function PianoBar({
       }
       const reference = await studio.getSynth()
       if (!reference) return
-      for (const midi of chordMidis) {
-        if (heldRef.current.has(midi)) continue
+      chordMidis.forEach((midi, idx) => {
+        if (heldRef.current.has(midi)) return
         const entry = { midi, reference }
         heldRef.current.set(midi, entry)
-        reference.noteOn(midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
-      }
-      rebalancePressed()
+        window.setTimeout(() => {
+          if (heldRef.current.get(midi) !== entry) return
+          reference.noteOn(midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
+          rebalancePressed()
+        }, idx * 14)
+      })
       setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
       return
     }
@@ -318,7 +321,10 @@ export function PianoBar({
     const reference = await studio.getSynth()
     if (!reference) return
     const chordLevel = 1 / Math.sqrt(Math.max(1, chordMidis.length))
-    for (const midi of chordMidis) reference.playNote(midi, 0.75, undefined, undefined, chordLevel)
+    // Gentle 14 ms piano-hand roll prevents 3× simultaneous phase-peak speaker rattle ("scheppern").
+    chordMidis.forEach((midi, idx) => {
+      window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+    })
   }
 
   function key(offset: number, className: string, position: number) {
@@ -416,7 +422,6 @@ export function PianoBar({
         onClick={() => {
           setChordsOpen(open => {
             if (open) setPickingKey(false)
-            if (!open && !activeChordIdx.length) setActiveChordIdx([0])
             return !open
           })
         }}>{t.chords}</button>

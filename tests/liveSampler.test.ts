@@ -89,6 +89,11 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     expect(sampler.loopCount).toBe(2)
     sampler.removeLoop(resized!.id)
     expect(sampler.loopCount).toBe(1)
+
+    const bandLoop = sampler.addLoop(6000, 6800, 11200, { lowMidi: 60, highMidi: 72 })
+    expect(bandLoop?.band).toEqual({ lowMidi: 60, highMidi: 72 })
+    expect(sampler.activeState(11300).loops.some(l => l.band?.lowMidi === 60 && l.band?.highMidi === 72)).toBe(true)
+
     sampler.stopAll()
     expect(sampler.replayCount).toBe(0)
     expect(sampler.loopCount).toBe(0)

@@ -114,29 +114,9 @@ function buildStudioImpulse(context: AudioContext): AudioBuffer {
   return buffer
 }
 
-/** Synthesize a subtle 22ms felt-hammer wooden strike impulse for realistic acoustic piano attack. */
-function buildHammerBuffer(context: AudioContext): AudioBuffer {
-  const rate = context.sampleRate || 48000
-  const length = Math.round(rate * 0.022)
-  const buffer = context.createBuffer(1, length, rate)
-  const data = buffer.getChannelData(0)
-  let seed = 0x2b7e15
-  let lp = 0
-  for (let i = 0; i < length; i++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0
-    const white = (seed / 0xffffffff) * 2 - 1
-    lp += 0.32 * (white - lp)
-    const t = i / length
-    const thump = Math.sin(Math.PI * Math.min(1, t * 2.4)) * Math.exp(-t * 6.5)
-    data[i] = (lp * 0.72 + thump * 0.55) * Math.exp(-t * 5.2)
-  }
-  return buffer
-}
-
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly reverbSend?: GainNode
-  private readonly hammerBuffer?: AudioBuffer
   private readonly bassHarmonics: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
@@ -170,7 +150,7 @@ export class ReferenceSynth {
     headroom.gain.value = 0.86
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
 
-    // Optional studio soundboard convolution + felt-hammer buffer (active in all real browsers; safely skipped in minimal mock contexts).
+    // Optional studio soundboard convolution (active in real browsers; safely skipped in minimal mock contexts).
     if (typeof context.createConvolver === 'function' && typeof context.createBuffer === 'function'
       && typeof context.createBufferSource === 'function') {
       const convolver = context.createConvolver()
@@ -180,7 +160,6 @@ export class ReferenceSynth {
       reverbSend.gain.value = 0.09
       reverbSend.connect(convolver).connect(this.output)
       this.reverbSend = reverbSend
-      this.hammerBuffer = buildHammerBuffer(context)
     }
   }
 
@@ -379,8 +358,8 @@ export class ReferenceSynth {
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
     const attackTime = attack ?? (isPad
-      ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.005 : 0.022)
-      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.005 : minRamp)
+      ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.010 : 0.022)
+      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.010 : minRamp)
     const amplitude = isPad ? voiceLevels[timbre] * 0.82 : activeSustain ? 0.48 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -388,15 +367,15 @@ export class ReferenceSynth {
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(0, now)
     // Short silence cushion keeps the ramp starting strictly at 0 even under audio-thread jitter.
-    const rampStart = now + Math.min(0.004, attackTime * 0.35)
+    const rampStart = now + Math.min(0.005, attackTime * 0.35)
     envelope.gain.setValueAtTime(0, rampStart)
     if (timbre === 'warmPiano' && !activeSustain && !attack) {
-      // Authentic struck-string grand piano strike peak -> lush singing decay -> warm audible sustain.
-      envelope.gain.linearRampToValueAtTime(amplitude * 1.28, now + attackTime)
+      // Smooth warm piano bloom into singing sustain — zero percussive crackle or speaker rattle.
+      envelope.gain.linearRampToValueAtTime(amplitude * 1.15, now + attackTime)
       if (pianoDecay) {
         envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
       } else {
-        envelope.gain.setTargetAtTime(amplitude * 0.68, now + attackTime, 0.32)
+        envelope.gain.setTargetAtTime(amplitude * 0.72, now + attackTime, 0.30)
       }
     } else {
       envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
@@ -439,21 +418,6 @@ export class ReferenceSynth {
     // Route acoustic instruments gently into the studio soundboard reverb; keep pure sine 100% dry!
     if (this.reverbSend && timbre !== 'sine' && !activeSustain) {
       expression.connect(this.reverbSend)
-    }
-    // Tactile felt-hammer strike on Piano notes (natural wooden key-strike without sustained beating).
-    if (this.hammerBuffer && timbre === 'warmPiano' && !activeSustain && !attack) {
-      const hammer = this.context.createBufferSource()
-      hammer.buffer = this.hammerBuffer
-      const hammerFilter = this.context.createBiquadFilter()
-      hammerFilter.type = 'bandpass'
-      hammerFilter.frequency.value = Math.max(360, Math.min(3400, frequency * 2.6))
-      hammerFilter.Q.value = 1.0
-      const hammerGain = this.context.createGain()
-      hammerGain.gain.value = 0.22 * voiceLevel * registerFrom
-      hammer.connect(hammerFilter).connect(hammerGain).connect(this.output)
-      if (this.reverbSend) hammerGain.connect(this.reverbSend)
-      hammer.onended = () => { hammer.disconnect(); hammerFilter.disconnect(); hammerGain.disconnect() }
-      hammer.start(now)
     }
 
     const oddBus = activeSustain ? this.context.createGain() : undefined

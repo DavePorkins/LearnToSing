@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject, SetStateAction } from 'react'
 import { LiveSampler } from '../audio/liveSampler'
+import type { FrequencyBand } from '../audio/liveSampler'
 import { clampTimeSpan, zoomPitchView } from './pitchView'
 import type { PitchView } from './pitchView'
 import { maxHistorySec } from './spectrogram'
@@ -12,9 +13,13 @@ interface DragState {
   voiceId: number
   downAtMs: number
   downX: number
+  downY: number
   lastX: number
   downTimeMs: number
   currentTimeMs: number
+  downMidi: number
+  currentMidi: number
+  currentY: number
   moved: boolean
   scrubbing: boolean
   resize?: { loopId: number; anchorMs: number }
@@ -33,8 +38,8 @@ interface TwoFingerGesture {
 export interface SamplerDrawState {
   replayTimesMs: number[]
   scrubTimesMs: number[]
-  selections: Array<{ startMs: number; endMs: number }>
-  loops: Array<{ id: number; startMs: number; endMs: number; playheadMs: number }>
+  selections: Array<{ startMs: number; endMs: number; band?: FrequencyBand }>
+  loops: Array<{ id: number; startMs: number; endMs: number; playheadMs: number; band?: FrequencyBand }>
 }
 
 export function useLiveSampler(
@@ -49,19 +54,18 @@ export function useLiveSampler(
   onFrozenEnd: (endMs: number | undefined) => void,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
-  const [loopCount, setLoopCount] = useState(0)
+  const [counts, setCounts] = useState({ replays: 0, loops: 0 })
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
   const gestureRef = useRef<TwoFingerGesture | undefined>(undefined)
   const dragRef = useRef<DragState | undefined>(undefined)
   const nextVoiceId = useRef(1)
   const lastCaptureAt = useRef(0)
-  const syncLoopCount = () => setLoopCount(samplerRef.current?.loopCount ?? 0)
 
   async function ensureSampler() {
     if (samplerRef.current) return samplerRef.current
     try {
       const context = await studio.engine.resumeFromGesture()
-      const sampler = new LiveSampler(context, studio.engine.referenceOutput ?? context.destination)
+      const sampler = new LiveSampler(context, studio.engine.referenceOutput ?? context.destination, setCounts)
       sampler.setVolume(studio.settings.referenceVolume)
       samplerRef.current = sampler
       return sampler
@@ -88,10 +92,7 @@ export function useLiveSampler(
 
   useEffect(() => {
     const stopOnHide = () => {
-      if (document.hidden) {
-        samplerRef.current?.stopAll()
-        setLoopCount(0)
-      }
+      if (document.hidden) samplerRef.current?.stopAll()
     }
     document.addEventListener('visibilitychange', stopOnHide)
     return () => {
@@ -113,12 +114,46 @@ export function useLiveSampler(
     return viewEndAt(nowMs) - ratio * durationMs
   }
 
-  function hitTestLoop(x: number, y: number, bounds: LivePlot, nowMs: number) {
+  function midiFromY(y: number, bounds: LivePlot) {
+    const range = pitchRange.current
+    const frac = Math.max(0, Math.min(1, (bounds.bottom - y) / Math.max(1, bounds.bottom - bounds.top)))
+    return range.min + frac * (range.max - range.min)
+  }
+
+  function bandForDrag(drag: DragState): FrequencyBand | undefined {
+    // Dragging vertically >= 18 px creates a 2D frequency-isolated bandpass region!
+    if (Math.abs(drag.currentY - drag.downY) < 18) return undefined
+    const lo = Math.min(drag.downMidi, drag.currentMidi)
+    const hi = Math.max(drag.downMidi, drag.currentMidi)
+    if (hi - lo < 1.2) {
+      const mid = (lo + hi) / 2
+      return { lowMidi: mid - 0.75, highMidi: mid + 0.75 }
+    }
+    return { lowMidi: lo, highMidi: hi }
+  }
+
+  function hitTestReplay(x: number, bounds: LivePlot, nowMs: number) {
     const sampler = samplerRef.current
     if (!sampler) return undefined
     const durationMs = studio.timeSpanSec * 1000
     const viewEnd = viewEndAt(nowMs)
     const xFor = (time: number) => bounds.tip + ((time - viewEnd) * (bounds.tip - bounds.left)) / durationMs
+    const { activeReplays } = sampler.activeState(nowMs)
+    for (const replay of activeReplays) {
+      const rx = xFor(replay.timeMs)
+      if (Math.abs(x - rx) <= 18) return replay.id
+    }
+    return undefined
+  }
+
+  function hitTestLoop(x: number, y: number, bounds: LivePlot, nowMs: number) {
+    const sampler = samplerRef.current
+    if (!sampler) return undefined
+    const durationMs = studio.timeSpanSec * 1000
+    const viewEnd = viewEndAt(nowMs)
+    const range = pitchRange.current
+    const xFor = (time: number) => bounds.tip + ((time - viewEnd) * (bounds.tip - bounds.left)) / durationMs
+    const yFor = (midi: number) => bounds.bottom - ((midi - range.min) / Math.max(1, range.max - range.min)) * (bounds.bottom - bounds.top)
     const { loops } = sampler.activeState(nowMs)
     let offscreenIdx = 0
     for (const loop of loops) {
@@ -135,6 +170,9 @@ export function useLiveSampler(
       }
       const vis1 = Math.max(bounds.left, x1)
       const vis2 = Math.min(bounds.tip, x2)
+      const yTop = loop.band ? Math.max(bounds.top, yFor(loop.band.highMidi)) : bounds.top
+      const yBot = loop.band ? Math.min(bounds.bottom, yFor(loop.band.lowMidi)) : bounds.bottom
+      if (y < yTop - 10 || y > yBot + 10) continue
       const width = vis2 - vis1
       if (width >= 28 && Math.abs(x - x1) <= 11) return { kind: 'edge-start' as const, loop }
       if (width >= 28 && Math.abs(x - x2) <= 11) return { kind: 'edge-end' as const, loop }
@@ -182,12 +220,20 @@ export function useLiveSampler(
 
     const nowMs = performance.now()
     const downTimeMs = timeFromX(x, bounds, nowMs)
+    const downMidi = midiFromY(y, bounds)
+
+    if (!hold) {
+      const hitReplay = hitTestReplay(x, bounds, nowMs)
+      if (hitReplay !== undefined) {
+        samplerRef.current?.stopReplay(hitReplay)
+        return
+      }
+    }
 
     if (hold) {
       const hit = hitTestLoop(x, y, bounds, nowMs)
       if (hit?.kind === 'delete') {
         samplerRef.current?.removeLoop(hit.loop.id)
-        syncLoopCount()
         return
       }
       if (hit && (hit.kind === 'edge-start' || hit.kind === 'edge-end')) {
@@ -197,9 +243,13 @@ export function useLiveSampler(
           voiceId: nextVoiceId.current++,
           downAtMs: nowMs,
           downX: x,
+          downY: y,
           lastX: x,
           downTimeMs: anchorMs,
           currentTimeMs: downTimeMs,
+          downMidi,
+          currentMidi: downMidi,
+          currentY: y,
           moved: false,
           scrubbing: false,
           resize: { loopId: hit.loop.id, anchorMs },
@@ -213,9 +263,13 @@ export function useLiveSampler(
       voiceId: nextVoiceId.current++,
       downAtMs: nowMs,
       downX: x,
+      downY: y,
       lastX: x,
       downTimeMs,
       currentTimeMs: downTimeMs,
+      downMidi,
+      currentMidi: downMidi,
+      currentY: y,
       moved: false,
       scrubbing: false,
     }
@@ -240,7 +294,6 @@ export function useLiveSampler(
       if (!hold && stillDown && !drag.scrubbing) {
         sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
       } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 240) {
-        // Short tap echo-replay completes cleanly even if snapshot took ~15 ms.
         sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
       }
     })()
@@ -286,9 +339,11 @@ export function useLiveSampler(
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
     const dx = x - drag.lastX
-    if (!drag.moved && Math.abs(x - drag.downX) >= 6) drag.moved = true
+    if (!drag.moved && Math.hypot(x - drag.downX, y - drag.downY) >= 6) drag.moved = true
     const nowMs = performance.now()
     drag.currentTimeMs = timeFromX(x, bounds, nowMs)
+    drag.currentMidi = midiFromY(y, bounds)
+    drag.currentY = y
     drag.lastX = x
 
     if (!hold && drag.moved) {
@@ -321,26 +376,28 @@ export function useLiveSampler(
         if (!drag.moved) sampler.removeLoop(drag.resize.loopId)
         else sampler.updateLoop(drag.resize.loopId, drag.resize.anchorMs, drag.currentTimeMs, nowMs)
       } else if (drag.moved) {
-        sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs)
+        sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs, bandForDrag(drag))
       } else {
         sampler.addLoop(drag.downTimeMs, drag.downTimeMs, nowMs)
       }
-      syncLoopCount()
       return
     }
-    // Quick tap (< 220 ms, no drag): lets Echo Replay play smoothly; long-hold/scrub stops on release!
     const quickTap = !drag.moved && !drag.scrubbing && (nowMs - drag.downAtMs) < 220
     if (!quickTap) sampler.stopReplay(drag.voiceId)
   }
 
   function drawState(nowMs: number): SamplerDrawState {
-    const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], loops: [] }
+    const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], activeReplays: [], loops: [] }
     const drag = dragRef.current
     return {
       replayTimesMs: state.replayTimesMs,
       scrubTimesMs: drag?.scrubbing ? [drag.currentTimeMs] : [],
       selections: drag && hold && drag.moved
-        ? [{ startMs: Math.min(drag.downTimeMs, drag.currentTimeMs), endMs: Math.max(drag.downTimeMs, drag.currentTimeMs) }]
+        ? [{
+          startMs: Math.min(drag.downTimeMs, drag.currentTimeMs),
+          endMs: Math.max(drag.downTimeMs, drag.currentTimeMs),
+          band: bandForDrag(drag),
+        }]
         : [],
       loops: state.loops,
     }
@@ -348,14 +405,14 @@ export function useLiveSampler(
 
   return {
     drawState,
-    loopCount,
-    clearLoops: () => { samplerRef.current?.clearLoops(); setLoopCount(0) },
+    loopCount: counts.loops,
+    activeCount: counts.loops + counts.replays,
+    clearLoops: () => samplerRef.current?.clearLoops(),
     stopAll: () => {
       pointersRef.current.clear()
       gestureRef.current = undefined
       dragRef.current = undefined
       samplerRef.current?.stopAll()
-      setLoopCount(0)
     },
     handlers: {
       onPointerDown: down,

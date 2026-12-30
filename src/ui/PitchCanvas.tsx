@@ -178,7 +178,7 @@ export function PitchCanvas({
     const left = 6
     const tip = width - 38
     const top = plotTop.current
-    const bottom = height - (status ? 46 : 36)
+    const bottom = height - (status ? 40 : 28)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
@@ -456,7 +456,8 @@ export function PitchCanvas({
     const colorFor = (brightness: number) => colors[Math.round(Math.max(0, Math.min(1, brightness)) * (colors.length - 1))]
     context.save()
     context.beginPath()
-    context.rect(left - 4, top - 4, tip - left + 10, bottom - top + 8)
+    // Clip strictly at `left` so colored pitch traces never bleed past the spectrogram edge!
+    context.rect(left, top, tip - left + 3, bottom - top)
     context.clip()
     context.lineWidth = 2.8
     context.lineCap = 'round'
@@ -769,21 +770,25 @@ export function PitchCanvas({
         const x1 = Math.max(left, raw1)
         const x2 = Math.min(tip, raw2)
         if (x2 > x1) {
-          context.fillStyle = theme.accent
-          context.globalAlpha = 0.14
-          context.fillRect(x1, top, x2 - x1, bottom - top)
-          context.globalAlpha = 0.78
-          context.strokeStyle = theme.accent
-          context.lineWidth = 1.5
-          context.strokeRect(x1 + 0.5, top + 0.5, Math.max(1, x2 - x1 - 1), bottom - top - 1)
-          const px = rawXFor(loop.playheadMs)
-          if (px >= left && px <= tip) {
-            context.globalAlpha = 0.95
-            context.lineWidth = 2
-            context.beginPath()
-            context.moveTo(px, top)
-            context.lineTo(px, bottom)
-            context.stroke()
+          const yTop = loop.band ? Math.max(top, yFor(loop.band.highMidi)) : top
+          const yBot = loop.band ? Math.min(bottom, yFor(loop.band.lowMidi)) : bottom
+          if (yBot > yTop) {
+            context.fillStyle = theme.accent
+            context.globalAlpha = loop.band ? 0.20 : 0.14
+            context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
+            context.globalAlpha = 0.85
+            context.strokeStyle = theme.accent
+            context.lineWidth = loop.band ? 1.8 : 1.5
+            context.strokeRect(x1 + 0.5, yTop + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, yBot - yTop - 1))
+            const px = rawXFor(loop.playheadMs)
+            if (px >= left && px <= tip) {
+              context.globalAlpha = 0.95
+              context.lineWidth = 2
+              context.beginPath()
+              context.moveTo(px, yTop)
+              context.lineTo(px, yBot)
+              context.stroke()
+            }
           }
         }
       }
@@ -791,13 +796,17 @@ export function PitchCanvas({
         const x1 = Math.max(left, rawXFor(sel.startMs))
         const x2 = Math.min(tip, rawXFor(sel.endMs))
         if (x2 > x1) {
-          context.fillStyle = theme.highlight
-          context.globalAlpha = 0.25
-          context.fillRect(x1, top, x2 - x1, bottom - top)
-          context.globalAlpha = 0.85
-          context.strokeStyle = theme.accent
-          context.lineWidth = 1.5
-          context.strokeRect(x1 + 0.5, top + 0.5, x2 - x1 - 1, bottom - top - 1)
+          const yTop = sel.band ? Math.max(top, yFor(sel.band.highMidi)) : top
+          const yBot = sel.band ? Math.min(bottom, yFor(sel.band.lowMidi)) : bottom
+          if (yBot > yTop) {
+            context.fillStyle = theme.highlight
+            context.globalAlpha = 0.26
+            context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
+            context.globalAlpha = 0.9
+            context.strokeStyle = theme.accent
+            context.lineWidth = 1.6
+            context.strokeRect(x1 + 0.5, yTop + 0.5, x2 - x1 - 1, Math.max(1, yBot - yTop - 1))
+          }
         }
       }
       const heads = [...sampleState.replayTimesMs, ...sampleState.scrubTimesMs]
@@ -825,27 +834,28 @@ export function PitchCanvas({
     context.stroke()
     const offsetSec = Math.max(0, (now - viewEnd) / 1000)
     const leftSec = studio.timeSpanSec + offsetSec
-    // Always show the sleek timeline bar with mini 75s overview track so you can scroll back anytime!
-    const trackY = bottom + 6
-    const trackH = 5
+    // Always show the compact timeline bar with mini 75s overview track so you can scroll back anytime!
+    const trackY = bottom + 4
+    const trackH = 4
     const trackW = Math.max(20, tip - left)
     context.fillStyle = theme.grid
     context.globalAlpha = 0.6
     context.beginPath()
-    context.roundRect(left, trackY, trackW, trackH, 3)
+    context.roundRect(left, trackY, trackW, trackH, 2)
     context.fill()
     const winStartFrac = Math.max(0, 1 - leftSec / maxHistorySec)
     const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / maxHistorySec)
     context.fillStyle = theme.accent
     context.globalAlpha = 0.85
     context.beginPath()
-    context.roundRect(left + winStartFrac * trackW, trackY, Math.max(10, (winEndFrac - winStartFrac) * trackW), trackH, 3)
+    context.roundRect(left + winStartFrac * trackW, trackY, Math.max(10, (winEndFrac - winStartFrac) * trackW), trackH, 2)
     context.fill()
     context.globalAlpha = 1
     context.fillStyle = theme.muted
-    context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 23)
-    if (offsetSec <= 0.15) context.fillText('0 s', tip - 10, bottom + 23)
-    else context.fillText('−' + offsetSec.toFixed(1) + ' s', tip - 22, bottom + 23)
+    context.font = '600 10px system-ui, sans-serif'
+    context.fillText('−' + leftSec.toFixed(1) + ' s', left + 24, bottom + 18)
+    if (offsetSec <= 0.15) context.fillText('0 s', tip - 10, bottom + 18)
+    else context.fillText('−' + offsetSec.toFixed(1) + ' s', tip - 22, bottom + 18)
     context.restore()
   })
 
@@ -893,8 +903,8 @@ export function PitchCanvas({
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
       sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)}
-      clearCount={sampleMode ? sampler.loopCount : pad.pinnedCount}
-      onClearPinned={sampleMode ? sampler.clearLoops : pad.clearPinned} />
+      clearCount={sampleMode ? sampler.activeCount : pad.pinnedCount}
+      onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}
     {trainer?.target !== undefined && <div className="sr-only">

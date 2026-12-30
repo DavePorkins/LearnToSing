@@ -17,7 +17,7 @@
   --radius: 16px;
   --page: 1320px;
   --topbar: 44px;
-  --tabbar: 44px;
+  --tabbar: 32px;
   --gutter: clamp(6px, 2vw, 22px);
   color: var(--text);
   background: var(--bg);
@@ -125,7 +125,7 @@ input, textarea, .share-link {
 .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: var(--surface); }
 .tabs > button {
   position: relative; min-height: var(--tabbar); color: var(--muted); background: transparent;
-  min-width: 0; padding-inline: .35rem; font-size: .86rem;
+  min-width: 0; padding: 0 .35rem; font-size: .80rem;
   border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
 }
 .tabs button[aria-current="page"] { color: var(--accent); background: var(--panel); border-color: var(--accent); }
@@ -138,9 +138,9 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .studio-active main, .studio-area { overflow: clip; }
 .studio-area { height: 100%; }
 .studio-view {
-  height: 100%; min-height: 0; overflow: hidden; display: grid; gap: 4px;
+  height: 100%; min-height: 0; overflow: hidden; display: grid; gap: 2px;
   grid-template-rows: minmax(0, 1fr) auto;
-  padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom));
+  padding-top: 2px; padding-bottom: max(4px, env(safe-area-inset-bottom));
 }
 .studio-deck { display: grid; gap: 0; min-width: 0; }
 .pitch-canvas {
@@ -354,7 +354,7 @@ button.studio-pill.stop-pill::before {
 }
 
 .piano-bar { display: grid; gap: 0; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -2px 4px; }
+.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -5px 0; }
 .octave-picker { position: relative; flex: none; }
 .segmented-control { display: flex; align-items: center; flex: none; }
 .segmented-control::before { inset: 6px 0; }
@@ -414,7 +414,7 @@ button.studio-pill.stop-pill::before {
 .chords-toggle { flex: 0 1 auto; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
 .chord-strip {
   display: flex; align-items: center; justify-content: space-between; gap: 1px;
-  padding-inline: 1px; margin-block: -2px 4px; min-width: 0;
+  padding-inline: 1px; margin-block: -6px 1px; min-width: 0;
 }
 .chord-key-pill { flex: 0 1 auto; min-width: 40px; padding-inline: .45rem; font-size: .73rem; }
 .chord-mode-switch {
@@ -483,7 +483,7 @@ kbd { font: inherit; opacity: .77; font-size: .71em; }
 .warmup-list summary { min-height: 44px; padding: 11px 5px; cursor: pointer; font-weight: 650; }
 .warmup-list details p { padding: .2rem .55rem .65rem; color: var(--muted); }
 .warmup-reset { margin-top: .5rem; }
-.trainer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; margin-top: -3px; }
+.trainer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; margin-block: -6px -4px; }
 .trainer-controls { display: flex; justify-content: space-between; gap: 4px; align-items: center; min-width: 0; }
 .trainer-mode, .trainer-actions { display: flex; align-items: center; gap: clamp(3px, 1vw, 8px); }
 .trainer-mode { min-width: 0; }
@@ -885,9 +885,9 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .mode-island > button { width: 38px; min-width: 36px; }
 .clear-active-pill { flex: none; padding-inline: .55rem; color: var(--accent); font-weight: 750; }
 .live-return-pill {
-  position: absolute; z-index: 3; right: 2px; bottom: 5px;
-  min-width: 34px; width: 34px; min-height: 24px; height: 24px; padding: 0;
-  border: 0; border-radius: 999px; font-size: .65rem; font-weight: 750; line-height: 1;
+  position: absolute; z-index: 3; right: 2px; bottom: 3px;
+  min-width: 34px; width: 34px; min-height: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 999px; font-size: .64rem; font-weight: 750; line-height: 1;
   color: var(--accentText); background: var(--accent);
 }
 .canvas-controls { flex-wrap: nowrap; gap: 2px; }
