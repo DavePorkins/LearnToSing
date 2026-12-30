@@ -90,7 +90,6 @@ function registerLevel(midi: number) {
 
 export class ReferenceSynth {
   private readonly output: GainNode
-  private readonly padSpace?: GainNode
   private readonly bassHarmonics: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
@@ -123,31 +122,6 @@ export class ReferenceSynth {
     // Keep single notes clean and loud while preventing chord clipping.
     headroom.gain.value = 0.94
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
-    // Subtle diffused studio air on Pad voices only (keeps Piano & Trainer speaker probes dry and phase-exact).
-    if (typeof context.createDelay === 'function') {
-      const send = context.createGain()
-      send.gain.value = 0.2
-      const damp = context.createBiquadFilter()
-      damp.type = 'lowpass'
-      damp.frequency.value = 2400
-      damp.Q.value = 0.5
-      const delayA = context.createDelay(0.1)
-      delayA.delayTime.value = 0.023
-      const delayB = context.createDelay(0.1)
-      delayB.delayTime.value = 0.037
-      const feedbackA = context.createGain()
-      feedbackA.gain.value = 0.22
-      const feedbackB = context.createGain()
-      feedbackB.gain.value = 0.18
-      send.connect(damp)
-      damp.connect(delayA)
-      damp.connect(delayB)
-      delayA.connect(feedbackA).connect(delayB)
-      delayB.connect(feedbackB).connect(damp)
-      delayA.connect(this.output)
-      delayB.connect(this.output)
-      this.padSpace = send
-    }
   }
 
   setVolume(volume: number) {
@@ -377,7 +351,6 @@ export class ReferenceSynth {
     let voiceLevel = Math.max(0, Math.min(1, level))
     expression.gain.value = voiceLevel * (padProfile?.motionLift ?? 1)
     envelope.connect(releaseGate).connect(registerGain).connect(expression).connect(this.output)
-    if (isPad && this.padSpace) expression.connect(this.padSpace)
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
     const evenBus = activeSustain ? this.context.createGain() : undefined
@@ -393,14 +366,14 @@ export class ReferenceSynth {
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
-    // Warm, subtly detuned sawtooth companion gives Pad morph rich analog body on the right half.
-    const padSaw = isPad ? this.context.createOscillator() : undefined
-    const padSawGain = isPad ? this.context.createGain() : undefined
-    if (padSaw && padSawGain && padProfile) {
-      padSaw.type = 'sawtooth'
-      padSaw.frequency.value = frequency * 1.00318
-      padSawGain.gain.value = padProfile.sawGain
-      padSaw.connect(padSawGain).connect(filter ?? envelope)
+    // Clean, slightly chorused sine shimmer companion (+2.5 ct) adds lush warmth on the right without buzz.
+    const padShimmer = isPad ? this.context.createOscillator() : undefined
+    const padShimmerGain = isPad ? this.context.createGain() : undefined
+    if (padShimmer && padShimmerGain && padProfile) {
+      padShimmer.type = 'sine'
+      padShimmer.frequency.value = frequency * 2 * 1.00145
+      padShimmerGain.gain.value = padProfile.shimmerGain
+      padShimmer.connect(padShimmerGain).connect(filter ?? envelope)
     }
     const bass = isPad || activeSustain ? undefined : this.context.createOscillator()
     const bassMix = bass ? this.context.createGain() : undefined
@@ -418,7 +391,7 @@ export class ReferenceSynth {
       bassMix.gain.setValueAtTime(bassFrom, now)
     }
     const oscillators = partials.map(({ oscillator }) => oscillator)
-    if (padSaw) oscillators.push(padSaw)
+    if (padShimmer) oscillators.push(padShimmer)
     if (bass) oscillators.push(bass)
     for (const oscillator of oscillators) {
       oscillator.detune.setValueAtTime(0, now)
@@ -448,8 +421,8 @@ export class ReferenceSynth {
         filter.frequency.setTargetAtTime(profile.cutoff, at, tau)
         filter.Q.setTargetAtTime(profile.q, at, tau)
       }
-      if (padSawGain) padSawGain.gain.setTargetAtTime(profile.sawGain, at, tau)
-      expression.gain.setTargetAtTime(Math.min(1.25, voiceLevel * profile.motionLift), at, tau)
+      if (padShimmerGain) padShimmerGain.gain.setTargetAtTime(profile.shimmerGain, at, tau)
+      expression.gain.setTargetAtTime(Math.min(1.16, voiceLevel * profile.motionLift), at, tau)
     }
     const voice: Voice = {
       id: referenceId, oddBus,
@@ -538,7 +511,7 @@ export class ReferenceSynth {
     partials[0].oscillator.onended = () => {
       for (const oscillator of oscillators) oscillator.disconnect()
       for (const { gain } of partials) gain.disconnect()
-      padSawGain?.disconnect()
+      padShimmerGain?.disconnect()
       bassMix?.disconnect()
       oddBus?.disconnect()
       evenBus?.disconnect()

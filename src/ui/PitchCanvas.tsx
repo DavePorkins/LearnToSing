@@ -159,8 +159,8 @@ export function PitchCanvas({
       musicHistory.current.push(musicTracker.current.analyze(spec.binsDb, spec.sampleRate, micFftSize, spec.time))
     }
 
-    const left = 9
-    const tip = width - 57
+    const left = 6
+    const tip = width - 38
     const top = plotTop.current
     const bottom = height - (status ? 42 : 22)
     if (tip <= left || bottom <= top) return
@@ -368,19 +368,20 @@ export function PitchCanvas({
       context.restore()
     }
 
+    const railCenter = width - 19
     const compactLabels = step < 12
     const guidePillH = guideHeight(step)
     const labelFont = step < 9.5 ? '600 9px system-ui, sans-serif'
       : compactLabels ? '600 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'
     const octaveFont = step < 9.5 ? '700 9.5px system-ui, sans-serif'
-      : compactLabels ? '700 10.5px system-ui, sans-serif' : '700 11.5px system-ui, sans-serif'
+      : compactLabels ? '700 10.5px system-ui, sans-serif' : '700 11px system-ui, sans-serif'
     for (const label of axisLabels(firstNote, lastNote, step, scale, reference, octaveAware)) {
       const y = yFor(label.midi) + label.offsetY
       const text = label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi)
       context.font = label.isC ? octaveFont : labelFont
       if (label.guided) {
-        const w = compactLabels ? context.measureText(text).width + 8 : 36
-        pill(context, width - 25 - w / 2, y - guidePillH / 2, w, guidePillH,
+        const w = Math.min(34, compactLabels ? context.measureText(text).width + 8 : 32)
+        pill(context, railCenter - w / 2, y - guidePillH / 2, w, guidePillH,
           compactLabels ? theme.lilac + '88' : theme.lilac)
         if (compactLabels || label.isC) {
           context.strokeStyle = label.isC ? theme.accent : theme.reference + '55'
@@ -389,19 +390,20 @@ export function PitchCanvas({
           context.lineWidth = 1
         }
       } else if (label.isC) {
-        const h = Math.max(12, Math.min(17, guidePillH))
-        const w = Math.max(28, context.measureText(text).width + 10)
-        pill(context, width - 25 - w / 2, y - h / 2, w, h, theme.surface)
+        const h = Math.max(13, Math.min(17, guidePillH))
+        const w = Math.min(32, Math.max(24, context.measureText(text).width + 8))
+        pill(context, railCenter - w / 2, y - h / 2, w, h, theme.surface)
         context.strokeStyle = theme.accent + '88'
         context.lineWidth = 1.1
         context.stroke()
         context.lineWidth = 1
       } else if (label.inScale && !compactLabels) {
-        pill(context, width - 43, y - 7, 36, 14, theme.lilac)
+        pill(context, railCenter - 15, y - 7, 30, 14, theme.lilac)
       }
       context.fillStyle = label.isC && !label.guided ? theme.accent
         : label.guided || label.inScale ? theme.text : theme.muted
-      context.fillText(text, width - 25, y)
+      // +0.8 px optical baseline shift centers uppercase note letters inside pill borders.
+      context.fillText(text, railCenter, y + 0.8)
     }
     context.font = '600 11px system-ui, sans-serif'
 
@@ -728,8 +730,8 @@ function drawTarget(context: CanvasRenderingContext2D, left: number, tip: number
   context.save()
   if (step < 12) context.font = step < 9.5 ? '700 9px system-ui' : '700 10px system-ui'
   const height = targetHeight(step)
-  const badgeWidth = step < 12 ? context.measureText(label).width + 10 : offscreen ? 49 : 38
-  const x = onAxis ? Math.min(width - 5 - badgeWidth, width - 25 - badgeWidth / 2) : left + 4
+  const badgeWidth = step < 12 ? context.measureText(label).width + 8 : offscreen ? 42 : 32
+  const x = onAxis ? Math.min(width - 3 - badgeWidth, width - 19 - badgeWidth / 2) : left + 4
   const gold = '#dfaa45'
   context.globalAlpha = opacity
   context.lineWidth = 1
@@ -765,6 +767,6 @@ function drawTarget(context: CanvasRenderingContext2D, left: number, tip: number
     context.restore()
   }
   context.fillStyle = theme.text
-  context.fillText(label, x + badgeWidth / 2, y)
+  context.fillText(label, x + badgeWidth / 2, y + 0.8)
   context.restore()
 }

@@ -200,11 +200,11 @@ function ClipTransport({ studio, session, blocked, result, notes, selected, choo
     return () => cancelAnimationFrame(frame)
   }, [playing, player])
 
-  function play(time: number, options = settings) {
+  async function play(time: number, options = settings) {
     setFailed(false)
     try {
       if (studio.mic !== 'off') engine.stopMic()
-      void engine.resumeFromGesture().catch(() => { pause(); setFailed(true) })
+      if (session.context.state !== 'running') await engine.resumeFromGesture()
       player.play(time, options)
       setPlaying(true)
     } catch {

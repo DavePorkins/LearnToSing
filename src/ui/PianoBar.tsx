@@ -30,7 +30,8 @@ export function PianoBar({
   const { copy, settings } = studio
   const { t } = copy
   const [octave, setOctave] = useState(3)
-  const [octaveCount, setOctaveCount] = useState(() => window.matchMedia('(min-width: 720px)').matches ? 2 : 1)
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 720px)').matches)
+  const octaveCount = wide || settings.twoOctaves ? 2 : 1
   const [octavesOpen, setOctavesOpen] = useState(false)
   const octavePicker = useRef<HTMLDivElement>(null)
   const octaveToggle = useRef<HTMLButtonElement>(null)
@@ -46,7 +47,7 @@ export function PianoBar({
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 720px)')
-    const resize = () => setOctaveCount(media.matches ? 2 : 1)
+    const resize = () => setWide(media.matches)
     media.addEventListener('change', resize)
     resize()
     return () => media.removeEventListener('change', resize)
@@ -81,6 +82,12 @@ export function PianoBar({
 
   useEffect(() => { if (blocked) setOctavesOpen(false) }, [blocked])
 
+  function rebalancePressed() {
+    const active = Array.from(keys.current.entries()).filter(([, value]) => !value.ended)
+    const level = 1 / Math.sqrt(Math.max(1, active.length))
+    for (const [id, key] of active) key.reference?.updateVoiceLevel(id, level)
+  }
+
   function finish(id: string, cancel = false) {
     const key = keys.current.get(id)
     if (!key) return
@@ -88,6 +95,7 @@ export function PianoBar({
     key.cancel ||= cancel
     key.reference?.noteOff(key.midi, id)
     if (key.reference || cancel) keys.current.delete(id)
+    rebalancePressed()
     setPressed(Array.from(keys.current.values()).filter(value => !value.ended).map(value => value.midi))
   }
 
@@ -171,7 +179,9 @@ export function PianoBar({
       if (keys.current.get(id) === key) finish(id, true)
     } else {
       key.reference = reference
-      reference.noteOn(key.midi, id, true)
+      const activeCount = Array.from(keys.current.values()).filter(value => !value.ended).length
+      reference.noteOn(key.midi, id, true, 1 / Math.sqrt(Math.max(1, activeCount)))
+      rebalancePressed()
     }
   }
 
@@ -300,6 +310,8 @@ export function PianoBar({
         </div>
         {octavesOpen && <div className="octave-popover" id={octaveId} role="group" aria-label={t.octave}>
           {octaveButtons()}
+          {!wide && <button type="button" className="octave-span-toggle" aria-pressed={settings.twoOctaves}
+            onClick={() => studio.updateSettings({ twoOctaves: !settings.twoOctaves })}>{t.twoOctavesShort}</button>}
         </div>}
       </div>
       <button type="button" className="studio-pill hold-button" aria-label={t.holdNote} aria-pressed={hold} onClick={() => {
@@ -327,7 +339,7 @@ export function PianoBar({
         </svg>
       </button>
     </div>
-    <div className="keyboard" onContextMenu={event => event.preventDefault()}
+    <div className="keyboard" data-octaves={octaveCount} onContextMenu={event => event.preventDefault()}
       style={{ '--white-keys': octaveCount * white.length } as CSSProperties}>
       {Array.from({ length: octaveCount }, (_, index) =>
         white.map((offset, position) => key(index * 12 + offset, 'white-key', index * 7 + position)))}

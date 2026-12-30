@@ -50,9 +50,22 @@ export class ClipPlayer {
   private drag?: { resume: boolean; lastGrain: number; lastPos: number }
   private readonly grains = new Set<Envelope>()
   private scrubFilter?: BiquadFilterNode
+  private readonly makeupGain: number
   private stoppedAt = 0
 
-  constructor(private context: AudioContext, private buffer: AudioBuffer) {}
+  constructor(private context: AudioContext, private buffer: AudioBuffer) {
+    // Gently boost very quiet phone recordings during preview playback without touching raw downloads.
+    let peak = 0
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      const data = buffer.getChannelData(ch)
+      const stride = Math.max(1, Math.floor(data.length / 24000))
+      for (let i = 0; i < data.length; i += stride) {
+        const value = Math.abs(data[i])
+        if (value > peak) peak = value
+      }
+    }
+    this.makeupGain = peak > 0.002 && peak < 0.35 ? Math.min(8, 0.7 / peak) : 1
+  }
 
   hasSpeed(speed: number) {
     return speed === 1 || this.cache.has(speed) || this.cache.has(-speed)
@@ -148,10 +161,11 @@ export class ClipPlayer {
     const started = this.context.currentTime
     const remaining = loop ? Infinity : (rendered.duration - offset) / rate
     const attack = Math.min(ramp, remaining / 2)
+    const level = this.makeupGain
     gain.gain.setValueAtTime(0, started)
-    gain.gain.linearRampToValueAtTime(1, started + attack)
+    gain.gain.linearRampToValueAtTime(level, started + attack)
     if (!loop) {
-      gain.gain.setValueAtTime(1, started + remaining - attack)
+      gain.gain.setValueAtTime(level, started + remaining - attack)
       gain.gain.linearRampToValueAtTime(0, started + remaining)
     }
     const envelope: Envelope = { source, gain, started, attack, remaining }
@@ -171,10 +185,11 @@ export class ClipPlayer {
   private fade({ source, gain, started, attack, remaining }: Envelope) {
     const now = this.context.currentTime
     const elapsed = now - started
+    const level = this.makeupGain
     if (remaining - elapsed > ramp) {
       gain.gain.cancelScheduledValues(now)
-      if (elapsed < attack) gain.gain.linearRampToValueAtTime(elapsed / attack, now)
-      else gain.gain.setValueAtTime(1, now)
+      if (elapsed < attack) gain.gain.linearRampToValueAtTime(level * elapsed / attack, now)
+      else gain.gain.setValueAtTime(level, now)
       gain.gain.linearRampToValueAtTime(0, now + ramp)
       source.stop(now + ramp)
     }

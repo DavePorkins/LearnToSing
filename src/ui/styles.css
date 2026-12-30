@@ -368,6 +368,7 @@ button.studio-pill.stop-pill::before {
   background: var(--surface); box-shadow: 0 5px 16px #211a3022;
 }
 .octave-popover button { padding: 0; font-size: .8rem; }
+.octave-popover .octave-span-toggle { grid-column: 1 / -1; margin-top: 2px; font-size: .78rem; }
 .hold-button { flex: none; }
 .timbre-select { flex: 0 1 84px; min-width: 44px; }
 .speaker-pill { flex: none; width: 44px; padding: 0; }
@@ -390,6 +391,10 @@ button.studio-pill.stop-pill::before {
   width: clamp(44px, calc(60% / var(--white-keys)), 84px);
   height: min(60%, calc(100% - 44px)); color: var(--blackKeyText); font-size: .75rem;
   background: linear-gradient(var(--blackKeyTop), var(--blackKeyBottom)); border-color: var(--blackKeyTop);
+}
+@media (max-width: 719px) {
+  .keyboard[data-octaves="2"] .piano-key { min-width: 0; font-size: .62rem; }
+  .keyboard[data-octaves="2"] .black-key { width: calc(64% / var(--white-keys)); font-size: .56rem; }
 }
 .white-key[data-selected="true"] { background: linear-gradient(var(--lilac), color-mix(in srgb, var(--accent) 19%, var(--surface))); }
 .black-key[data-selected="true"] { background: linear-gradient(var(--blackKeyTop), color-mix(in srgb, var(--accent) 30%, var(--blackKeyBottom))); }

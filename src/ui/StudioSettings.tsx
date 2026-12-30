@@ -98,6 +98,8 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh 
             onChange={event => studio.setManualPitchView(clampPitchView(event.currentTarget.valueAsNumber-span/2,span))} /></label>
       </>}
       <div className="settings-segment"><button type="button" onClick={() => pitchZoom(.8)}>{t.pitchZoomIn}</button><button type="button" onClick={() => pitchZoom(1.25)}>{t.pitchZoomOut}</button></div>
+      <label className="compact-toggle"><input type="checkbox" checked={settings.twoOctaves}
+        onChange={event => studio.updateSettings({ twoOctaves: event.currentTarget.checked })} />{t.twoOctaves}</label>
       <details className="settings-detail"><summary>{t.beatGrid}</summary>
         <label className="settings-range"><span>{t.tempo}<output>{t.bpm(settings.bpm)}</output></span>
           <input type="range" min={minBpm} max={maxBpm} step={1} value={settings.bpm} disabled={studio.autoBpm}

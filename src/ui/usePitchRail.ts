@@ -29,7 +29,8 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     const bounds = plot.current
     if (!enabled || !bounds || e.button !== 0 || pointers.current.size >= 2) return false
     const p = point(e)
-    if (p.x < bounds.tip || p.y < bounds.top || p.y > bounds.bottom) return false
+    // Keep a full 44 px touch zone along the right edge even with the slimmer 38 px visual rail.
+    if (p.x < bounds.tip - 6 || p.y < bounds.top || p.y > bounds.bottom) return false
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     tap.current = pointers.current.size ? undefined : p
