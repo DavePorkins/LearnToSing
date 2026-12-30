@@ -7,7 +7,7 @@ describe('continuous additive pad morph', () => {
     const pure = padHarmonicLevels(60,0,t)
     expect(pure).toEqual([1,0,0,0,0,0])
     const full = padHarmonicLevels(60,1,t)
-    expect(full[1]).toBeGreaterThan(.2)
+    expect(full[1] / full[0]).toBeGreaterThan(.5)
     expect(full[3]).toBeGreaterThan(.05)
     for (const x of [0,.25,.5,.75,1]) expect(rms(padHarmonicLevels(60,x,t))).toBeCloseTo(1)
   })

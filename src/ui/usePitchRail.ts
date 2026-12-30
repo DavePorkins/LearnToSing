@@ -16,7 +16,8 @@ export function railPinch(view: PitchView, start: number, current: number, ancho
 
 export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: RefObject<LivePlot | undefined>,
   range: RefObject<PitchView>, onPitch: (range: PitchView) => void, onTime: (sec: SetStateAction<number>) => void,
-  enabled: boolean) {
+  enabled: boolean, onOctave: (value: number) => void) {
+  const tap = useRef<Point | undefined>(undefined)
   const pointers = useRef(new Map<number, Point>())
   const pinch = useRef<{ view: PitchView; distance: number; anchor: number } | undefined>(undefined)
   const point = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -31,6 +32,7 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     if (p.x < bounds.tip || p.y < bounds.top || p.y > bounds.bottom) return false
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
+    tap.current = pointers.current.size ? undefined : p
     pointers.current.set(e.pointerId, p)
     if (pointers.current.size === 2) {
       const [a,b] = pointers.current.values()
@@ -44,6 +46,8 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     const p = point(e)
     e.preventDefault()
     pointers.current.set(e.pointerId, p)
+    if (tap.current && Math.hypot(p.x - tap.current.x, p.y - tap.current.y) < 7) return
+    tap.current = undefined
     if (pointers.current.size === 2 && pinch.current) {
       const [a,b] = pointers.current.values()
       onPitch(railPinch(pinch.current.view, pinch.current.distance, Math.abs(a.y - b.y), pinch.current.anchor))
@@ -53,6 +57,16 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     }
   }
   function up(e: PointerEvent<HTMLCanvasElement>) {
+    if (!contains(e)) return
+    const bounds = plot.current
+    if (tap.current && bounds && e.type === 'pointerup') {
+      const height = bounds.bottom - bounds.top
+      const span = range.current.max - range.current.min
+      const midi = range.current.min + fraction(tap.current.y, bounds) * span
+      const c = Math.round(midi / 12) * 12
+      if (c >= 12 && c <= 84 && Math.abs(midi - c) <= Math.min(1.5, 22 * span / height)) onOctave(c / 12 - 1)
+    }
+    tap.current = undefined
     pointers.current.delete(e.pointerId)
     pinch.current = undefined
   }

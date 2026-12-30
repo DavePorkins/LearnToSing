@@ -280,6 +280,20 @@ export class MusicMelodyTracker {
       const k = Math.floor(bin)
       if (this.hasPeak(bin, limit) && this.prominence[k] >= 18) bestIdx = i
     }
+    // A dominant bass fundamental can lose the vocal-weighted ranking to its octave.
+    // Keep an octave pair when the upper peak has extra energy of its own.
+    for (const harmonic of [3, 2]) {
+      const lower = bestIdx - Math.round(12 * Math.log2(harmonic) * stepsPerSemitone)
+      if (lower >= 0 && this.candidateMidis[lower] < minLeadMidi && binScale >= .15) {
+        const bassBin = this.candidateFreqs[lower] * binScale
+        const peak = (bin: number) => Math.max(this.sanitized[Math.floor(bin)], this.sanitized[Math.ceil(bin)])
+        if (this.hasPeak(bassBin, limit) && this.rawSalience[lower] >= .45 * this.rawSalience[bestIdx]
+            && peak(bassBin) > peak(harmonic * bassBin) + 1.5) {
+          bestIdx = lower
+          break
+        }
+      }
+    }
     const bestRaw = this.rawSalience[bestIdx]
     const salienceRatio = bestRaw / (meanSalience + 1.0)
     if (bestRaw < 6.5 || salienceRatio < 1.55) {
@@ -364,6 +378,10 @@ export class MusicMelodyTracker {
     const hz = this.candidateFreqs[index]
     const other = this.candidateFreqs[anchor]
     if (Math.abs(index - anchor) <= 1.25 * stepsPerSemitone) return 0
+    // A reinforced octave may share every partial with the lower voice.
+    if (binScale >= .15 && Math.abs(hz / other - 2) < .024 && this.hasPeak(hz * binScale, limit)
+        && this.sanitized[Math.round(hz * binScale)] > this.sanitized[Math.round(other * binScale)] + 1)
+      return this.rawSalience[index]
     let independent = 0
     let total = 0
     let odd = 0

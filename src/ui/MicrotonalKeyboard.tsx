@@ -18,6 +18,7 @@ export interface MicrotonalKeyboardProps {
   trainerActive: boolean
   onRootChange?: (midi: number) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
+  octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
   ribbonReference?: '12-edo' | '24-edo'
 }
@@ -34,7 +35,7 @@ interface PlayedNote {
 const octaves = Array.from({ length: maxPianoOctave - minPianoOctave + 1 }, (_, index) => minPianoOctave + index)
 
 export function MicrotonalKeyboard({
-  studio, blocked, offline = false, target, scaleRoot, hold, onToggleHold, trainerActive,
+  octaveRequest, studio, blocked, offline = false, target, scaleRoot, hold, onToggleHold, trainerActive,
   onRootChange, custom, detectedMidis, ribbonReference = '24-edo',
 }: MicrotonalKeyboardProps) {
   const { copy, settings } = studio
@@ -100,6 +101,11 @@ export function MicrotonalKeyboard({
   })
   useEffect(() => { if (!hold || trainerActive) releaseLatch() }, [hold, trainerActive])
 
+  const selectFromRail = useEffectEvent(changeOctave)
+  useEffect(() => {
+    if (octaveRequest) selectFromRail(octaveRequest.octave)
+  }, [octaveRequest])
+
   function changeOctave(value: number) {
     if (value === octave) return
     const delta = (value - octave) * 12
@@ -123,7 +129,6 @@ export function MicrotonalKeyboard({
   }
 
   function startMic() {
-    if (!offline && (studio.mic === 'off' || studio.mic === 'interrupted')) void studio.beginMic()
   }
 
   async function sound(note: PlayedNote) {

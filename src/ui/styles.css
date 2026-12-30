@@ -102,7 +102,7 @@ input, textarea, .share-link {
   display: grid; gap: 3px; border: 1px solid var(--border); border-radius: 13px;
   background: var(--surface); box-shadow: 0 7px 22px #29153029;
 }
-.palette-popover button { display: flex; align-items: center; gap: .55rem; text-align: left; }
+.palette-popover button { min-height: 44px; display: flex; align-items: center; gap: .55rem; text-align: left; }
 .tab-recording {
   position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--record);
 }
@@ -578,7 +578,7 @@ main > .notice {
   .studio-active .app-header { display: flex; padding-inline: max(var(--gutter), env(safe-area-inset-left)); }
   .studio-active .header-inner, .studio-active .tabs { width: auto; margin: 0; padding: 0; }
   .studio-active .header-inner { flex: 1; min-width: 0; }
-  .studio-active .header-inner :is(.palette-picker, .header-preference, .refresh-button) { display: none; }
+  .studio-active .header-inner :is(.header-preference, .refresh-button) { display: none; }
   .studio-active .tabs { display: flex; gap: 0; }
   .studio-active .tabs > button { width: 44px; padding: 0; display: grid; place-items: center; }
   .studio-active .tab-label {
@@ -784,5 +784,5 @@ main > .notice {
 .canvas-controls { flex-wrap: nowrap; gap: 2px; }
 .canvas-controls .trainer-pill { min-width: 44px; }
 .canvas-controls .capture-controls { gap: 2px; }
-.canvas-controls .mic-button[aria-pressed="true"]::before { border-color: #29a66e; }
+.palette-popover { left: auto; right: -40px; max-height: 72dvh; overflow: auto; }
 @container (max-width: 330px) { .canvas-controls .trainer-pill-label { display:none; } .canvas-controls .trainer-pill svg { display:block; } }

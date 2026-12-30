@@ -128,8 +128,20 @@ export function App() {
     <header className="app-header">
       <div className="header-inner">
         <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
-          onClick={() => setDialog('share')}><Logo /><span>{t.app}</span>{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v4</small>}</button>
+          onClick={() => setDialog('share')}><Logo /><span>{t.app}</span>{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v5</small>}</button>
         <div className="header-options">
+          <div className="palette-picker" ref={palettePicker}>
+            <button type="button" ref={paletteToggle} className="icon-button" aria-label={t.palette}
+              title={t.palette} aria-expanded={paletteOpen} onClick={() => setPaletteOpen(!paletteOpen)}>
+              <Swatch palette={settings.palette} mode={studio.resolvedMode} />
+            </button>
+            {paletteOpen && <div className="palette-popover">
+              {palettes.map(p => <button type="button" key={p} aria-pressed={settings.palette === p}
+                onClick={() => { studio.updateSettings({palette:p}); setPaletteOpen(false); paletteToggle.current?.focus() }}>
+                <Swatch palette={p} mode={studio.resolvedMode} />{t.palettes[p]}
+              </button>)}
+            </div>}
+          </div>
           <button type="button" className="icon-button settings-button" aria-label={t.audioSettings} title={t.audioSettings}
             onClick={() => { studio.silence(); setSettingsOpen(true) }}>
             <HeaderIcon>
@@ -141,8 +153,8 @@ export function App() {
             aria-label={fullscreen.active ? t.fullscreenOff : t.fullscreenOn}
             title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={() => void fullscreen.toggle()}>
             <HeaderIcon>{fullscreen.active
-              ? <path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6" />
-              : <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12 0h6v-6" />}</HeaderIcon>
+              ? <path d="M3 9h6V3m12 6h-6V3M3 15h6v6M21 15h-6v6" />
+              : <path d="M9 3H3v6m12-6h6v6M3 15v6h6M15 21h6v-6" />}</HeaderIcon>
           </button>
           {refresh}
         </div>

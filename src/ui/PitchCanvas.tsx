@@ -52,7 +52,7 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked,
 }: {
   studio: Studio
   pianoOpen: boolean
@@ -64,6 +64,7 @@ export function PitchCanvas({
   visible: boolean
   trainer?: { target?: number; progress: number; completion?: { midi: number; time: number }; listening: boolean }
   trainerStatus?: string
+  onOctave: (octave: number) => void
   onDetectedMidis: (midis: readonly number[]) => void
   importStatus?: 'loading' | 'failed'
   onImport: (file: File) => void
@@ -134,7 +135,7 @@ export function PitchCanvas({
 
   const enabled = visible && !padBlocked
   const pad = useSynthPad(enabled, plot, pitchView, studio.getSynth)
-  const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled)
+  const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {

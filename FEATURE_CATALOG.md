@@ -138,3 +138,7 @@
 - Mehrtonerkennung standardmäßig auch im normalen Studio, getrennt von optionalem Musik-Boost; Trainer bleibt Einzelstimmen-Feedback. Bestätigte unabhängige Grundton-IDs werden nicht von einem Wechsel des lautesten Grundtons unterbrochen; echte fehlende Beobachtungen bleiben Lücken. Geräte-/Mikrofontest weiter offen.
 - Auto-Mikrofon nur mit bereits erteilter Browserfreigabe und laufendem AudioContext; sonst erste bewusste Spielflächen-Berührung oder Mikrofontaste. Manueller Mic-Aus-Schalter deaktiviert den Auto-Start, keine automatische Aufnahme. Browser mit blockiertem Autoplay können nicht umgangen werden.
 - Testdomain: sichtbare v4-Kennung; Refresh aus der App räumt ausschließlich den Learn2Sing-Testcache auf, Original-Firebase-Origin unverändert.
+
+## Synth-Pad V5
+- Live-FFT 8192, Prüfung auf Bass-Obertöne und verstärkte Oktaven. Synthetische Tests ersetzen keinen Handytest.
+- Direkte Farbwahl, C-Tipp für Piano-Oktave, stärkerer Klangverlauf. Mikrofon im laufenden Betrieb über Einstellungen steuerbar.

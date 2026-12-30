@@ -1,3 +1,4 @@
+import { micFftSize } from '../src/audio/audioEngine'
 import { describe, expect, it } from 'vitest'
 import { MusicMelodyTracker } from '../src/audio/musicMelody'
 import { centsBetween, midiToHz } from '../src/audio/pitchMath'
@@ -399,4 +400,19 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     }
   })
 
+})
+
+describe('live analyser at device resolution', () => {
+  for (const chord of [[36], [40], [36,48], [48,60], [36,40,43], [48,52,55], [60,64,67]]) {
+    it('renders only the played fundamentals for MIDI ' + chord.join(', '), () => {
+      const samples = new Float32Array(micFftSize)
+      chord.forEach((note,i) => addHarmonicTone(samples, midiToHz(note), .18 / (1 + i * .6)))
+      const bins = spectrumDbFromSignal(samples)
+      const tracker = new MusicMelodyTracker()
+      tracker.analyze(bins, sampleRate, micFftSize, 0)
+      const frame = tracker.analyze(bins, sampleRate, micFftSize, 20)
+      expect(frame.tracks.map(t => Math.round(t.visualMidi)).sort((a,b) => a-b)).toEqual(chord)
+      expect(chord).toContain(Math.round(frame.midi))
+    })
+  }
 })

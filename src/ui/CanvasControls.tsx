@@ -26,13 +26,13 @@ export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpe
       <span className="trainer-pill-label">{t.trainer}</span>
     </button>
     <div className="capture-controls">
-      <button data-mic-toggle type="button" className={'mic-button' + (micOn ? '' : ' mic-muted')} disabled={starting}
+      {!micOn && <button data-mic-toggle type="button" className={'mic-button' + (micOn ? '' : ' mic-muted')} disabled={starting}
         aria-label={starting ? t.micStarting : micOn ? t.muteMic : t.unmuteMic}
         title={micOn ? t.activeMic : t.micOff} aria-pressed={micOn}
         onClick={() => micOn ? studio.stopMic(true) : void studio.beginMic()}>
         <span className="mic-symbol" aria-hidden="true" />
         {!micOn && <span className="mute-slash" aria-hidden="true" />}
-      </button>
+      </button>}
       <input hidden ref={filePicker} type="file" accept="audio/*" disabled={importBusy || studio.recording !== 'idle'}
         onChange={event => {
           const file = event.currentTarget.files?.[0]

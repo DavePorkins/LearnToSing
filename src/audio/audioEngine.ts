@@ -7,7 +7,7 @@ import type { MicOptions } from './micOptions'
 import { VoiceAnalyzer } from './voiceAnalysis'
 import type { VoiceAnalysisFrame } from './voiceAnalysis'
 
-export const micFftSize = 4096
+export const micFftSize = 8192
 const voiceAnalysisSize = 2048
 export const musicModeGainBoostDb = 8
 

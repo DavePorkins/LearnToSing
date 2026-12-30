@@ -15,7 +15,7 @@ export function padHarmonicLevels(midi: number, morph: number, timbre: Timbre): 
   const lowCue = [0, .26, .21, .13, .07, .04]
   // Left is a pure fundamental above the bass range; right is a rounded
   // fundamental-rich timbre, not a second note or an automatic chord.
-  const partials = rich[timbre].map((amp, i) => i === 0 ? 1 : amp * x + lowCue[i] * bass)
+  const partials = rich[timbre].map((amp, i) => i === 0 ? 1 : amp * x * (1 + (1 - .55 * bass) * Math.min(i, 3)) + lowCue[i] * bass)
   const rms = Math.sqrt(partials.reduce((sum, amp) => sum + amp * amp, 0))
   const registerBoost = 1 + .16*bass
   return partials.map(amp => amp * registerBoost / rms)
