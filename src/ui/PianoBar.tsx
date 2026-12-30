@@ -180,10 +180,13 @@ export function PianoBar({
   async function press(midi: number, id: string, discrete = false) {
     if (blocked || keys.current.has(id)) return
     if (pickingKey) {
-      stopHeld()
-      setActiveChordIdx([])
-      setChordRootPc(((midi % 12) + 12) % 12)
+      const nextRootPc = ((midi % 12) + 12) % 12
+      setChordRootPc(nextRootPc)
       setPickingKey(false)
+      if (chordsOpen && activeChordIdx.length > 0) {
+        const nextChords = diatonicChords(60 + nextRootPc, chordMode)
+        void applyActiveChords(nextChords, activeChordIdx, hold)
+      }
       return
     }
     studio.setReference(midi)
@@ -283,11 +286,45 @@ export function PianoBar({
     setPressed(Array.from(keys.current.values()).filter(value => !value.ended).map(value => value.midi))
   }
 
-  async function triggerChord(chord: DiatonicChord, turningOn: boolean, nextActiveIndices: readonly number[]) {
-    const chordMidis = chord.pitchClasses.map((pc, idx) => {
+  function chordNotesFor(chord: DiatonicChord) {
+    return chord.pitchClasses.map((pc, idx) => {
       const base = firstMidi + pc
       return idx > 0 && base < firstMidi + chord.rootPc ? base + 12 : base
     })
+  }
+
+  /** Replace currently held notes with the exact chord selection (used when switching Hold ON, Major/Minor, or Key!). */
+  async function applyActiveChords(chordsList: readonly DiatonicChord[], indices: readonly number[], shouldHold: boolean) {
+    stopHeld()
+    if (!indices.length) return
+    const allMidis = Array.from(new Set(indices.flatMap(index => {
+      const chord = chordsList[index]
+      return chord ? chordNotesFor(chord) : []
+    }))).sort((a, b) => a - b)
+    if (!allMidis.length) return
+    const reference = await studio.getSynth()
+    if (!reference) return
+    if (shouldHold && !trainerActive) {
+      allMidis.forEach((midi, idx) => {
+        const entry = { midi, reference }
+        heldRef.current.set(midi, entry)
+        window.setTimeout(() => {
+          if (heldRef.current.get(midi) !== entry) return
+          reference.noteOn(midi, 'hold-' + midi, true, 1 / Math.sqrt(Math.max(1, heldRef.current.size)))
+          rebalancePressed()
+        }, idx * 14)
+      })
+      setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
+    } else {
+      const chordLevel = 1 / Math.sqrt(Math.max(1, allMidis.length))
+      allMidis.forEach((midi, idx) => {
+        window.setTimeout(() => reference.playNote(midi, 0.92, undefined, undefined, chordLevel), idx * 14)
+      })
+    }
+  }
+
+  async function triggerChord(chord: DiatonicChord, turningOn: boolean, nextActiveIndices: readonly number[]) {
+    const chordMidis = chordNotesFor(chord)
     if (hold && !trainerActive) {
       if (!turningOn) {
         // Keep shared notes ringing if another active chord still uses that pitch class!
@@ -415,8 +452,12 @@ export function PianoBar({
         </div>}
       </div>
       <button type="button" className="studio-pill hold-button" aria-label={t.holdNote} aria-pressed={hold} onClick={() => {
+        const nextHold = !hold
         releaseKeys()
         onToggleHold()
+        if (nextHold && chordsOpen && activeChordIdx.length > 0) {
+          void applyActiveChords(theoryChords, activeChordIdx, true)
+        }
       }}>{t.holdShort}</button>
       <button type="button" className="studio-pill chords-toggle" aria-label={t.chords} aria-pressed={chordsOpen}
         onClick={() => {
@@ -442,9 +483,14 @@ export function PianoBar({
       </button>
       <button type="button" className="studio-pill chord-mode-switch"
         onClick={() => {
-          stopHeld()
-          setActiveChordIdx([])
-          setChordMode(mode => mode === 'major' ? 'minor' : 'major')
+          const nextMode: KeyMode = chordMode === 'major' ? 'minor' : 'major'
+          setChordMode(nextMode)
+          if (activeChordIdx.length > 0) {
+            const nextChords = diatonicChords(60 + chordRootPc, nextMode)
+            void applyActiveChords(nextChords, activeChordIdx, hold)
+          } else {
+            stopHeld()
+          }
         }}>
         <span data-current={chordMode === 'major'}>{t.scales.major}</span>
         <span aria-hidden="true">/</span>

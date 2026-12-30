@@ -354,7 +354,7 @@ button.studio-pill.stop-pill::before {
 }
 
 .piano-bar { display: grid; gap: 0; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -5px 0; }
+.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -4px -2px; }
 .octave-picker { position: relative; flex: none; }
 .segmented-control { display: flex; align-items: center; flex: none; }
 .segmented-control::before { inset: 6px 0; }
@@ -414,7 +414,7 @@ button.studio-pill.stop-pill::before {
 .chords-toggle { flex: 0 1 auto; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
 .chord-strip {
   display: flex; align-items: center; justify-content: space-between; gap: 1px;
-  padding-inline: 1px; margin-block: -6px 1px; min-width: 0;
+  padding-inline: 1px; margin-block: -6px 0; min-width: 0;
 }
 .chord-key-pill { flex: 0 1 auto; min-width: 40px; padding-inline: .45rem; font-size: .73rem; }
 .chord-mode-switch {

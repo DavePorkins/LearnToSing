@@ -210,7 +210,7 @@ describe('speaker mode pitch worklet', () => {
     const scoreAfter = trainer.playTarget({
       playCue, glideTo: vi.fn(), stopDrone: vi.fn(), startDrone: vi.fn(),
     }, trainerPlaybackMode(mode, false), 0)
-    expect(playCue).toHaveBeenCalledWith(55, 1.2, 'trainer')
+    expect(playCue).toHaveBeenCalledWith(55, trainerCueDurationSec, 'trainer')
     const reference = { targetHz: speakerHz, glideEnd: 0, stopAt: trainerCueDurationSec }
     const speaker = (time: number) => {
       if (time < 0 || time >= reference.stopAt) return 0
@@ -220,7 +220,8 @@ describe('speaker mode pitch worklet', () => {
     }
     const bleed = (time: number) => speaker(time - 0.03)
       + (0.5 + 0.4 * Math.sin(9 * time)) * speaker(time - 0.24)
-    const cueOnly = simulate(mode, time => [bleed(time), speaker(time)], reference, 2.5)
+    const simEnd = trainerCueDurationSec + 1.3
+    const cueOnly = simulate(mode, time => [bleed(time), speaker(time)], reference, simEnd)
     expect(cueOnly.some(frame => frame.referenceActive && frame.frequency > 0)).toBe(true)
     for (const frame of cueOnly) expect(trainer.observe(frame)).toBe(false)
     expect(trainer.heldMs).toBe(0)
@@ -229,10 +230,10 @@ describe('speaker mode pitch worklet', () => {
     trainer.resetHold()
     const unison = simulate(mode, time => {
       const phase = 2 * Math.PI * speakerHz * time
-      const singing = time > 1.48 ? 0.09 * (Math.sin(phase) + 0.3 * Math.sin(2 * phase)) : 0
+      const singing = time > trainerCueDurationSec + 0.28 ? 0.09 * (Math.sin(phase) + 0.3 * Math.sin(2 * phase)) : 0
       return [bleed(time) + singing, speaker(time)]
-    }, reference, 2.5)
-    const earlyVoice = unison.filter(frame => frame.timestamp > 1.59 && frame.timestamp < scoreAfter)
+    }, reference, simEnd)
+    const earlyVoice = unison.filter(frame => frame.timestamp > trainerCueDurationSec + 0.39 && frame.timestamp < scoreAfter)
     expect(earlyVoice.length).toBeGreaterThan(0)
     for (const frame of earlyVoice) {
       expect(Math.abs(centsBetween(frame.frequency, speakerHz))).toBeLessThan(5)

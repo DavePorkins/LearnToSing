@@ -46,12 +46,12 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 
 const harmonics = {
   sine: [1],
-  softPad: [0.92, 0.05, 0.12, 0.01],
-  warmPiano: [0.84, 0.30, 0.11, 0.035],
+  softPad: [0.92, 0.05, 0.14, 0.015],
+  warmPiano: [0.84, 0.28, 0.09, 0.025],
   organ: [0.64, 0.44, 0.30, 0.22],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.46, warmPiano: 0.48, softPad: 0.46, organ: 0.36 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.64, organ: 0.50 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -84,9 +84,11 @@ function bassLevel(midi: number) {
 }
 
 function registerLevel(midi: number) {
-  // Roll off 3.4 dB per octave above C4, with a ceiling of 8.5 dB of attenuation.
-  const attenuation = Math.min(8.5, Math.max(0, (midi - 60) * 3.4 / 12))
-  return 10 ** (-attenuation / 20)
+  // Roll off 3.4 dB/oct above C4 (max -8.5 dB) AND smoothly lift bass below G3 (+5.5 dB max)
+  // so low notes down to C2–F3 (including pure Sine) stay warm and clearly audible on phone speakers!
+  const trebleCut = Math.min(8.5, Math.max(0, (midi - 60) * 3.4 / 12))
+  const bassLift = Math.min(5.5, Math.max(0, (55 - midi) * 3.2 / 12))
+  return 10 ** ((bassLift - trebleCut) / 20)
 }
 
 /** Synthesize a velvety 0.42s wooden soundboard / studio room impulse (zero comb resonance). */
@@ -384,24 +386,11 @@ export class ReferenceSynth {
     const padProfile = isPad ? padFilterProfile(midi, morphValue!, motionValue, timbre) : undefined
     const filter = isPad
       ? this.context.createBiquadFilter()
-      : !activeSustain && (timbre === 'softPad' || timbre === 'warmPiano') ? this.context.createBiquadFilter() : undefined
+      : !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
-      if (padProfile) {
-        filter.frequency.value = padProfile.cutoff
-        filter.Q.value = padProfile.q
-      } else if (timbre === 'warmPiano') {
-        // Real struck piano string opens bright on impact (~7.5x f0) then mellows to warm wood (~2.2x f0).
-        const bright = Math.min(7200, Math.max(1600, frequency * 7.5))
-        const warm = Math.min(2800, Math.max(680, frequency * 2.2))
-        filter.frequency.value = bright
-        filter.frequency.setValueAtTime(bright, now)
-        filter.frequency.setTargetAtTime(warm, now + 0.008, 0.34)
-        filter.Q.value = 0.55
-      } else {
-        filter.frequency.value = Math.max(650, frequency * 2.4)
-        filter.Q.value = 0.4
-      }
+      filter.frequency.value = padProfile ? padProfile.cutoff : Math.max(650, frequency * 2.4)
+      filter.Q.value = padProfile ? padProfile.q : 0.4
       filter.connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -448,8 +437,8 @@ export class ReferenceSynth {
     if (bass && bassMix) {
       bass.frequency.value = frequency
       bass.setPeriodicWave(this.bassHarmonics)
-      // Route bass through the SAME filter as partials so filter phase sweep never causes beating ("Wummern")!
-      bass.connect(bassMix).connect(filter ?? envelope)
+      // Connect directly to envelope (no sweeping filter phase shift!) so bass below F3 stays loud & 100% phase-locked!
+      bass.connect(bassMix).connect(envelope)
     }
     let bassFrom = bassLevel(midi)
     let bassTarget = bassFrom

@@ -164,7 +164,8 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       void getSynth().then(synth => {
         if (!synth || voices.current.get(pinKey) !== voice) return
         voice.synth = synth
-        synth.noteOn(voice.midi, id(pinKey), true, padMixLevel(voice.level, voices.current.size), voice.morph)
+        // Play the exact same clean, bass-reinforced instrument voice as the Piano (no left/right whistling morph!).
+        synth.noteOn(voice.midi, id(pinKey), true, padMixLevel(voice.level, voices.current.size))
       })
       return
     }
@@ -190,8 +191,8 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     void getSynth().then(synth => {
       if (!synth || voices.current.get(pointer) !== voice) return
       voice.synth = synth
-      synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size), voice.morph)
-      if (voice.motion > 0) synth.updateVoiceMotion(id(pointer), voice.motion)
+      // Play the exact same clean, bass-reinforced instrument voice as the Piano (no left/right whistling morph!).
+      synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size))
     })
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -225,8 +226,6 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       voice.midi = result.point.midi
       voice.synth?.updateVoicePitch(id(voiceKey), voice.midi)
     }
-    voice.synth?.updateVoiceMorph(id(voiceKey), voice.morph)
-    voice.synth?.updateVoiceMotion(id(voiceKey), voice.motion)
     if (voice.decayTimer !== undefined) window.clearTimeout(voice.decayTimer)
     voice.decayTimer = window.setTimeout(() => {
       voice.decayTimer = undefined
