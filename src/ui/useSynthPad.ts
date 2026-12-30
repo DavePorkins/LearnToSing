@@ -86,8 +86,15 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     for (const key of Array.from(voices.current.keys())) stop(key)
   }
   useEffect(() => {
-    if (!hold) stopPinned()
-  }, [hold])
+    // Only stop active in-progress pointer drags when switching modes; keep pinned voices alive so you can layer over loops!
+    if (!enabled) {
+      dragPin.current.clear()
+      for (const [key, voice] of Array.from(voices.current.entries())) {
+        if (!voice.pinned) stop(key)
+        else voice.dragging = false
+      }
+    }
+  }, [enabled])
   useEffect(() => {
     const hide = () => { if (document.hidden) stopAll() }
     document.addEventListener('visibilitychange', hide)
@@ -97,7 +104,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       window.removeEventListener('blur', stopAll)
       stopAll()
     }
-  }, [enabled])
+  }, [])
 
   function position(event: PointerEvent<HTMLCanvasElement>) {
     const bounds = plot.current

@@ -8,7 +8,7 @@ export const pitchMinMidi = 24
 export const pitchMaxMidi = 108
 export const fullPitchView = { min: 35.5, max: 79.5 }
 export const minTimeSpan = 1
-export const maxTimeSpan = 12
+export const maxTimeSpan = 30
 export const defaultTimeSpan = 3
 
 export type ZoomMode = 'auto' | 'full' | 'manual'

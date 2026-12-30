@@ -15,7 +15,7 @@ import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
 import {
   axisLabels, clampPitchView, followPitch, fullPitchView, guideHeight,
-  maxTimeSpan, pitchRange, targetHeight, zoomPitchView,
+  pitchRange, targetHeight, zoomPitchView,
 } from './pitchView'
 import type { PitchView, ZoomMode } from './pitchView'
 import { LiveSpectrogram, maxHistorySec } from './spectrogram'
@@ -32,7 +32,8 @@ const chordSlotColors = ['#e04f7a', '#2f95d6', '#e69524', '#7b5cd6'] as const
 const badgeHoldMs = 110
 
 class MusicHistory {
-  private readonly frames = new Array<MusicMelodyFrame | undefined>(maxTimeSpan * 50 + 10)
+  // Full 75 s polyphonic trace history (3760 * 20 ms) so colored lines stay intact when scrolling back!
+  private readonly frames = new Array<MusicMelodyFrame | undefined>(maxHistorySec * 50 + 10)
   private cursor = 0
   latest?: MusicMelodyFrame
 
@@ -177,8 +178,7 @@ export function PitchCanvas({
     const left = 6
     const tip = width - 38
     const top = plotTop.current
-    const showTimelineBar = sampleMode || frozenEndRef.current !== undefined
-    const bottom = height - (showTimelineBar ? 38 : status ? 42 : 24)
+    const bottom = height - (status ? 46 : 36)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
@@ -745,9 +745,9 @@ export function PitchCanvas({
       }
       context.restore()
     }
-    // Live Retro-Sampler overlay: multi-finger playheads, pinned loop regions, offscreen chips & drag brackets.
-    if (sampleMode) {
-      const sampleState = sampler.drawState(now)
+    // Live Retro-Sampler overlay: always render active loops even while jamming in Synth mode!
+    const sampleState = sampler.drawState(now)
+    if (sampleMode || sampleState.loops.length > 0 || sampleState.replayTimesMs.length > 0) {
       const rawXFor = (time: number) => tip + ((time - viewEnd) * (tip - left)) / duration
       context.save()
       let offscreenIdx = 0
@@ -825,31 +825,27 @@ export function PitchCanvas({
     context.stroke()
     const offsetSec = Math.max(0, (now - viewEnd) / 1000)
     const leftSec = studio.timeSpanSec + offsetSec
-    if (showTimelineBar) {
-      // Richer timeline bar with mini overview track for effortless scrolling in BOTH Synth & Sample modes.
-      const trackY = bottom + 6
-      const trackH = 5
-      const trackW = Math.max(20, tip - left)
-      context.fillStyle = theme.grid
-      context.globalAlpha = 0.65
-      context.beginPath()
-      context.roundRect(left, trackY, trackW, trackH, 3)
-      context.fill()
-      const winStartFrac = Math.max(0, 1 - leftSec / maxHistorySec)
-      const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / maxHistorySec)
-      context.fillStyle = theme.accent
-      context.globalAlpha = 0.85
-      context.beginPath()
-      context.roundRect(left + winStartFrac * trackW, trackY, Math.max(10, (winEndFrac - winStartFrac) * trackW), trackH, 3)
-      context.fill()
-      context.globalAlpha = 1
-      context.fillStyle = theme.muted
-      context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 24)
-      if (offsetSec <= 0.15) context.fillText('0 s', tip - 10, bottom + 24)
-    } else {
-      context.fillText('−' + leftSec.toFixed(1) + ' s', left + 22, bottom + 13)
-      context.fillText('0 s', tip - 10, bottom + 13)
-    }
+    // Always show the sleek timeline bar with mini 75s overview track so you can scroll back anytime!
+    const trackY = bottom + 6
+    const trackH = 5
+    const trackW = Math.max(20, tip - left)
+    context.fillStyle = theme.grid
+    context.globalAlpha = 0.6
+    context.beginPath()
+    context.roundRect(left, trackY, trackW, trackH, 3)
+    context.fill()
+    const winStartFrac = Math.max(0, 1 - leftSec / maxHistorySec)
+    const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / maxHistorySec)
+    context.fillStyle = theme.accent
+    context.globalAlpha = 0.85
+    context.beginPath()
+    context.roundRect(left + winStartFrac * trackW, trackY, Math.max(10, (winEndFrac - winStartFrac) * trackW), trackH, 3)
+    context.fill()
+    context.globalAlpha = 1
+    context.fillStyle = theme.muted
+    context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 23)
+    if (offsetSec <= 0.15) context.fillText('0 s', tip - 10, bottom + 23)
+    else context.fillText('−' + offsetSec.toFixed(1) + ' s', tip - 22, bottom + 23)
     context.restore()
   })
 
@@ -896,9 +892,11 @@ export function PitchCanvas({
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
-      sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)} />
+      sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)}
+      clearCount={sampleMode ? sampler.loopCount : pad.pinnedCount}
+      onClearPinned={sampleMode ? sampler.clearLoops : pad.clearPinned} />
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
-      onClick={() => setFrozenEndMs(undefined)}>Live ▸</button>}
+      aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />

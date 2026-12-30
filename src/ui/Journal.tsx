@@ -125,7 +125,7 @@ export function Journal({ studio, openStatus, onOpen }: {
   return <section className="view journal-view" aria-label={t.journal}>
     <section className="panel journal-panel" aria-label={t.journal}>
       <div className="journal-tools">
-        <div>
+        <div className="journal-summary">
           <strong>{t.clipStorage(copy.size(size))}</strong>
           <p className="secondary small">{storage?.usage !== undefined && storage.quota !== undefined
             ? t.usedStorage(copy.size(storage.usage), copy.size(storage.quota)) : t.storageUnavailable}</p>
@@ -135,15 +135,17 @@ export function Journal({ studio, openStatus, onOpen }: {
           event.currentTarget.value = ''
           if (file) onOpen(file)
         }} />
-        <button type="button" disabled={disabled} onClick={() => picker.current?.click()}>{t.importAudio}</button>
-        <button type="button" onClick={() => void studio.exportMetadata()}>{t.exportMetadata}</button>
+        <button type="button" className="primary" disabled={disabled} onClick={() => picker.current?.click()}>{t.importAudio}</button>
       </div>
       {openStatus === 'loading' && <p role="status">{t.clipLoading}</p>}
       {openStatus === 'failed' && <p role="alert">{t.clipFailed}</p>}
       {studio.recording !== 'idle' && <p role="status">{t.finishRecording}</p>}
-      {clips.length ? clips.map(clip => <ClipRow key={clip.id} clip={clip} studio={studio}
-        disabled={disabled} analyze={() => onOpen(clip)} />)
+      {clips.length ? <div className="journal-list">{clips.map(clip => <ClipRow key={clip.id} clip={clip} studio={studio}
+        disabled={disabled} analyze={() => onOpen(clip)} />)}</div>
         : <p className="empty-state">{t.noRecordings}</p>}
+      {clips.length > 0 && <div className="journal-footer">
+        <button type="button" className="subtle-action" onClick={() => void studio.exportMetadata()}>{t.exportMetadata}</button>
+      </div>}
     </section>
   </section>
 }

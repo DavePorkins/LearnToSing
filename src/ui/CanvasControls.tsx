@@ -5,9 +5,12 @@ import type { Studio } from './useStudio'
 
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
-export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode }: {
+export function CanvasControls({
+  studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode, clearCount = 0, onClearPinned,
+}: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
   sampleMode: boolean; onToggleSampleMode: () => void
+  clearCount?: number; onClearPinned?: () => void
   toolbar: RefObject<HTMLDivElement | null>; importBusy: boolean; onImport: (file: File) => void
 }) {
   const { t } = studio.copy
@@ -40,6 +43,8 @@ export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpe
         </svg>
       </button>
     </div>
+    {clearCount > 0 && onClearPinned && <button type="button" className="studio-pill clear-active-pill"
+      aria-label={t.clearLoop} title={t.clearLoop} onClick={onClearPinned}>× {clearCount}</button>}
     <div className="capture-controls">
       {!micOn && <button data-mic-toggle type="button" className={'mic-button' + (micOn ? '' : ' mic-muted')} disabled={starting}
         aria-label={starting ? t.micStarting : micOn ? t.muteMic : t.unmuteMic}

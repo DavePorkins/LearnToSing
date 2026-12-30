@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject, SetStateAction } from 'react'
 import { LiveSampler } from '../audio/liveSampler'
 import { clampTimeSpan, zoomPitchView } from './pitchView'
@@ -49,11 +49,13 @@ export function useLiveSampler(
   onFrozenEnd: (endMs: number | undefined) => void,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
+  const [loopCount, setLoopCount] = useState(0)
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
   const gestureRef = useRef<TwoFingerGesture | undefined>(undefined)
   const dragRef = useRef<DragState | undefined>(undefined)
   const nextVoiceId = useRef(1)
   const lastCaptureAt = useRef(0)
+  const syncLoopCount = () => setLoopCount(samplerRef.current?.loopCount ?? 0)
 
   async function ensureSampler() {
     if (samplerRef.current) return samplerRef.current
@@ -73,20 +75,24 @@ export function useLiveSampler(
   }, [studio.settings.referenceVolume])
 
   useEffect(() => {
-    if (!hold) samplerRef.current?.clearLoops()
-  }, [hold])
-
-  useEffect(() => {
+    // Switching from Sample -> Synth keeps pinned vocal loops playing so you can jam/harmonize over your own loops!
     if (!active) {
       pointersRef.current.clear()
       gestureRef.current = undefined
-      dragRef.current = undefined
-      samplerRef.current?.stopAll()
+      if (dragRef.current) {
+        samplerRef.current?.stopReplay(dragRef.current.voiceId)
+        dragRef.current = undefined
+      }
     }
   }, [active])
 
   useEffect(() => {
-    const stopOnHide = () => { if (document.hidden) samplerRef.current?.stopAll() }
+    const stopOnHide = () => {
+      if (document.hidden) {
+        samplerRef.current?.stopAll()
+        setLoopCount(0)
+      }
+    }
     document.addEventListener('visibilitychange', stopOnHide)
     return () => {
       document.removeEventListener('visibilitychange', stopOnHide)
@@ -181,6 +187,7 @@ export function useLiveSampler(
       const hit = hitTestLoop(x, y, bounds, nowMs)
       if (hit?.kind === 'delete') {
         samplerRef.current?.removeLoop(hit.loop.id)
+        syncLoopCount()
         return
       }
       if (hit && (hit.kind === 'edge-start' || hit.kind === 'edge-end')) {
@@ -318,6 +325,7 @@ export function useLiveSampler(
       } else {
         sampler.addLoop(drag.downTimeMs, drag.downTimeMs, nowMs)
       }
+      syncLoopCount()
       return
     }
     // Quick tap (< 220 ms, no drag): lets Echo Replay play smoothly; long-hold/scrub stops on release!
@@ -340,11 +348,14 @@ export function useLiveSampler(
 
   return {
     drawState,
+    loopCount,
+    clearLoops: () => { samplerRef.current?.clearLoops(); setLoopCount(0) },
     stopAll: () => {
       pointersRef.current.clear()
       gestureRef.current = undefined
       dragRef.current = undefined
       samplerRef.current?.stopAll()
+      setLoopCount(0)
     },
     handlers: {
       onPointerDown: down,
