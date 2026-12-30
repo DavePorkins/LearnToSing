@@ -757,12 +757,12 @@ export function PitchCanvas({
         if (raw2 < left + 8) {
           const chipX = left + 8
           const chipY = top + 8 + offscreenIdx * 28
-          pill(context, chipX, chipY, 58, 22, theme.accent)
+          pill(context, chipX, chipY, 64, 22, theme.accent)
           context.fillStyle = theme.accentText
           context.font = '700 11px system-ui, sans-serif'
           context.textAlign = 'center'
           context.textBaseline = 'middle'
-          context.fillText(`↺ #${idx + 1}`, chipX + 29, chipY + 11)
+          context.fillText(`↺ #${idx + 1} ×`, chipX + 32, chipY + 11)
           offscreenIdx++
           continue
         }
@@ -785,6 +785,16 @@ export function PitchCanvas({
             context.lineTo(px, bottom)
             context.stroke()
           }
+          // Crisp top-center × badge makes deleting even 1-pixel micro-loops effortless.
+          const midX = Math.max(left + 12, Math.min(tip - 12, (x1 + x2) / 2))
+          context.globalAlpha = 0.92
+          pill(context, midX - 10, top + 3, 20, 18, theme.accent)
+          context.globalAlpha = 1
+          context.fillStyle = theme.accentText
+          context.font = '700 11px system-ui, sans-serif'
+          context.textAlign = 'center'
+          context.textBaseline = 'middle'
+          context.fillText('×', midX, top + 12)
         }
       }
       for (const sel of sampleState.selections) {

@@ -103,66 +103,70 @@ export const themes = {
     },
   },
   rainbow: {
+    // Prism: cool iridescent opal & sapphire-aurora (genuinely distinct from Berry!).
     light: {
-      bg: '#fcf9ff', panel: '#f6effd', surface: '#ffffff', border: '#dccce8', text: '#2b1e3d', muted: '#65527a',
-      accent: '#7c2ea0', accentText: '#ffffff', lilac: '#ebe0ff', highlight: '#ffe794', canvas: '#fefcff',
-      grid: '#e7dcf2', trace: '#d63384', reference: '#3b6fd4', glow: '#f09c1f',
-      blackKeyTop: '#2d243b', blackKeyBottom: '#4e3f63', blackKeyText: '#fbf4ff',
-      logoWaveStart: '#d6456b', logoWaveEnd: '#3b7ed9',
+      bg: '#f7f9ff', panel: '#eef3fd', surface: '#ffffff', border: '#cedaf0', text: '#1d2742', muted: '#526082',
+      accent: '#3e5ec4', accentText: '#ffffff', lilac: '#e3e9ff', highlight: '#ffea9c', canvas: '#fafcff',
+      grid: '#dde6f5', trace: '#1c9c8e', reference: '#7a4ec8', glow: '#f2a22c',
+      blackKeyTop: '#242c42', blackKeyBottom: '#3e4c6e', blackKeyText: '#f4f8ff',
+      logoWaveStart: '#3298d6', logoWaveEnd: '#8c52cc',
     },
     dark: {
-      bg: '#191425', panel: '#231c33', surface: '#2f2642', border: '#4e4169', text: '#f8f2ff', muted: '#c4b4da',
-      accent: '#f0a6ff', accentText: '#2c113b', lilac: '#3f3060', highlight: '#6c5220', canvas: '#1f192d',
-      grid: '#392e50', trace: '#ff7ec6', reference: '#8fc2ff', glow: '#ffe182',
-      blackKeyTop: '#261f36', blackKeyBottom: '#463a5e', blackKeyText: '#f7eeff',
-      logoWaveStart: '#ff8da8', logoWaveEnd: '#7fc9ff',
+      bg: '#141928', panel: '#1c2338', surface: '#252f4a', border: '#404f73', text: '#f0f5ff', muted: '#b2c0de',
+      accent: '#8cb8ff', accentText: '#132245', lilac: '#323a66', highlight: '#635320', canvas: '#181f30',
+      grid: '#2e3957', trace: '#6ce6cf', reference: '#c29eff', glow: '#ffe182',
+      blackKeyTop: '#1f263b', blackKeyBottom: '#394669', blackKeyText: '#eef4ff',
+      logoWaveStart: '#6cd8ff', logoWaveEnd: '#c799ff',
     },
   },
   trans: {
+    // Cloud: airy sky-blue & cotton-blush pastel (subtle, ultra-dreamy!).
     light: {
-      bg: '#f7fbff', panel: '#eef6fc', surface: '#ffffff', border: '#cde0ee', text: '#213044', muted: '#576b82',
-      accent: '#2382b8', accentText: '#ffffff', lilac: '#fbe1ea', highlight: '#d5f1fd', canvas: '#fcfdff',
-      grid: '#dfeaf4', trace: '#d85c8a', reference: '#3a9fd6', glow: '#f29cb5',
-      blackKeyTop: '#273545', blackKeyBottom: '#44586e', blackKeyText: '#f4faff',
+      bg: '#f6fbff', panel: '#edf6fc', surface: '#ffffff', border: '#cce0ef', text: '#203146', muted: '#576c85',
+      accent: '#2382b8', accentText: '#ffffff', lilac: '#fae0ea', highlight: '#d3f0fd', canvas: '#fbfdff',
+      grid: '#deeaf5', trace: '#d96592', reference: '#3ba0d6', glow: '#f5a9b8',
+      blackKeyTop: '#263547', blackKeyBottom: '#425870', blackKeyText: '#f4faff',
       logoWaveStart: '#5bcefa', logoWaveEnd: '#f5a9b8',
     },
     dark: {
-      bg: '#151e2b', panel: '#1d293a', surface: '#27364c', border: '#435874', text: '#f2f8ff', muted: '#b6c9df',
-      accent: '#7cd7fc', accentText: '#102c3d', lilac: '#4e3547', highlight: '#274d67', canvas: '#192333',
-      grid: '#314259', trace: '#f7a8bd', reference: '#82d7fa', glow: '#ffd6e2',
-      blackKeyTop: '#222f40', blackKeyBottom: '#3c5068', blackKeyText: '#f0f7ff',
+      bg: '#151f2c', panel: '#1d2b3c', surface: '#27384e', border: '#435a78', text: '#f2f8ff', muted: '#b5c9e0',
+      accent: '#7cd7fc', accentText: '#102c3d', lilac: '#4c3547', highlight: '#274d67', canvas: '#192434',
+      grid: '#31445c', trace: '#f7a8bd', reference: '#82d7fa', glow: '#ffd6e2',
+      blackKeyTop: '#223042', blackKeyBottom: '#3b506a', blackKeyText: '#f0f7ff',
       logoWaveStart: '#5bcefa', logoWaveEnd: '#f5a9b8',
     },
   },
   bi: {
+    // Twilight: deep royal-cobalt, velvet orchid & electric rose.
     light: {
-      bg: '#fbf7fc', panel: '#f3eaf8', surface: '#ffffff', border: '#dcc7e6', text: '#2c1c3e', muted: '#65507d',
-      accent: '#b40d65', accentText: '#ffffff', lilac: '#e6daf8', highlight: '#d9e3ff', canvas: '#fdfaff',
-      grid: '#e8dcf0', trace: '#c9126d', reference: '#3154b8', glow: '#9b4f96',
-      blackKeyTop: '#2c223c', blackKeyBottom: '#4b3b66', blackKeyText: '#faf2ff',
-      logoWaveStart: '#d60270', logoWaveEnd: '#3862c7',
+      bg: '#f8f6fc', panel: '#efeaf8', surface: '#ffffff', border: '#d5c7e8', text: '#251e40', muted: '#5d5282',
+      accent: '#9c1c72', accentText: '#ffffff', lilac: '#e2dbf8', highlight: '#d7e2ff', canvas: '#fcfaff',
+      grid: '#e4dcf2', trace: '#c71d73', reference: '#3054b8', glow: '#9b58a6',
+      blackKeyTop: '#272240', blackKeyBottom: '#443b6b', blackKeyText: '#f7f2ff',
+      logoWaveStart: '#c92478', logoWaveEnd: '#3b62c7',
     },
     dark: {
-      bg: '#1b1429', panel: '#251c38', surface: '#32264a', border: '#544175', text: '#f8f0ff', muted: '#c7b5de',
-      accent: '#ff7cc2', accentText: '#3b0b28', lilac: '#3a2e63', highlight: '#263a72', canvas: '#211932',
-      grid: '#3d3058', trace: '#ff64b4', reference: '#8da8ff', glow: '#d89dff',
-      blackKeyTop: '#281f3d', blackKeyBottom: '#463766', blackKeyText: '#f6edff',
-      logoWaveStart: '#ff5cad', logoWaveEnd: '#769aff',
+      bg: '#17152b', panel: '#211e3b', surface: '#2c284f', border: '#4c447a', text: '#f5f0ff', muted: '#c0b6e0',
+      accent: '#f082c8', accentText: '#360e2c', lilac: '#35326b', highlight: '#273c75', canvas: '#1c1934',
+      grid: '#37325e', trace: '#ff6eb8', reference: '#8ca8ff', glow: '#d49eff',
+      blackKeyTop: '#232040', blackKeyBottom: '#3f396b', blackKeyText: '#f4edff',
+      logoWaveStart: '#f26bb2', logoWaveEnd: '#769aff',
     },
   },
   lesbian: {
+    // Sunset: warm Mediterranean coral, sunlit apricot & dusty rosewood.
     light: {
-      bg: '#fff8f6', panel: '#ffefe9', surface: '#fffdfb', border: '#ecd0c8', text: '#3e202d', muted: '#7a5260',
-      accent: '#b8326a', accentText: '#ffffff', lilac: '#fce0ec', highlight: '#ffdcb8', canvas: '#fffbfa',
-      grid: '#f2dfd9', trace: '#d9532f', reference: '#a8336e', glow: '#f29552',
-      blackKeyTop: '#3c2630', blackKeyBottom: '#61414f', blackKeyText: '#fff3f6',
-      logoWaveStart: '#e56835', logoWaveEnd: '#c85094',
+      bg: '#fff8f5', panel: '#ffefe8', surface: '#fffdfb', border: '#ebd0c5', text: '#3d2229', muted: '#7a545d',
+      accent: '#c2463a', accentText: '#ffffff', lilac: '#fbe0e8', highlight: '#ffe0b5', canvas: '#fffbfa',
+      grid: '#f2dfd8', trace: '#d95b30', reference: '#b54a84', glow: '#f59e56',
+      blackKeyTop: '#3b262d', blackKeyBottom: '#61414b', blackKeyText: '#fff3f5',
+      logoWaveStart: '#e56e38', logoWaveEnd: '#c95c96',
     },
     dark: {
-      bg: '#26171d', panel: '#331f27', surface: '#432a34', border: '#694553', text: '#fff0f4', muted: '#dbb4c1',
-      accent: '#ffa3c8', accentText: '#3e1226', lilac: '#542c44', highlight: '#6e3f25', canvas: '#2c1b22',
-      grid: '#4b303b', trace: '#ff9666', reference: '#ea8ac1', glow: '#ffc78c',
-      blackKeyTop: '#36212a', blackKeyBottom: '#593947', blackKeyText: '#ffeff4',
+      bg: '#26181c', panel: '#332026', surface: '#432b33', border: '#694752', text: '#fff1f4', muted: '#dbb5bf',
+      accent: '#ffab85', accentText: '#3e1812', lilac: '#542e44', highlight: '#6e4326', canvas: '#2c1c21',
+      grid: '#4b313a', trace: '#ff9666', reference: '#e88ac0', glow: '#ffcb8c',
+      blackKeyTop: '#362228', blackKeyBottom: '#593a44', blackKeyText: '#ffeff3',
       logoWaveStart: '#ff9a56', logoWaveEnd: '#d973b2',
     },
   },
@@ -188,16 +192,11 @@ export const laserColors = {
   lesbian: { light: gradient('#d9532f', '#a32968'), dark: gradient('#ff9a56', '#ea8ac1') },
 } satisfies Record<Palette, Record<ResolvedMode, string[]>>
 
-const prideFlags: Partial<Record<Palette, string>> = {
-  rainbow: 'linear-gradient(135deg, #e40303 0%, #ff8c00 22%, #ffed00 42%, #008026 62%, #24408e 82%, #732982 100%)',
-  trans: 'linear-gradient(180deg, #5bcefa 0% 20%, #f5a9b8 20% 40%, #ffffff 40% 60%, #f5a9b8 60% 80%, #5bcefa 80% 100%)',
-  bi: 'linear-gradient(180deg, #d60270 0% 40%, #9b4f96 40% 60%, #0038a8 60% 100%)',
-  lesbian: 'linear-gradient(180deg, #d52d00 0% 20%, #ff9a56 20% 40%, #ffffff 40% 60%, #d162a4 60% 80%, #a30262 80% 100%)',
-}
-
 export function themeSpectrum(palette: Palette, colorMode: ResolvedMode) {
-  if (prideFlags[palette]) return prideFlags[palette]!
-  const { panel, trace, lilac, highlight } = themes[palette][colorMode]
+  const { panel, trace, lilac, highlight, reference } = themes[palette][colorMode]
+  if (palette === 'rainbow') {
+    return `linear-gradient(135deg, ${highlight}, ${trace}, ${reference}, ${lilac})`
+  }
   return [
     `radial-gradient(ellipse at 15% 80%, ${highlight}, transparent 65%)`,
     `radial-gradient(ellipse at 90% 85%, ${lilac}, transparent 70%)`,
@@ -211,6 +210,5 @@ export function applyTheme(palette: Palette, colorMode: ResolvedMode) {
   const root = document.documentElement
   root.style.colorScheme = colorMode
   for (const [name, value] of Object.entries(tokens)) root.style.setProperty('--' + name, value)
-  root.style.setProperty('--prideStripe', prideFlags[palette]?.replace('180deg', '90deg').replace('135deg', '90deg') ?? 'none')
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tokens.bg)
 }

@@ -439,20 +439,34 @@ export class ReferenceSynth {
     if (this.reverbSend && timbre !== 'sine' && !activeSustain) {
       expression.connect(this.reverbSend)
     }
-    // Tactile felt-hammer strike transient on Piano notes (gives unmistakable wooden key-strike realism).
+    // Tactile felt-hammer strike + bell-like Rhodes tine shimmer on Piano notes (natural acoustic warmth).
     if (this.hammerBuffer && timbre === 'warmPiano' && !activeSustain && !attack) {
       const hammer = this.context.createBufferSource()
       hammer.buffer = this.hammerBuffer
       const hammerFilter = this.context.createBiquadFilter()
       hammerFilter.type = 'bandpass'
-      hammerFilter.frequency.value = Math.max(360, Math.min(3400, frequency * 2.8))
-      hammerFilter.Q.value = 1.1
+      hammerFilter.frequency.value = Math.max(360, Math.min(3400, frequency * 2.6))
+      hammerFilter.Q.value = 1.0
       const hammerGain = this.context.createGain()
-      hammerGain.gain.value = 0.24 * voiceLevel * registerFrom
+      hammerGain.gain.value = 0.22 * voiceLevel * registerFrom
       hammer.connect(hammerFilter).connect(hammerGain).connect(this.output)
       if (this.reverbSend) hammerGain.connect(this.reverbSend)
       hammer.onended = () => { hammer.disconnect(); hammerFilter.disconnect(); hammerGain.disconnect() }
       hammer.start(now)
+    }
+    // Subtle lush bowed-string ensemble warmth exclusively on softPad (makes Pad sound like real strings/choir!).
+    const ensemble: OscillatorNode[] = []
+    if (this.reverbSend && timbre === 'softPad' && !activeSustain) {
+      for (const cents of [-4.5, 4.5]) {
+        const osc = this.context.createOscillator()
+        const g = this.context.createGain()
+        osc.frequency.value = frequency
+        osc.detune.setValueAtTime(cents, now)
+        g.gain.value = 0.24
+        osc.connect(g).connect(filter ?? envelope)
+        osc.start(now)
+        ensemble.push(osc)
+      }
     }
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
@@ -499,6 +513,7 @@ export class ReferenceSynth {
       oscillator.detune.setValueAtTime(0, now)
       oscillator.start(now)
     }
+    for (const osc of ensemble) oscillators.push(osc)
     let stopAt = Infinity
     let releaseAt = Infinity
     let releaseLevel = 1

@@ -7,7 +7,7 @@ const naturalNotes = new Set([0, 2, 4, 5, 7, 9, 11])
 export const pitchMinMidi = 24
 export const pitchMaxMidi = 108
 export const fullPitchView = { min: 35.5, max: 79.5 }
-export const minTimeSpan = 2
+export const minTimeSpan = 1
 export const maxTimeSpan = 12
 export const defaultTimeSpan = 3
 

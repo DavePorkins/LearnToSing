@@ -101,16 +101,24 @@ export function useLiveSampler(
       if (x2 < bounds.left + 8) {
         const chipX = bounds.left + 8
         const chipY = bounds.top + 8 + offscreenIdx * 28
-        if (x >= chipX && x <= chipX + 58 && y >= chipY && y <= chipY + 24) {
-          return { kind: 'body' as const, loop }
+        if (x >= chipX && x <= chipX + 64 && y >= chipY && y <= chipY + 24) {
+          return { kind: 'delete' as const, loop }
         }
         offscreenIdx++
         continue
       }
-      if (Math.abs(x - x1) <= 12) return { kind: 'edge-start' as const, loop }
-      if (Math.abs(x - x2) <= 12) return { kind: 'edge-end' as const, loop }
-      if (x > Math.max(bounds.left, x1) && x < Math.min(bounds.tip, x2)) {
-        return { kind: 'body' as const, loop }
+      const vis1 = Math.max(bounds.left, x1)
+      const vis2 = Math.min(bounds.tip, x2)
+      const midX = (vis1 + vis2) / 2
+      // Generous top-center × delete button hit target works even on ultra-narrow 1-pixel micro-loops!
+      if (Math.abs(x - midX) <= 16 && y >= bounds.top && y <= bounds.top + 28) {
+        return { kind: 'delete' as const, loop }
+      }
+      const width = vis2 - vis1
+      if (width >= 28 && Math.abs(x - x1) <= 11) return { kind: 'edge-start' as const, loop }
+      if (width >= 28 && Math.abs(x - x2) <= 11) return { kind: 'edge-end' as const, loop }
+      if (x >= vis1 - 8 && x <= vis2 + 8) {
+        return { kind: 'delete' as const, loop }
       }
     }
     return undefined
@@ -132,7 +140,7 @@ export function useLiveSampler(
 
     if (hold) {
       const hit = hitTestLoop(x, y, bounds, nowMs)
-      if (hit?.kind === 'body') {
+      if (hit?.kind === 'delete') {
         samplerRef.current?.removeLoop(hit.loop.id)
         return
       }
@@ -146,7 +154,7 @@ export function useLiveSampler(
           lastX: x,
           downTimeMs: anchorMs,
           currentTimeMs: downTimeMs,
-          moved: true,
+          moved: false,
           scrubbing: false,
           resize: { loopId: hit.loop.id, anchorMs },
         })
@@ -227,7 +235,9 @@ export function useLiveSampler(
     if (hold) {
       if (!sampler.currentTimeline) return
       if (drag.resize) {
-        sampler.updateLoop(drag.resize.loopId, drag.resize.anchorMs, drag.currentTimeMs, nowMs)
+        // Short tap on an edge without dragging deletes the loop cleanly; dragging trims it!
+        if (!drag.moved) sampler.removeLoop(drag.resize.loopId)
+        else sampler.updateLoop(drag.resize.loopId, drag.resize.anchorMs, drag.currentTimeMs, nowMs)
       } else if (drag.moved) {
         sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs)
       } else {

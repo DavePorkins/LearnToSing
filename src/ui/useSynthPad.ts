@@ -10,10 +10,28 @@ const motionDecayMs = 220
 const pinHitRadiusPx = 28
 const maxPadVoices = 16
 
+/**
+ * Gentle magnetic semitone well: helps you lock cleanly onto exact notes (0.0 ct / 0.0 Hz)
+ * while preserving full micro-Hz flexibility between notes (and narrows when zoomed in close).
+ */
+export function magneticSnapMidi(rawMidi: number, viewSpan: number) {
+  const nearest = Math.round(rawMidi)
+  const delta = rawMidi - nearest
+  const abs = Math.abs(delta)
+  // Wide view: generous ±16 ct snap well; close-up zoom (3–6 st): delicate ±4 ct well for fine Hz tuning.
+  const radius = Math.max(0.04, Math.min(0.16, viewSpan * 0.0045))
+  if (abs >= radius) return rawMidi
+  const u = abs / radius
+  // Smooth cubic ease pulls gently toward 0 near the center without a jarring step edge.
+  return nearest + delta * (u * u)
+}
+
 export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {
   const pitch = clamp((bounds.bottom - y) / (bounds.bottom - bounds.top))
   const level = clamp((x - bounds.left) / (bounds.tip - bounds.left))
-  return { x, y, midi: range.min + pitch * (range.max - range.min), level: 0.9, morph: level }
+  const span = range.max - range.min
+  const rawMidi = range.min + pitch * span
+  return { x, y, midi: magneticSnapMidi(rawMidi, span), level: 0.9, morph: level }
 }
 
 export function padMixLevel(level: number, voices: number) {
@@ -181,8 +199,9 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     const dt = Math.max(0.008, (now - voice.lastTime) / 1000)
     const dist = Math.hypot(result.point.x - voice.lastX, result.point.y - voice.lastY)
     const speed = dist / dt
-    const targetMotion = clamp((speed - 25) / 520)
-    voice.motion = Math.max(targetMotion, voice.motion * Math.exp(-dt / 0.14))
+    // Smooth glide without harsh velocity-whipping ("record scratching").
+    const targetMotion = clamp((speed - 60) / 1400) * 0.35
+    voice.motion = Math.max(targetMotion, voice.motion * Math.exp(-dt / 0.16))
     voice.lastX = result.point.x
     voice.lastY = result.point.y
     voice.lastTime = now

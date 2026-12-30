@@ -2,13 +2,13 @@ import { midiToHz } from './pitchMath'
 import type { Timbre } from './synth'
 
 /**
- * Pure, phase-locked harmonic spectra matching Piano/Pad/Organ/Sine keyboard instruments.
- * Trackpad and keyboard share the same clean musical voice — X only adds a gentle warmth/brightness tilt.
+ * Smooth, non-scratchy harmonic spectra for the Synth Pad.
+ * Zero motion filter-whipping ("record scratching") and zero in-phase buzz.
  */
 const rich: Record<Timbre, readonly number[]> = {
-  warmPiano: [1, .16, .042, .012, .003, 0],
-  softPad: [1, .05, .10, .012, .004, 0],
-  organ: [1, .42, .26, .18, .08, .03],
+  warmPiano: [1, .22, .055, .014, .004, 0],
+  softPad: [1, .06, .11, .018, .006, 0],
+  organ: [1, .44, .28, .18, .08, .03],
   sine: [1, 0, 0, 0, 0, 0],
 }
 
@@ -27,8 +27,8 @@ export function normalizeMorph(morph: number) {
 export function padHarmonicLevels(midi: number, morph: number, timbre: Timbre): number[] {
   const x = normalizeMorph(morph)
   if (timbre === 'sine') return [1, 0, 0, 0, 0, 0]
-  // Gentle warmth-to-clarity blend around the keyboard voice (never shrill or brassy).
-  const tilt = 0.55 + 0.60 * x
+  // Gentle warmth-to-clarity tilt across X without harsh brassiness.
+  const tilt = 0.58 + 0.56 * x
   const bass = Math.max(0, Math.min(1, (54 - midi) / 18))
   const lowCue = [0, .18, .09, .02, 0, 0]
   const partials = rich[timbre].map((amp, i) => i === 0
@@ -39,16 +39,16 @@ export function padHarmonicLevels(midi: number, morph: number, timbre: Timbre): 
   return partials.map(amp => amp * registerBoost / rms)
 }
 
-/** Smooth low-pass color tilt around the natural keyboard tone (no nasal buzz or trumpet glare). */
+/** Steady, silky low-pass timbre color across X (motion stays subtle so sliding never sounds like record scratching). */
 export function padFilterProfile(midi: number, morph: number, motion = 0, timbre: Timbre = 'warmPiano') {
   const x = normalizeMorph(morph)
   const m = normalizeMorph(motion)
   const f0 = midiToHz(midi)
-  const timbreScale = timbre === 'organ' ? 1.55 : timbre === 'sine' ? 1.2 : timbre === 'softPad' ? 0.72 : 0.92
-  const multiplier = (1.6 + 5.2 * (x ** 1.35) + 1.8 * m) * timbreScale
+  const timbreScale = timbre === 'organ' ? 1.55 : timbre === 'sine' ? 1.2 : timbre === 'softPad' ? 0.78 : 0.96
+  const multiplier = (1.6 + 5.0 * (x ** 1.35) + 0.45 * m) * timbreScale
   const cutoff = Math.max(260, Math.min(7200, f0 * multiplier))
-  const q = 0.52 + 0.06 * x + 0.06 * m
+  const q = 0.52 + 0.05 * x
   const shimmerGain = 0
-  const motionLift = 1 + 0.06 * m
+  const motionLift = 1 + 0.02 * m
   return { cutoff, q, shimmerGain, motionLift }
 }
