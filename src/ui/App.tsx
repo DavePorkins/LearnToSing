@@ -13,6 +13,7 @@ import { themes, themeSpectrum } from './themes'
 import type { ResolvedMode } from './themes'
 import { useTrainer } from './Trainer'
 import { useStudio } from './useStudio'
+import { useFullscreen } from './useFullscreen'
 import type { Tab } from './useStudio'
 import type { ColorMode, Palette } from '../storage/db'
 
@@ -33,6 +34,7 @@ function HeaderIcon({ children, className }: { children: ReactNode; className?: 
 }
 
 export function App() {
+  const fullscreen = useFullscreen()
   const [tab, setTab] = useState<Tab>('studio')
   const [clip, setClip] = useState<ClipSession>()
   const [clipOpenStatus, setClipOpenStatus] = useState<'loading' | 'failed'>()
@@ -120,7 +122,7 @@ export function App() {
       <span data-active={settings.language === 'en'}>{t.en}</span>
     </button>
   }
-  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '')}>
+  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '')}>
     <header className="app-header">
       <div className="header-inner">
         <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
@@ -156,6 +158,13 @@ export function App() {
               <path d="M10 3h4l.6 2.5 2 .9 2.3-1.3 2 3.5-1.9 1.8v2.3l1.9 1.8-2 3.5-2.3-1.3-2 .9-.6 2.4h-4l-.6-2.4-2-.9-2.3 1.3-2-3.5L5 12.7v-2.3L3.1 8.6l2-3.5 2.3 1.3 2-.9z" />
               <circle cx="12" cy="11.5" r="3" />
             </HeaderIcon>
+          </button>
+          <button type="button" className="icon-button fullscreen-button" aria-pressed={fullscreen.active}
+            aria-label={fullscreen.active ? t.fullscreenOff : t.fullscreenOn}
+            title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={() => void fullscreen.toggle()}>
+            <HeaderIcon>{fullscreen.active
+              ? <path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6" />
+              : <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12 0h6v-6" />}</HeaderIcon>
           </button>
           {refresh}
         </div>

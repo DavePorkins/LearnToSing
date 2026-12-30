@@ -1,0 +1,30 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Learn2Sing · Testversion reparieren</title><style>body{font:1rem system-ui;max-width:38rem;padding:1.5rem;margin:auto;background:#201523;color:#fff4fb}button,a{font:inherit;color:inherit}button{padding:.8rem;border:1px solid #ffbcdd;border-radius:.5rem;background:#38263d}a{display:block;margin-top:1rem}</style></head>
+<body><h1>Testversion reparieren</h1><p>Die alte Offline-Version kann die öffentliche Testseite blockieren. Diese Reparatur entfernt nur den Learn2Sing-Offline-Webcache dieser Test-Domain, nicht gespeicherte Aufnahmen oder Einstellungen.</p><button id="repair">Testcache erneuern</button><p id="status" role="status"></p><a href="/">Zur App</a><script>
+const button = document.getElementById('repair')
+const report = document.getElementById('status')
+if (location.hostname !== 'learn2sing-synth-pad-test.daveporkins.chatgpt.site') {
+  button.disabled = true
+  report.textContent = 'Nur auf der Learn2Sing-Testdomain verfügbar.'
+}
+button.addEventListener('click', async () => {
+  button.disabled = true
+  report.textContent = 'Der alte Testcache wird entfernt …'
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations()
+      await Promise.all(registrations.filter(r => r.scope === location.origin + '/' &&
+        [r.active, r.waiting, r.installing].some(worker => worker && new URL(worker.scriptURL).pathname === '/sw.js'))
+        .map(r => r.unregister()))
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys()
+      await Promise.all(keys.filter(k => k.startsWith('learn-to-sing-')).map(k => caches.delete(k)))
+    }
+    report.textContent = 'Fertig. Die App wird neu geladen.'
+    location.replace('/?preview-refresh=' + Date.now())
+  } catch (error) {
+    button.disabled = false
+    report.textContent = 'Nicht abgeschlossen. Bitte erneut versuchen oder in einem neuen Tab öffnen.'
+  }
+})
+</script></body></html>

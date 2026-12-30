@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { OnsetKind, VibratoStatus, VoiceAnalysisFrame, VowelZone } from '../audio/voiceAnalysis'
 import type { Studio } from './useStudio'
 
-export const analysisLayers = ['spectrogram', 'color', 'clarity', 'vibrato', 'spectrum', 'vowels'] as const
+export const analysisLayers = ['spectrogram', 'color', 'clarity', 'vibrato', 'spectrum', 'vowels', 'synthTrace'] as const
 export type AnalysisLayer = (typeof analysisLayers)[number]
 export type AnalysisLayersState = Record<AnalysisLayer, boolean>
 
@@ -15,6 +15,7 @@ export const defaultAnalysisLayers: AnalysisLayersState = {
   vibrato: false,
   spectrum: false,
   vowels: false,
+  synthTrace: false,
 }
 
 export function loadAnalysisLayers(): AnalysisLayersState {
@@ -29,6 +30,7 @@ export function loadAnalysisLayers(): AnalysisLayersState {
       vibrato: Boolean(parsed.vibrato),
       spectrum: Boolean(parsed.spectrum),
       vowels: Boolean(parsed.vowels),
+      synthTrace: Boolean(parsed.synthTrace),
     }
   } catch {
     return { ...defaultAnalysisLayers }

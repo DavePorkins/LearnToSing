@@ -41,11 +41,12 @@ export default defineConfig({
           source: template
             .replace('__BUILD_VERSION__', hash.digest('hex').slice(0, 16))
             .replace('__PRECACHE_FILES__', JSON.stringify(files
-              .filter(name => !name.startsWith('models/') && !lazyFiles.includes(name))
+              .filter(name => name !== 'assets/preview-recovery.html' && !name.startsWith('models/') && !lazyFiles.includes(name))
               .map(name => './' + name))) + `
 // Optional model assets enter the versioned cache only when requested by Clip Studio.
 const lazyUrls = new Set(${JSON.stringify(lazyFiles)}.map(path => new URL(path, self.registration.scope).href))
 self.addEventListener('fetch', event => {
+  if (previewHost) return
   const { request } = event
   if (request.method !== 'GET' || request.mode === 'navigate' || !lazyUrls.has(request.url)) return
   const resource = caches.open(cacheName).then(async cache => {

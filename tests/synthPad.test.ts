@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { padPoint } from '../src/ui/useSynthPad'
+import { padPoint, padMixLevel } from '../src/ui/useSynthPad'
 
 describe('synth pad mapping', () => {
   const plot = { left: 10, tip: 310, top: 20, bottom: 620 }
@@ -13,4 +13,11 @@ describe('synth pad mapping', () => {
     expect(padPoint(-100, 800, plot, pitch)).toMatchObject({ midi: 48, level: 0.48 })
     expect(padPoint(500, -100, plot, pitch)).toMatchObject({ midi: 72, level: 1 })
   })
+  it('leaves solo notes unchanged but reduces simultaneous voice gain to retain chord headroom', () => {
+    expect(padMixLevel(1, 1)).toBe(1)
+    expect(padMixLevel(1, 4)).toBe(.5)
+    expect(padMixLevel(.48, 4)).toBe(.24)
+    expect(padMixLevel(1, 8)).toBeLessThan(.36)
+  })
+
 })

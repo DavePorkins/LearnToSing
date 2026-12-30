@@ -336,4 +336,44 @@ describe('MusicMelodyTracker (polyphonic song mode DSP)', () => {
     }
     expect(firstSideId).toBeDefined()
   })
+  it('exports distinct measured tracks for all fundamentals in a three-note chord', () => {
+    const tracker = new MusicMelodyTracker()
+    const notes = [220, 329.63, 415.30]
+    const bins = mix(...notes)
+    let result = tracker.analyze(bins, sampleRate, fftSize, 0)
+    for (let i=1; i<=8; i++) result = tracker.analyze(bins, sampleRate, fftSize, i*20)
+    const tracks = result.tracks
+    expect(tracks).toHaveLength(3)
+    expect(new Set(tracks.map(track => track.id)).size).toBe(3)
+    for (const note of notes) expect(tracks.some(track => Math.abs(centsBetween(midiToHz(track.midi), note)) < 35)).toBe(true)
+    const next = tracker.analyze(bins, sampleRate, fftSize, 180)
+    expect(next.tracks.map(track => track.id).sort()).toEqual(tracks.map(track => track.id).sort())
+  })
+
+  it('does not make a measured line from a held lead when its observation is missing', () => {
+    const tracker = new MusicMelodyTracker()
+    const bins = mix(220)
+    tracker.analyze(bins, sampleRate, fftSize, 0)
+    const measured = tracker.analyze(bins, sampleRate, fftSize, 20)
+    expect(measured.tracks).toHaveLength(1)
+    const held = tracker.analyze(mix(554), sampleRate, fftSize, 40)
+    expect(held.frequency).toBeCloseTo(measured.frequency)
+    expect(held.tracks).toEqual([])
+    const resumed = tracker.analyze(bins, sampleRate, fftSize, 60)
+    expect(resumed.tracks).toHaveLength(1)
+    expect(resumed.tracks[0].id).not.toBe(measured.tracks[0].id)
+  })
+
+  it('can expose an independent lower bass fundamental in the live music mix', () => {
+    const tracker = new MusicMelodyTracker()
+    const signal = new Float32Array(fftSize)
+    addHarmonicTone(signal, 220, 0.18, 5)
+    addHarmonicTone(signal, 98, 0.15, 5)
+    const bins = spectrumDbFromSignal(signal)
+    let latest = tracker.analyze(bins, sampleRate, fftSize, 0)
+    for (let i=1; i<=8; i++) latest = tracker.analyze(bins, sampleRate, fftSize, i*20)
+    expect(latest.tracks.some(track => Math.abs(centsBetween(midiToHz(track.midi), 220)) < 35)).toBe(true)
+    expect(latest.tracks.some(track => Math.abs(centsBetween(midiToHz(track.midi), 98)) < 50)).toBe(true)
+  })
+
 })

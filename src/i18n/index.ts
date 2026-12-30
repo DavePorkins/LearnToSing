@@ -6,7 +6,7 @@ import { about } from './about'
 export type Language = 'de' | 'en'
 
 const en = {
-  synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: volume', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', padExit: 'Back to studio',
+  synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: volume', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
   studio: 'Studio', progress: 'Routine', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Settings', tapMic: 'Tap to start mic', muteMic: 'Mute microphone', unmuteMic: 'Unmute microphone',
@@ -22,7 +22,7 @@ const en = {
   analysisLab: 'Lab', analysisLabTitle: 'Voice analysis overlays',
   analysisHint: 'See the fundamental, overtones and vocal fry for any voice right on the note grid. Best with headphones.',
   analysisLayers: {
-    spectrogram: 'Live Spectrogram',
+    spectrogram: 'Live Spectrogram', synthTrace: 'Synth input trace',
     color: 'Dark ↔ Bright', clarity: 'Clarity & Tone', vibrato: 'Vibrato',
     spectrum: 'Spectrum & Overtones', vowels: 'Vowel Formants (Lab)',
   },
@@ -45,7 +45,7 @@ const en = {
   musicModeToggle: (active: boolean): string => active
     ? 'Music mode on · Switch back to singing mode'
     : 'Music mode (high sensitivity & song melody tracking)',
-  musicModeActive: 'Music · +8 dB · Melody and up to 2 other notes',
+  musicModeActive: 'Music · +8 dB · Melody and up to 3 other notes',
   clipUnsaved: 'Storage failed. Download the clip from Recordings before closing or reloading.',
   retrySave: 'Retry save',
   recordingQuality: 'Recording quality',
@@ -150,7 +150,7 @@ const en = {
 type Copy = typeof en
 
 const de: Copy = {
-  synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Lautstärke', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', padExit: 'Zurück zum Studio',
+  synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Lautstärke', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',
   studio: 'Studio', progress: 'Routine', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Einstellungen', tapMic: 'Tippen zum Starten', muteMic: 'Mikrofon stummschalten', unmuteMic: 'Mikrofon einschalten',
@@ -167,7 +167,7 @@ const de: Copy = {
   analysisLab: 'Analyse', analysisLabTitle: 'Stimm-Analyse-Overlays',
   analysisHint: 'Grundton, Obertöne und Vocal Fry jeder Stimme direkt im Notenraster sehen. Am besten mit Kopfhörern.',
   analysisLayers: {
-    spectrogram: 'Live-Spektrogramm',
+    spectrogram: 'Live-Spektrogramm', synthTrace: 'Synth-Spur',
     color: 'Hell ↔ Dunkel', clarity: 'Klarheit & Klang', vibrato: 'Vibrato',
     spectrum: 'Spektrum & Obertöne', vowels: 'Vokal-Formanten (Labor)',
   },

@@ -43,8 +43,8 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 const harmonics = {
   sine: [1],
   softPad: [0.78, 0.24, 0.1, 0.035],
-  warmPiano: [0.82, 0.29, 0.105, 0.045],
-  organ: [0.86, 0.17, 0.16, 0.04],
+  warmPiano: [0.82, 0.23, 0.13, 0.045],
+  organ: [0.82, 0.22, 0.13, 0.055],
 } satisfies Record<Timbre, number[]>
 
 const voiceLevels = { sine: 0.72, warmPiano: 0.64, softPad: 0.69, organ: 0.56 } satisfies Record<Timbre, number>
@@ -106,8 +106,8 @@ export class ReferenceSynth {
     rumbleFilter.frequency.value = 48
     rumbleFilter.Q.value = 1 / Math.SQRT2
     // The added harmonics keep low notes audible on small speakers.
-    this.bassHarmonics = context.createPeriodicWave(new Float32Array(5),
-      new Float32Array([0, 0, 0.52, 0.43, 0.2]), { disableNormalization: true })
+    this.bassHarmonics = context.createPeriodicWave(new Float32Array(6),
+      new Float32Array([0, 0, 0.52, 0.43, 0.20, 0.08]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
     limiter.threshold.value = -2
     limiter.knee.value = 14
@@ -306,8 +306,8 @@ export class ReferenceSynth {
     const attackTime = attack ?? (activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
     const amplitude = activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !activeSustain && timbre === 'warmPiano'
-    const floor = sustained ? amplitude * 0.64 : 0.018
-    const decayTime = sustained ? 0.65 : 1.65
+    const floor = sustained ? amplitude * 0.72 : 0.018
+    const decayTime = sustained ? 0.80 : 1.65
     const envelope = this.context.createGain()
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(0, now)

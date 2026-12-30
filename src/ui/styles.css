@@ -744,3 +744,14 @@ main > .notice {
 
 .pad-timbre-picker { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .pad-timbre-picker select { min-height: 44px; }
+
+.app-shell.app-fullscreen-fallback { position: fixed; inset: 0; z-index: 20; height: 100dvh; }
+.app-shell.app-fullscreen-fallback .app-header .tabs { display: none; }
+.fullscreen-button { flex: 0 0 44px; }
+@media (max-width: 430px) {
+  .header-inner .header-options { gap: 0; flex-wrap: nowrap; }
+  .header-inner .header-preference { display: none; }
+  .header-inner .brand { min-width: 0; }
+  .header-inner .brand span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+.time-zoom-pill { min-width: 44px; touch-action: none; user-select: none; font-variant-numeric: tabular-nums; }

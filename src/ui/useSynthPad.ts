@@ -11,6 +11,10 @@ export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchVie
   return { x, y, midi: range.min + pitch * (range.max - range.min), level: 0.48 + 0.52 * level }
 }
 
+export function padMixLevel(level: number, voices: number) {
+  return level / Math.sqrt(Math.max(1, voices))
+}
+
 export interface PadTouch {
   x: number; y: number; midi: number; level: number; traceId: number
   synth?: ReferenceSynth
@@ -21,11 +25,15 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
   const voices = useRef(new Map<number, PadTouch>())
   const nextTraceId = useRef(0)
   const id = (pointer: number) => 'synth-pad-' + pointer
+  function rebalance() {
+    for (const [pointer, voice] of voices.current) voice.synth?.updateVoiceLevel(id(pointer), padMixLevel(voice.level, voices.current.size))
+  }
   function stop(pointer: number) {
     const voice = voices.current.get(pointer)
     if (!voice) return
     voices.current.delete(pointer)
     voice.synth?.noteOff(voice.midi, id(pointer))
+    rebalance()
   }
   function stopAll() { for (const pointer of voices.current.keys()) stop(pointer) }
   useEffect(() => {
@@ -57,12 +65,13 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     const voice: PadTouch = { ...point, traceId: ++nextTraceId.current }
     const pointer = event.pointerId
     voices.current.set(pointer, voice)
+    rebalance()
     // Invoke resume directly in the user gesture. A released or replaced
     // pointer must never start a voice after the asynchronous resume arrives.
     void getSynth().then(synth => {
       if (!synth || voices.current.get(pointer) !== voice) return
       voice.synth = synth
-      synth.noteOn(voice.midi, id(pointer), true, voice.level)
+      synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size))
     })
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -72,7 +81,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     event.preventDefault()
     Object.assign(voice, result.point)
     voice.synth?.updateVoicePitch(id(event.pointerId), voice.midi)
-    voice.synth?.updateVoiceLevel(id(event.pointerId), voice.level)
+    voice.synth?.updateVoiceLevel(id(event.pointerId), padMixLevel(voice.level, voices.current.size))
   }
   const up = (event: PointerEvent<HTMLCanvasElement>) => stop(event.pointerId)
   return { voices, handlers: {

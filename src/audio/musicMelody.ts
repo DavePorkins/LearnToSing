@@ -1,4 +1,6 @@
 import { midiToHz } from './pitchMath'
+import { FundamentalTracks } from './fundamentalTracks'
+import type { FundamentalTrack } from './fundamentalTracks'
 
 export const musicHoldMs = 120
 
@@ -11,6 +13,8 @@ export interface MusicSideTone {
 interface SideTrack extends MusicSideTone {
   since: number
   observed: number
+  rawMidi: number
+  rawConfidence: number
 }
 
 export interface MusicMelodyFrame {
@@ -19,6 +23,8 @@ export interface MusicMelodyFrame {
   /** Does not advance when the previous note is merely being held for display. */
   lastObservedMs: number
   secondary: readonly MusicSideTone[]
+  /** Independent, actually measured fundamentals; never contains held guesses. */
+  tracks: readonly FundamentalTrack[]
   /** Tracked lead melody frequency in Hz, or 0 when unvoiced/noise. */
   frequency: number
   /** Continuous MIDI note number, or 0 when unvoiced. */
@@ -37,7 +43,8 @@ export interface MusicMelodyFrame {
   peakDb: number
 }
 
-const minMidi = 45 // A2 (110 Hz) — above kick/bass guitar fundamentals
+const minMidi = 36 // C2 — include bass fundamentals as secondary notes
+const minLeadMidi = 45 // retain the vocal-focused lead range
 const maxMidi = 84 // C6 (1046.5 Hz)
 const stepsPerSemitone = 4 // 25 cents resolution before parabolic interpolation
 const candidateCount = (maxMidi - minMidi) * stepsPerSemitone + 1
@@ -69,6 +76,7 @@ export class MusicMelodyTracker {
   private readonly centroidRatios = new Float32Array(candidateCount)
   private readonly sideScores = new Float32Array(candidateCount)
   private readonly sides: SideTrack[] = []
+  private readonly tracks = new FundamentalTracks()
 
   private sanitized = new Float32Array(0)
   private prefix = new Float64Array(0)
@@ -93,6 +101,7 @@ export class MusicMelodyTracker {
   reset() {
     this.lead = undefined
     this.sides.length = 0
+    this.tracks.reset()
     this.pendingMidi = 0
     this.pendingMs = -Infinity
     this.lastSampleMs = -Infinity
@@ -107,6 +116,7 @@ export class MusicMelodyTracker {
       time: timeMs,
       lastObservedMs: previous?.lastObservedMs ?? -Infinity,
       secondary: [],
+      tracks: this.tracks.update([], timeMs),
       frequency: 0,
       midi: 0,
       visualMidi: 0,
@@ -126,7 +136,7 @@ export class MusicMelodyTracker {
     if (limit < 16) return empty()
     this.ensureCapacity(limit)
 
-    const vocalLowBin = Math.max(1, Math.floor(110 * binScale))
+    const vocalLowBin = Math.max(1, Math.floor(65 * binScale))
     const vocalHighBin = Math.min(limit - 1, Math.ceil(3500 * binScale))
     let vocalPeakDb = -120
     for (let k = 0; k < limit; k++) {
@@ -231,14 +241,14 @@ export class MusicMelodyTracker {
       const value = sum * registerPrior
       this.rawSalience[i] = value
       this.centroidRatios[i] = centroidDen > 0 ? centroidNum / centroidDen : 2.0
-      salienceSum += value
+      if (midi >= minLeadMidi) salienceSum += value
     }
 
-    const meanSalience = salienceSum / candidateCount
+    const meanSalience = salienceSum / ((maxMidi - minLeadMidi) * stepsPerSemitone + 1)
 
-    let bestIdx = 0
+    let bestIdx = (minLeadMidi - minMidi) * stepsPerSemitone
     let bestBiased = -1
-    for (let i = 0; i < candidateCount; i++) {
+    for (let i = (minLeadMidi - minMidi) * stepsPerSemitone; i < candidateCount; i++) {
       let score = this.rawSalience[i]
       if (previous) {
         const diff = this.candidateMidis[i] - previous.midi
@@ -261,6 +271,15 @@ export class MusicMelodyTracker {
       }
     }
 
+    // A genuine low bass with its own strong fundamental may be the only tone.
+    // Avoid stealing the vocal lead in an accompaniment mix: require a sizable
+    // advantage and evidence at the low fundamental instead of a subharmonic.
+    for (let i = 0; i < (minLeadMidi - minMidi) * stepsPerSemitone; i++) {
+      if (this.rawSalience[i] < this.rawSalience[bestIdx] * 1.65) continue
+      const bin = this.candidateFreqs[i] * binScale
+      const k = Math.floor(bin)
+      if (this.hasPeak(bin, limit) && this.prominence[k] >= 18) bestIdx = i
+    }
     const bestRaw = this.rawSalience[bestIdx]
     const salienceRatio = bestRaw / (meanSalience + 1.0)
     if (bestRaw < 6.5 || salienceRatio < 1.55) {
@@ -288,18 +307,23 @@ export class MusicMelodyTracker {
       const blend = 1 - Math.exp(-dt / (interval < 0.7 ? 25 : 13))
       visualMidi = previous.visualMidi + (midi - previous.visualMidi) * blend
     }
+    const secondary = this.trackSides(bestIdx, meanSalience, binScale, limit, timeMs)
+    const confidence = clamp((salienceRatio - 1.35) / 3.5, 0.2, 1)
+    const tracks = this.tracks.update([{ midi, confidence },
+      ...this.sides.filter(side => side.observed === timeMs && side.observed - side.since >= 60)
+        .map(side => ({ midi: side.rawMidi, confidence: side.rawConfidence }))], timeMs)
     this.lead = {
       time: timeMs,
       lastObservedMs: timeMs,
       frequency: midiToHz(midi),
       midi,
       visualMidi,
-      confidence: clamp((salienceRatio - 1.35) / 3.5, 0.2, 1),
+      confidence,
       stability: clamp((timeMs - this.stableSince) / 200, 0.15, 0.95),
       brightness: clamp((this.centroidRatios[bestIdx] - 1.2) / 3.0, 0, 1),
       rms: clamp(Math.pow(10, (vocalPeakDb + 20) / 24), 0.08, 1),
       peakDb: vocalPeakDb,
-      secondary: this.trackSides(bestIdx, meanSalience, binScale, limit, timeMs),
+      secondary, tracks,
     }
     return this.lead
   }
@@ -318,7 +342,7 @@ export class MusicMelodyTracker {
     const fade = 1 - (time - lead.lastObservedMs) / musicHoldMs
     // Derive each preview from the last real measurement, never from another preview.
     return { ...lead, time, confidence: lead.confidence * fade, stability: lead.stability * fade,
-      rms: lead.rms * fade, secondary: this.visibleSides(time) }
+      rms: lead.rms * fade, secondary: this.visibleSides(time), tracks: this.tracks.update([], time) }
   }
 
   private refine(index: number) {
@@ -354,7 +378,7 @@ export class MusicMelodyTracker {
       if (sharedPartial(partial, other, binScale)) continue
       independent += weight
       if (h % 2 === 1) odd += weight
-      if (h === 1) fundamental = p
+      if (h === 1 && this.hasPeak(bin, limit)) fundamental = p
       if (p >= 4) support++
     }
     if (odd < total * 0.2 || (support < 2 && fundamental < 15) || (support < 3 && fundamental < 4)) return 0
@@ -382,7 +406,7 @@ export class MusicMelodyTracker {
         this.sides.splice(i, 1)
       }
     }
-    for (let rank = 0; rank < 2; rank++) {
+    for (let rank = 0; rank < 3; rank++) {
       let winner = -1
       for (let i = 0; i < candidateCount; i++) {
         if (scores[i] >= threshold && (winner < 0 || scores[i] > scores[winner])) winner = i
@@ -396,10 +420,12 @@ export class MusicMelodyTracker {
         match.midi += (midi - match.midi) * blend
         match.confidence += (confidence - match.confidence) * blend
         match.observed = now
-      } else if (this.sides.length < 2) {
-        this.sides.push({ id: this.nextSideId++, midi, confidence, since: now, observed: now })
+        match.rawMidi = midi
+        match.rawConfidence = confidence
+      } else if (this.sides.length < 3) {
+        this.sides.push({ id: this.nextSideId++, midi, confidence, since: now, observed: now, rawMidi: midi, rawConfidence: confidence })
       }
-      if (rank === 0) {
+      if (rank < 2) {
         for (let i = 0; i < candidateCount; i++) {
           if (scores[i] >= threshold) scores[i] = Math.min(scores[i], this.independentScore(i, winner, binScale, limit))
         }

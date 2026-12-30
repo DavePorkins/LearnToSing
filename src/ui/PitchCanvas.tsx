@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { micFftSize } from '../audio/audioEngine'
 import { LiveBpmDetector } from '../audio/bpmDetector'
+import { maxObservedGapMs } from '../audio/fundamentalTracks'
 import { formatMicrotonalNote, tuningStepsInRange } from '../audio/microtonal'
 import { vocalFryThreshold } from '../audio/mpm'
 import { musicHoldMs as musicBridgeMs, MusicMelodyTracker } from '../audio/musicMelody'
@@ -188,17 +189,17 @@ export function PitchCanvas({
     if (isMusic && musicHistory.current) {
       const mHist = musicHistory.current
       // The tracker already handles missing observations. Never bridge its expiry twice.
-      if (mHist.latest && mHist.latest.frequency > 0 && now - mHist.latest.lastObservedMs < musicBridgeMs) {
+      if (mHist.latest && mHist.latest.frequency > 0 && mHist.latest.time === mHist.latest.lastObservedMs && now - mHist.latest.lastObservedMs < maxObservedGapMs) {
         lastVoice = mHist.latest
       }
       for (let i = mHist.length - 1; i >= 0; i--) {
         const frame = mHist.at(i)
         if (!frame || frame.time < now - duration - musicBridgeMs) break
         firstMusic = i
-        if (frame.frequency > 0) {
-          if (now - frame.time < 700) {
-            low = Math.min(low, frame.visualMidi)
-            high = Math.max(high, frame.visualMidi)
+        if (now - frame.time < 700) {
+          for (const tone of frame.tracks) {
+            low = Math.min(low, tone.visualMidi)
+            high = Math.max(high, tone.visualMidi)
           }
         }
       }
@@ -223,7 +224,7 @@ export function PitchCanvas({
 
     // A scheduled acoustic check spans the ramp, room decay and pitch window.
     const probeBridgeMs = 450
-    const activeBridgeMs = isMusic ? musicBridgeMs : verifying ? probeBridgeMs : bridgeMs
+    const activeBridgeMs = isMusic ? maxObservedGapMs : verifying ? probeBridgeMs : bridgeMs
     const live = !liveFry && lastVoice && now - lastVoice.time < activeBridgeMs ? lastVoice : undefined
     if (now - lastDetected.current.time >= 85) {
       const micro = settings.tuning !== '12-edo'
@@ -237,7 +238,7 @@ export function PitchCanvas({
       }
       const music = isMusic ? musicHistory.current?.latest : undefined
       if (studio.mic === 'on' && music && now - music.time < musicBridgeMs) {
-        for (const track of music.secondary) {
+        for (const track of music.tracks) {
           const midi = snap(track.midi)
           if (!midis.includes(midi)) midis.push(midi)
         }
@@ -403,101 +404,57 @@ export function PitchCanvas({
     context.lineJoin = 'round'
     if (isMusic && musicHistory.current) {
       const mHist = musicHistory.current
-      // 1. Draw scrolling continuous harmony/instrument lines for secondary tracked voices first (under the lead laser).
-      const prevSides = new Map<number, { time: number; midi: number }>()
-      context.save()
-      context.strokeStyle = theme.reference
-      context.lineWidth = 2.0
-      context.lineCap = 'round'
+      // Each supported fundamental has a stable, rank-independent track ID.
+      // A gap or a discrete pitch jump starts a new line, never a fake bridge.
+      const previousTones = new Map<number, { time: number; midi: number }>()
+      const voiceColors = [theme.trace, theme.reference, theme.accent, theme.glow]
       for (let i = firstMusic; i < mHist.length; i++) {
         const frame = mHist.at(i)
         if (!frame) continue
-        if (!frame.secondary.length) continue
-        for (const side of frame.secondary) {
-          const prev = prevSides.get(side.id)
-          if (prev && frame.time - prev.time < musicBridgeMs && Math.abs(side.midi - prev.midi) < 3.5) {
-            context.globalAlpha = Math.max(0.22, Math.min(0.68, 0.65 * side.confidence))
+        for (const tone of frame.tracks) {
+          const prev = previousTones.get(tone.id)
+          const x = xFor(tone.time), y = yFor(tone.visualMidi)
+          context.strokeStyle = context.fillStyle = voiceColors[(tone.id - 1) % voiceColors.length]
+          context.globalAlpha = 0.45 + tone.confidence * .5
+          context.lineWidth = 2.2
+          if (prev && tone.time - prev.time <= maxObservedGapMs) {
             context.beginPath()
             context.moveTo(xFor(prev.time), yFor(prev.midi))
-            context.lineTo(xFor(frame.time), yFor(side.midi))
+            context.lineTo(x, y)
             context.stroke()
-          }
-          prevSides.set(side.id, { time: frame.time, midi: side.midi })
-        }
-      }
-      context.restore()
-
-      // 2. Draw primary lead melody laser (breaking cleanly on large discrete jumps instead of vertical zig-zags).
-      let previousMusic: MusicMelodyFrame | undefined
-      let stroke = ''
-      for (let i = firstMusic; i < mHist.length; i++) {
-        const frame = mHist.at(i)
-        if (!frame) continue
-        if (frame.frequency <= 0) {
-          if (stroke) context.stroke()
-          stroke = ''
-          previousMusic = undefined
-          continue
-        }
-        const color = colorFor(frame.brightness)
-        if (previousMusic && frame.time - previousMusic.time < musicBridgeMs
-          && Math.abs(frame.visualMidi - previousMusic.visualMidi) < 4.5) {
-          if (stroke !== color) {
-            if (stroke) context.stroke()
+          } else {
             context.beginPath()
-            context.strokeStyle = stroke = color
-            context.moveTo(xFor(previousMusic.time), yFor(previousMusic.visualMidi))
+            context.arc(x, y, 1.4, 0, Math.PI * 2)
+            context.fill()
           }
-          context.lineTo(xFor(frame.time), yFor(frame.visualMidi))
-        } else if (stroke) {
-          context.stroke()
-          stroke = ''
+          previousTones.set(tone.id, { time: tone.time, midi: tone.visualMidi })
         }
-        previousMusic = frame
       }
-      if (stroke) context.stroke()
-
-      // 3. Draw live head dots & subtle compact note badges for active secondary tones.
-      if (live && mHist.latest && mHist.latest.secondary.length) {
-        const leadY = pitch !== undefined ? yFor(pitch) : -Infinity
-        context.save()
-        context.font = '600 10px system-ui, sans-serif'
-        for (const side of mHist.latest.secondary) {
-          const y = yFor(side.midi)
+      context.globalAlpha = 1
+      const current = mHist.latest
+      if (current && now - current.time < maxObservedGapMs) {
+        for (const tone of current.tracks) {
+          const y = yFor(tone.visualMidi)
           if (y < top || y > bottom) continue
-          const alpha = Math.max(0.32, Math.min(0.85, 0.85 * side.confidence))
-          context.globalAlpha = alpha
-          context.strokeStyle = theme.reference
-          context.fillStyle = theme.reference
-          context.lineWidth = 2.0
-          const last = prevSides.get(side.id)
-          if (last && now - last.time < musicBridgeMs) {
-            context.beginPath()
-            context.moveTo(xFor(last.time), y)
-            context.lineTo(tip, y)
-            context.stroke()
-          }
-          context.beginPath()
-          context.arc(tip, y, 3.0, 0, 2 * Math.PI)
-          context.fill()
-          if (Math.abs(y - leadY) >= 24) {
-            const sideLabel = copy.note(Math.round(side.midi))
-            const sw = context.measureText(sideLabel).width + 12
-            const sx = Math.max(left, tip - sw - 10)
-            const sy = Math.max(top, Math.min(bottom - 16, y - 8))
-            pill(context, sx, sy, sw, 16, theme.lilac)
+          const color = voiceColors[(tone.id - 1) % voiceColors.length]
+          context.globalAlpha = 0.55 + tone.confidence * .4
+          drawHead(context, xFor(tone.time), y, 3.2, tone.confidence, color)
+          if (pitch === undefined || Math.abs(y - yFor(pitch)) >= 24) {
+            const label = copy.note(Math.round(tone.midi))
+            const badgeW = context.measureText(label).width + 12
+            const x = Math.max(left, xFor(tone.time) - badgeW - 8)
+            pill(context, x, Math.max(top, Math.min(bottom - 16, y - 8)), badgeW, 16, theme.lilac)
             context.fillStyle = theme.text
-            context.fillText(sideLabel, sx + sw / 2, sy + 8)
+            context.fillText(label, x + badgeW / 2, Math.max(top + 8, Math.min(bottom - 8, y)))
           }
         }
-        context.restore()
       }
+      context.globalAlpha = 1
     } else {
       let previous: ReturnType<typeof history.at>
       let previousFry: ReturnType<typeof history.at>
       let fryPath: Path2D | undefined
       let stroke = ''
-      let checking = false
       for (let i = first; i < history.length; i++) {
         const frame = history.at(i)
         if (!frame) continue
@@ -513,18 +470,14 @@ export function PitchCanvas({
           }
         }
         previousFry = fry ? frame : undefined
-        if (frame.breakTrace || frame.frequency <= 0) {
-          if (frame.voiceEvidence === 'verifying') checking = true
-          if (frame.breakTrace) {
-            checking = false
-            if (stroke) context.stroke()
-            stroke = ''
-            previous = undefined
-          }
+        if (frame.breakTrace || frame.frequency <= 0 || frame.voiceEvidence === 'uncertain' || frame.voiceEvidence === 'verifying') {
+          if (stroke) context.stroke()
+          stroke = ''
+          previous = undefined
           continue
         }
         const color = colorFor(frame.brightness)
-        if (previous && frame.time - previous.time < (checking ? probeBridgeMs : bridgeMs)) {
+        if (previous && frame.time - previous.time <= maxObservedGapMs && Math.abs(frame.visualMidi - previous.visualMidi) < 2.5) {
           if (stroke !== color) {
             if (stroke) context.stroke()
             context.beginPath()
@@ -537,7 +490,6 @@ export function PitchCanvas({
           stroke = ''
         }
         previous = frame
-        checking = false
       }
       if (stroke) context.stroke()
       if (fryPath) {
@@ -550,14 +502,7 @@ export function PitchCanvas({
         context.restore()
       }
     }
-    if (live && pitch !== undefined) {
-      const y = yFor(pitch)
-      context.beginPath()
-      context.strokeStyle = colorFor(live.brightness)
-      context.moveTo(xFor(live.time), y)
-      context.lineTo(tip, y)
-      context.stroke()
-    }
+
     context.restore()
 
     const completion = trainer?.completion
@@ -613,6 +558,7 @@ export function PitchCanvas({
     // Programmatic synth input is known exactly, even with headphones or mic off.
     // Keep it visually distinct from estimated acoustic traces.
     trace.current.sample(now, pad.voices.current)
+    if (layers.synthTrace) {
     context.save()
     context.beginPath()
     context.rect(left, top, tip - left, bottom - top)
@@ -633,6 +579,7 @@ export function PitchCanvas({
       previousSynth.set(point.id, point)
     }
     context.restore()
+    }
     const heldVoices = Array.from(pad.voices.current.values())
     for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
@@ -641,12 +588,14 @@ export function PitchCanvas({
       context.strokeStyle = theme.accent
       context.globalAlpha = 0.6
       context.lineWidth = 1.25
-      context.setLineDash([4, 4])
-      context.beginPath()
-      context.moveTo(left, hy)
-      context.lineTo(tip, hy)
-      context.stroke()
-      context.setLineDash([])
+      if (layers.synthTrace) {
+        context.setLineDash([4, 4])
+        context.beginPath()
+        context.moveTo(left, hy)
+        context.lineTo(tip, hy)
+        context.stroke()
+        context.setLineDash([])
+      }
       context.globalAlpha = 1
       drawHead(context, hx, hy, 5.5, 0.9, theme.accent)
       const noteText = formatMicrotonalNote(held.midi, settings.tuning === '12-edo' ? 'ribbon' : settings.tuning,

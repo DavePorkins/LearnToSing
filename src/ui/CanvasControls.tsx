@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { timbres, type Timbre } from '../audio/synth'
 import { maxBpm, minBpm, normalizeBpm } from '../storage/db'
 import { maxTimeSpan, minTimeSpan } from './pitchView'
+import { TimeZoom } from './TimeZoom'
 import type { ZoomMode } from './pitchView'
 import { analysisLayers, hasActiveAnalysisLayer } from './VoiceAnalysisOverlay'
 import type { AnalysisLayer, AnalysisLayersState } from './VoiceAnalysisOverlay'
@@ -180,6 +181,7 @@ export function CanvasControls({
           </div>
         </div>}
       </div>
+      <TimeZoom seconds={studio.timeSpanSec} setSeconds={studio.setTimeSpanSec} label={t.timeWidth} title={t.timeZoomHint} />
       <div className="canvas-picker" ref={labPicker}>
         <button ref={labToggle} type="button" className="studio-pill lab-pill"
           aria-pressed={labActive} aria-label={t.analysisLabTitle} title={t.analysisLabTitle}
