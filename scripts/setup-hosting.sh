@@ -23,6 +23,7 @@ fi
 gcloud iam service-accounts describe "$account" --project="$project" >/dev/null 2>&1 ||
   gcloud iam service-accounts create l2s-hosting --project="$project" --display-name="Learn2Sing Hosting"
 gcloud projects add-iam-policy-binding "$project" --member="serviceAccount:$account" --role=roles/firebasehosting.admin --condition=None --quiet >/dev/null
+gcloud projects add-iam-policy-binding "$project" --member="serviceAccount:$account" --role=roles/serviceusage.apiKeysViewer --condition=None --quiet >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$account" --project="$project" \
   --role=roles/iam.workloadIdentityUser \
   --member="principalSet://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/l2s-hosting/attribute.repository_id/1499550575" >/dev/null
