@@ -93,6 +93,7 @@ export function PitchCanvas({
   const { engine, musicMode } = studio
   const polyphonic = (musicMode || studio.settings.analysisMode === 'polyphonic') && !trainer
   const showSpectrogram = layers.spectrogram
+  const showPitchTrace = layers.pitchTrace || Boolean(trainer)
   useEffect(() => {
     if (!visible) return
     spectrogram.current = new LiveSpectrogram(engine)
@@ -244,12 +245,12 @@ export function PitchCanvas({
       const snap = (midi: number) => micro
         ? Math.round(midi * 20) / 20
         : Math.round(midi)
-      const midis: number[] = studio.mic === 'on' && live ? [snap(live.midi)] : []
+      const midis: number[] = showPitchTrace && studio.mic === 'on' && live ? [snap(live.midi)] : []
       for (const voice of pad.voices.current.values()) {
         const midi = snap(voice.midi)
         if (voice.synth && !midis.includes(midi)) midis.push(midi)
       }
-      const music = isMusic ? musicHistory.current?.latest : undefined
+      const music = showPitchTrace && isMusic ? musicHistory.current?.latest : undefined
       if (studio.mic === 'on' && music && now - music.time < musicBridgeMs) {
         for (const track of music.tracks) {
           const midi = snap(track.midi)
@@ -458,6 +459,7 @@ export function PitchCanvas({
     const locked = Boolean(match?.isOctaveMatch || (scoring && !octaveAware && live && acceptedPitch && targetHz !== undefined
       && Math.abs(centsBetween(live.frequency, targetHz)) <= PITCH_TOLERANCE_CENTS))
     const colorFor = (brightness: number) => colors[Math.round(Math.max(0, Math.min(1, brightness)) * (colors.length - 1))]
+    if (showPitchTrace) {
     context.save()
     context.beginPath()
     // Clip strictly at `left` so colored pitch traces never bleed past the spectrogram edge!
@@ -567,6 +569,7 @@ export function PitchCanvas({
     }
 
     context.restore()
+    }
 
     const completion = trainer?.completion
     const pulse = completion ? Math.max(0, 1 - (now - completion.time) / completionMs) : 0
@@ -581,7 +584,7 @@ export function PitchCanvas({
       drawTarget(context, left, tip, width, top, bottom, step, yFor(reference), copy.note(reference),
         theme, targetOnAxis(reference), motion.progress, completion?.midi === reference ? pulse : 0)
     }
-    if (liveFry) {
+    if (showPitchTrace && liveFry) {
       const badgeWidth = context.measureText(t.vocalFry).width + 16
       const badgeY = Math.max(top, bottom - 33)
       pill(context, tip - badgeWidth - 8, badgeY, badgeWidth, 18, theme.lilac)
@@ -589,7 +592,7 @@ export function PitchCanvas({
       context.fillText(t.vocalFry, tip - badgeWidth / 2 - 8, badgeY + 9)
     }
 
-    if (live && pitch !== undefined) {
+    if (showPitchTrace && live && pitch !== undefined) {
       const y = yFor(pitch)
       if (isMusic && musicHistory.current?.latest) {
         const latest = musicHistory.current.latest

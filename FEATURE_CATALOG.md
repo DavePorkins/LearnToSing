@@ -142,3 +142,7 @@
 ## Synth-Pad V5
 - Live-FFT 8192, Prüfung auf Bass-Obertöne und verstärkte Oktaven. Synthetische Tests ersetzen keinen Handytest.
 - Direkte Farbwahl, C-Tipp für Piano-Oktave, stärkerer Klangverlauf. Mikrofon im laufenden Betrieb über Einstellungen steuerbar.
+
+### Ton-Spur (`Pitch Trace`) — Live-Tracking-Overlay (v2.39)
+- **`ANA-11` Ton-Spur (`pitchTrace`)**: Benanntes Overlay für die erkannten Live-Linien, -Punkte, Vocal-Fry-Marker und schwebenden Noten-Badges über dem Live-Spektrogramm. Direkt über den 1-Tipp-Schalter in der Studio-Leiste oder unter `Einstellungen → Zuhören → Ton-Spur` ein-/ausblendbar (standardmäßig an; im aktiven Trainer automatisch eingeblendet). Im Aus-Zustand bleibt das reine Spektrogramm frei von Tracking-Artefakten, während Spektrogramm, Synth-Pad, Live-Sampler und BPM weiterlaufen.
+- **Geplante Weiterentwicklung (`Ton-Spur` für Song-Dechiffrierung)**: Stabilere mehrstimmige Melodie-/Bass-Linienführung (Hysterese, Oberton-Unterdrückung, sauberere Stimm-Trennung), damit angehörte Songs gezielt in ihre musikalischen Lines zerlegt werden können.

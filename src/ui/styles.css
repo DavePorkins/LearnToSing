@@ -177,6 +177,7 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .trainer-pill { gap: .28rem; }
 .trainer-pill[aria-expanded="true"] { color: var(--accent); }
 .trainer-pill[aria-expanded="true"]::before { border-color: var(--accent); background: var(--lilac); }
+.trace-toggle-pill { width: 44px; padding-inline: 0; }
 .viewport-controls {
   position: absolute; z-index: 2; display: flex; align-items: center; gap: 0;
   inset: auto auto 2px 4px;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { OnsetKind, VibratoStatus, VoiceAnalysisFrame, VowelZone } from '../audio/voiceAnalysis'
 import type { Studio } from './useStudio'
 
-export const analysisLayers = ['spectrogram', 'color', 'clarity', 'vibrato', 'spectrum', 'vowels', 'synthTrace'] as const
+export const analysisLayers = ['spectrogram', 'pitchTrace', 'color', 'clarity', 'vibrato', 'spectrum', 'vowels', 'synthTrace'] as const
 export type AnalysisLayer = (typeof analysisLayers)[number]
 export type AnalysisLayersState = Record<AnalysisLayer, boolean>
 
@@ -10,6 +10,7 @@ const storageKey = 'learn2sing.analysisLayers.v2'
 
 export const defaultAnalysisLayers: AnalysisLayersState = {
   spectrogram: true,
+  pitchTrace: true,
   color: false,
   clarity: false,
   vibrato: false,
@@ -25,6 +26,7 @@ export function loadAnalysisLayers(): AnalysisLayersState {
     const parsed = JSON.parse(raw) as Partial<Record<AnalysisLayer, unknown>>
     return {
       spectrogram: parsed.spectrogram === undefined ? true : Boolean(parsed.spectrogram),
+      pitchTrace: parsed.pitchTrace === undefined ? true : Boolean(parsed.pitchTrace),
       color: Boolean(parsed.color),
       clarity: Boolean(parsed.clarity),
       vibrato: Boolean(parsed.vibrato),

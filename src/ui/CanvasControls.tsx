@@ -43,6 +43,16 @@ export function CanvasControls({
         </svg>
       </button>
     </div>
+    <button type="button" className="studio-pill trace-toggle-pill"
+      aria-pressed={studio.layers.pitchTrace}
+      aria-label={t.pitchTraceToggle(studio.layers.pitchTrace)}
+      title={t.pitchTraceToggle(studio.layers.pitchTrace)}
+      onClick={() => studio.toggleLayer('pitchTrace')}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 16c3.5-8 6.5-8 9.5-2s4.5 2 6.5-4" />
+        <circle cx="19.5" cy="9.5" r="2.2" fill="currentColor" />
+      </svg>
+    </button>
     {clearCount > 0 && onClearPinned && <button type="button" className="studio-pill clear-active-pill"
       aria-label={t.clearLoop} title={t.clearLoop} onClick={onClearPinned}>× {clearCount}</button>}
     <div className="capture-controls">

@@ -60,6 +60,8 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh 
       </label>
       <label className="compact-toggle"><input type="checkbox" checked={layers.spectrogram}
         onChange={() => studio.toggleLayer('spectrogram')} />{t.analysisLayers.spectrogram}</label>
+      <label className="compact-toggle"><input type="checkbox" checked={layers.pitchTrace}
+        onChange={() => studio.toggleLayer('pitchTrace')} />{t.analysisLayers.pitchTrace}</label>
       <label className="compact-toggle"><input type="checkbox" checked={layers.synthTrace}
         onChange={() => studio.toggleLayer('synthTrace')} />{t.analysisLayers.synthTrace}</label>
     </section>
@@ -125,7 +127,7 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh 
         <option value="de">{t.de}</option><option value="en">{t.en}</option></select></label>
     </section>
     <details className="settings-group settings-detail"><summary>{t.extraOverlays}</summary>
-      {analysisLayers.filter(layer => layer!=='spectrogram' && layer!=='synthTrace').map(layer => <label key={layer} className="compact-toggle">
+      {analysisLayers.filter(layer => layer!=='spectrogram' && layer!=='pitchTrace' && layer!=='synthTrace').map(layer => <label key={layer} className="compact-toggle">
         <input type="checkbox" checked={layers[layer]} onChange={() => studio.toggleLayer(layer)} />{t.analysisLayers[layer]}</label>)}
       <button type="button" onClick={onAdvanced}>{t.advancedSettings}</button>
     </details>

@@ -152,7 +152,7 @@ describe('live spectrogram', () => {
     expect(view.painted.get(6)?.[pixel + 3]).toBeGreaterThan(2)
   })
 
-  it('defaults the live spectrogram to on and persists its toggle', () => {
+  it('defaults the live spectrogram and pitch trace to on and persists their toggles', () => {
     let saved = '{"spectrum":true}'
     const localStorage = {
       getItem: vi.fn(() => saved),
@@ -160,9 +160,9 @@ describe('live spectrogram', () => {
     }
     vi.stubGlobal('window', { localStorage })
     const layers = loadAnalysisLayers()
-    expect(layers).toMatchObject({ spectrum: true, spectrogram: true })
-    saveAnalysisLayers({ ...layers, spectrogram: false })
+    expect(layers).toMatchObject({ spectrum: true, spectrogram: true, pitchTrace: true })
+    saveAnalysisLayers({ ...layers, spectrogram: false, pitchTrace: false })
     expect(localStorage.setItem).toHaveBeenCalledWith('learn2sing.analysisLayers.v2', expect.any(String))
-    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: false })
+    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: false, pitchTrace: false })
   })
 })

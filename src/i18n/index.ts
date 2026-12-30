@@ -33,10 +33,13 @@ const en = {
   analysisLab: 'Lab', analysisLabTitle: 'Voice analysis overlays',
   analysisHint: 'See the fundamental, overtones and vocal fry for any voice right on the note grid. Best with headphones.',
   analysisLayers: {
-    spectrogram: 'Live Spectrogram', synthTrace: 'Synth input trace',
+    spectrogram: 'Live Spectrogram', pitchTrace: 'Pitch Trace (Lines & Dots)', synthTrace: 'Synth input trace',
     color: 'Dark ↔ Bright', clarity: 'Clarity & Tone', vibrato: 'Vibrato',
     spectrum: 'Spectrum & Overtones', vowels: 'Vowel Formants (Lab)',
   },
+  pitchTraceToggle: (active: boolean): string => active
+    ? 'Pitch Trace on · Tap for pure spectrogram'
+    : 'Pitch Trace off (pure spectrogram) · Tap to show lines & notes',
   analysisDark: 'Dark', analysisBright: 'Bright', analysisRing: 'Ring',
   analysisClear: 'Clear', analysisAiry: 'Airy', analysisBalanced: 'Balanced',
   analysisToneCore: 'Rich', analysisToneLight: 'Light', analysisToneLabel: 'Tone',
@@ -189,10 +192,13 @@ const de: Copy = {
   analysisLab: 'Analyse', analysisLabTitle: 'Stimm-Analyse-Overlays',
   analysisHint: 'Grundton, Obertöne und Vocal Fry jeder Stimme direkt im Notenraster sehen. Am besten mit Kopfhörern.',
   analysisLayers: {
-    spectrogram: 'Live-Spektrogramm', synthTrace: 'Synth-Spur',
+    spectrogram: 'Live-Spektrogramm', pitchTrace: 'Ton-Spur (Linien & Punkte)', synthTrace: 'Synth-Spur',
     color: 'Hell ↔ Dunkel', clarity: 'Klarheit & Klang', vibrato: 'Vibrato',
     spectrum: 'Spektrum & Obertöne', vowels: 'Vokal-Formanten (Labor)',
   },
+  pitchTraceToggle: active => active
+    ? 'Ton-Spur an · Tippen für reines Spektrogramm'
+    : 'Ton-Spur aus (reines Spektrogramm) · Tippen zum Einblenden',
   analysisDark: 'Dunkel', analysisBright: 'Hell', analysisRing: 'Ring',
   analysisClear: 'Klar', analysisAiry: 'Luftig', analysisBalanced: 'Ausgewogen',
   analysisToneCore: 'Kernig', analysisToneLight: 'Leicht', analysisToneLabel: 'Klang',
