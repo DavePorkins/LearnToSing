@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { diatonicChords, formatChordLabel, identifyChord } from '../audio/chords'
+import { diatonicChords, formatChordLabel } from '../audio/chords'
 import type { DiatonicChord, KeyMode } from '../audio/chords'
 import { timbres } from '../audio/synth'
 import type { ReferenceSynth, Timbre } from '../audio/synth'
+import { octaveKeyTint } from './octaveColors'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
 import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
 import type { Studio } from './useStudio'
@@ -64,10 +65,6 @@ export function PianoBar({
     onChordHighlights?.(visibleHighlights)
   }, [onChordHighlights, visibleHighlights])
   useEffect(() => () => onChordHighlights?.([]), [onChordHighlights])
-  // Only identify chords from deliberate keyboard presses/latches — never noisy room mic jitter.
-  const keyboardMidis = useMemo(() => Array.from(new Set([...pressed, ...heldMidis])), [pressed, heldMidis])
-  const liveChord = useMemo(() => identifyChord(keyboardMidis, settings.notation, settings.language),
-    [keyboardMidis, settings.notation, settings.language])
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 720px)')
@@ -284,14 +281,23 @@ export function PianoBar({
     setPressed(Array.from(keys.current.values()).filter(value => !value.ended).map(value => value.midi))
   }
 
-  async function triggerChord(chord: DiatonicChord, turningOn: boolean) {
+  async function triggerChord(chord: DiatonicChord, turningOn: boolean, nextActiveIndices: readonly number[]) {
     const chordMidis = chord.pitchClasses.map((pc, idx) => {
       const base = firstMidi + pc
       return idx > 0 && base < firstMidi + chord.rootPc ? base + 12 : base
     })
     if (hold && !trainerActive) {
       if (!turningOn) {
-        for (const midi of chordMidis) stopHeld(midi)
+        // Keep shared notes ringing if another active chord still uses that pitch class!
+        const stillNeededPcs = new Set<number>()
+        for (const index of nextActiveIndices) {
+          const other = theoryChords[index]
+          if (other) for (const pc of other.pitchClasses) stillNeededPcs.add(pc)
+        }
+        for (const midi of chordMidis) {
+          const pc = ((midi % 12) + 12) % 12
+          if (!stillNeededPcs.has(pc)) stopHeld(midi)
+        }
         return
       }
       const reference = await studio.getSynth()
@@ -315,6 +321,7 @@ export function PianoBar({
 
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
+    const noteOctave = Math.floor(midi / 12) - 1
     const targetKey = midi === target
     const label = targetKey ? t.targetNote + ' · ' + copy.note(midi) : copy.note(midi)
     const shortcut = pianoKeyboardLabel(offset, settings.language)
@@ -326,7 +333,7 @@ export function PianoBar({
         .filter(chord => chord && chord.pitchClasses.includes(notePc))
       : []
     return <button type="button" className={'piano-key ' + className} key={offset}
-      style={{ '--key-position': position } as CSSProperties}
+      style={{ '--key-position': position, '--oct-tint': octaveKeyTint(noteOctave, studio.resolvedMode) } as CSSProperties}
       aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={custom ? custom.notes.includes(midi) : active}
       data-midi={midi}
       data-selected={!custom && midi === selected} data-target={targetKey} data-playing={active}
@@ -411,7 +418,7 @@ export function PianoBar({
             if (!open && !activeChordIdx.length) setActiveChordIdx([0])
             return !open
           })
-        }}>{liveChord ? liveChord.name : t.chords}</button>
+        }}>{t.chords}</button>
       <div className="timbre-island segmented-control" role="group" aria-label={t.timbre}>
         {timbres.map(value => <button key={value} type="button"
           aria-pressed={settings.timbre === value}
@@ -439,11 +446,12 @@ export function PianoBar({
           data-slot={chord.colorSlot} aria-pressed={on}
           onClick={() => {
             const turningOn = !on
-            setActiveChordIdx(current => turningOn ? [...current, index] : current.filter(i => i !== index))
-            void triggerChord(chord, turningOn)
+            const next = turningOn ? [...activeChordIdx, index] : activeChordIdx.filter(i => i !== index)
+            setActiveChordIdx(next)
+            void triggerChord(chord, turningOn, next)
           }}>
           <span className="chord-dot" data-slot={chord.colorSlot} aria-hidden="true" />
-          <span>{chord.roman} {formatChordLabel(chord, settings.notation, settings.language)}</span>
+          <span>{formatChordLabel(chord, settings.notation, settings.language)}</span>
         </button>
       })}
     </div>}
@@ -459,21 +467,25 @@ export function PianoBar({
 
 function TimbreIcon({ timbre }: { timbre: Timbre }) {
   if (timbre === 'warmPiano') {
-    return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+    return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
       <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M9 5v14M15 5v14" /><path d="M9 5v7M15 5v7" strokeWidth="3.2" />
     </svg>
   }
   if (timbre === 'softPad') {
-    return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <path d="M4 15c2.5-4.5 5.5-4.5 8 0s5.5 4.5 8 0" /><path d="M4 9.5c2.5-4 5.5-4 8 0s5.5 4 8 0" opacity=".6" />
+    // Classic concert harp silhouette for lush string/pad sound.
+    return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 19V5c2.5 0 4 2.5 7 2.5S17 6 19 6l-5.5 13H6Z" /><path d="M9.5 7.5V19M12.5 8v11M15.5 7.3V14.5" strokeWidth="1.25" />
     </svg>
   }
   if (timbre === 'organ') {
-    return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <path d="M5 19V9M9.5 19V5M14.5 19V7M19 19v-8M3.5 19h17" />
+    // Symmetric cathedral pipe-organ facade + console base.
+    return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 15V8a1 1 0 0 1 2 0v7M9 15V5a1 1 0 0 1 2 0v10M13 15V5a1 1 0 0 1 2 0v10M17 15V8a1 1 0 0 1 2 0v7" />
+      <rect x="3.5" y="15" width="17" height="4.5" rx="1.2" />
     </svg>
   }
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <path d="M3 12c2.2-6 4.8-6 7 0s4.8 6 7 0c1-2.5 2-4 4-4" />
+  // Tuning fork ("Stimmgabel") for pure laboratory/vocal sine reference.
+  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 3.5v6.2a3 3 0 0 0 6 0V3.5M12 12.7V20.5" /><circle cx="12" cy="20.5" r="1.2" fill="currentColor" />
   </svg>
 }

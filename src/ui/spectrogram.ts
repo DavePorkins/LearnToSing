@@ -5,7 +5,8 @@ import { maxTimeSpan, pitchMaxMidi, pitchMinMidi } from './pitchView'
 import type { ResolvedMode } from './themes'
 
 const columnMs = 20
-const columns = Math.ceil(1000 * maxTimeSpan / columnMs) + 1
+export const maxHistorySec = 30
+const columns = Math.ceil(1000 * maxHistorySec / columnMs) + 1
 const minMidi = pitchMinMidi
 const maxMidi = pitchMaxMidi
 const rowsPerSemitone = 2
@@ -35,11 +36,11 @@ const makePalettes = () => ({
     [35, 18, 83], [67, 45, 193], [22, 111, 247], [38, 224, 240],
     [35, 213, 144], [255, 206, 93], [255, 109, 112], [251, 91, 198],
   ], 0.78, 1.3),
-  // Balanced multi-hue studio ramp for Light Mode: periwinkle → sky → teal → emerald → amber → coral.
+  // Luminous nebulous pastel aurora ramp for Light Mode (dreamy, vivid, never washed-out negative).
   light: makePalette([
-    [160, 178, 224], [72, 132, 224], [26, 168, 178],
-    [48, 174, 116], [226, 158, 42], [204, 72, 112],
-  ], 0.78, 1.18),
+    [186, 164, 248], [132, 138, 248], [68, 178, 244],
+    [52, 206, 188], [246, 138, 174], [242, 176, 86],
+  ], 0.86, 1.05),
 })
 let cachedPalettes: ReturnType<typeof makePalettes> | undefined
 

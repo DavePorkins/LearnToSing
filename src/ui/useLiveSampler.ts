@@ -16,9 +16,9 @@ interface DragState {
 }
 
 export interface SamplerDrawState {
-  replayTimeMs?: number
-  scrubTimeMs?: number
-  selection?: { startMs: number; endMs: number }
+  replayTimesMs: number[]
+  scrubTimesMs: number[]
+  selections: Array<{ startMs: number; endMs: number }>
   loops: Array<{ id: number; startMs: number; endMs: number; playheadMs: number }>
 }
 
@@ -27,10 +27,11 @@ export function useLiveSampler(
   plot: RefObject<LivePlot | undefined>,
   studio: Studio,
   hold: boolean,
+  timeOffsetSecRef: RefObject<number>,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
-  const dragRef = useRef<DragState | undefined>(undefined)
-  const captureSeq = useRef(0)
+  const dragsRef = useRef(new Map<number, DragState>())
+  const lastCaptureAt = useRef(0)
 
   async function ensureSampler() {
     if (samplerRef.current) return samplerRef.current
@@ -55,7 +56,7 @@ export function useLiveSampler(
 
   useEffect(() => {
     if (!active) {
-      dragRef.current = undefined
+      dragsRef.current.clear()
       samplerRef.current?.stopAll()
     }
   }, [active])
@@ -69,19 +70,23 @@ export function useLiveSampler(
     }
   }, [])
 
+  function viewEndAt(nowMs: number) {
+    return nowMs - (timeOffsetSecRef.current ?? 0) * 1000
+  }
+
   function timeFromX(x: number, bounds: LivePlot, nowMs: number) {
     const durationMs = studio.timeSpanSec * 1000
     const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / Math.max(1, bounds.tip - bounds.left)))
-    return nowMs - ratio * durationMs
+    return viewEndAt(nowMs) - ratio * durationMs
   }
 
   function findLoopAt(x: number, y: number, bounds: LivePlot, nowMs: number) {
     const sampler = samplerRef.current
     if (!sampler) return undefined
     const durationMs = studio.timeSpanSec * 1000
-    const xFor = (time: number) => bounds.tip + ((time - nowMs) * (bounds.tip - bounds.left)) / durationMs
+    const viewEnd = viewEndAt(nowMs)
+    const xFor = (time: number) => bounds.tip + ((time - viewEnd) * (bounds.tip - bounds.left)) / durationMs
     const { loops } = sampler.activeState(nowMs)
-    // Check off-screen pinned loop chips stacked along the top-left edge first.
     let offscreenIdx = 0
     for (const loop of loops) {
       const x1 = xFor(loop.startMs)
@@ -130,35 +135,35 @@ export function useLiveSampler(
       moved: false,
       scrubbing: false,
     }
-    dragRef.current = drag
-    const seq = ++captureSeq.current
+    dragsRef.current.set(event.pointerId, drag)
+    const shouldRefresh = nowMs - lastCaptureAt.current > 220
 
     void (async () => {
       const sampler = await ensureSampler()
-      if (!sampler || captureSeq.current !== seq) return
-      if (studio.mic === 'on') {
+      if (!sampler) return
+      if (studio.mic === 'on' && (shouldRefresh || !sampler.currentTimeline)) {
+        lastCaptureAt.current = performance.now()
         try {
-          const snap = await studio.engine.snapshot(20)
-          if (captureSeq.current !== seq) return
+          const snap = await studio.engine.snapshot(30)
           sampler.loadTimeline(snap.samples, snap.sampleRate, performance.now())
         } catch {
-          // Keep existing timeline if mic just paused or has no samples yet.
+          // Keep existing timeline if mic paused.
         }
       }
       if (!sampler.currentTimeline) return
-      if (!hold && dragRef.current === drag && !drag.scrubbing) {
-        sampler.playReplay(drag.downTimeMs, performance.now())
-      } else if (!hold && dragRef.current !== drag && performance.now() - drag.downAtMs < 260) {
-        // Quick tap completed before snapshot resolved: still fire the instant replay!
-        sampler.playReplay(drag.downTimeMs, performance.now())
+      const stillDown = dragsRef.current.get(event.pointerId) === drag
+      if (!hold && stillDown && !drag.scrubbing) {
+        sampler.playReplay(drag.downTimeMs, performance.now(), event.pointerId)
+      } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 260) {
+        sampler.playReplay(drag.downTimeMs, performance.now(), event.pointerId)
       }
     })()
   }
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
-    const drag = dragRef.current
+    const drag = dragsRef.current.get(event.pointerId)
     const bounds = plot.current
-    if (!drag || drag.pointerId !== event.pointerId || !bounds) return
+    if (!drag || !bounds) return
     event.preventDefault()
     const rect = event.currentTarget.getBoundingClientRect()
     const x = Math.max(bounds.left, Math.min(bounds.tip, event.clientX - rect.left))
@@ -173,20 +178,20 @@ export function useLiveSampler(
       if (sampler?.currentTimeline) {
         if (!drag.scrubbing) {
           drag.scrubbing = true
-          sampler.stopReplay()
+          sampler.stopReplay(event.pointerId)
         }
-        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs)
+        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, event.pointerId)
       }
     }
   }
 
   function up(event: PointerEvent<HTMLCanvasElement>, cancelled = false) {
-    const drag = dragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    dragRef.current = undefined
+    const drag = dragsRef.current.get(event.pointerId)
+    if (!drag) return
+    dragsRef.current.delete(event.pointerId)
     const sampler = samplerRef.current
     if (!sampler || cancelled) {
-      sampler?.stopReplay()
+      sampler?.stopReplay(event.pointerId)
       return
     }
     const nowMs = performance.now()
@@ -199,28 +204,26 @@ export function useLiveSampler(
       }
       return
     }
-    // Quick tap (< 240ms, no drag): let instant replay continue playing forward!
-    // Long press or scrub drag: stop cleanly on release.
     const quickTap = !drag.moved && !drag.scrubbing && (nowMs - drag.downAtMs) < 240
-    if (!quickTap) sampler.stopReplay()
+    if (!quickTap) sampler.stopReplay(event.pointerId)
   }
 
   function drawState(nowMs: number): SamplerDrawState {
-    const state = samplerRef.current?.activeState(nowMs) ?? { replayTimeMs: undefined, loops: [] }
-    const drag = dragRef.current
-    return {
-      replayTimeMs: state.replayTimeMs,
-      scrubTimeMs: drag?.scrubbing ? drag.currentTimeMs : undefined,
-      selection: drag && hold && drag.moved
-        ? { startMs: Math.min(drag.downTimeMs, drag.currentTimeMs), endMs: Math.max(drag.downTimeMs, drag.currentTimeMs) }
-        : undefined,
-      loops: state.loops,
+    const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], loops: [] }
+    const scrubTimesMs: number[] = []
+    const selections: Array<{ startMs: number; endMs: number }> = []
+    for (const drag of dragsRef.current.values()) {
+      if (drag.scrubbing) scrubTimesMs.push(drag.currentTimeMs)
+      if (hold && drag.moved) {
+        selections.push({ startMs: Math.min(drag.downTimeMs, drag.currentTimeMs), endMs: Math.max(drag.downTimeMs, drag.currentTimeMs) })
+      }
     }
+    return { replayTimesMs: state.replayTimesMs, scrubTimesMs, selections, loops: state.loops }
   }
 
   return {
     drawState,
-    stopAll: () => { dragRef.current = undefined; samplerRef.current?.stopAll() },
+    stopAll: () => { dragsRef.current.clear(); samplerRef.current?.stopAll() },
     handlers: {
       onPointerDown: down,
       onPointerMove: move,

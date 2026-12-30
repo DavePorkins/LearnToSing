@@ -1,9 +1,11 @@
 /**
  * UI-free Live Retro-Sampler engine.
- * Plays back, scrubs, and crossfade-loops moments captured from the rolling live mic PCM buffer.
+ * Supports simultaneous multi-finger playback, velvety scrubbing, and crossfade-looping
+ * from the rolling 30-second live mic PCM buffer.
  */
 
 const maxLoops = 6
+const maxReplays = 6
 const maxMakeupGain = 6.3 // +16 dB for quiet acoustic captures
 const targetPeak = 0.72
 const loopFadeSec = 0.028
@@ -18,6 +20,7 @@ export interface CapturedTimeline {
 }
 
 export interface ActiveReplay {
+  id: number
   startMs: number
   endMs: number
   startedAtMs: number
@@ -29,6 +32,13 @@ export interface ActiveLoop {
   endMs: number
   durationMs: number
   startedAtMs: number
+}
+
+interface PlayingReplay {
+  source: AudioBufferSourceNode
+  gain: GainNode
+  baseGain: number
+  meta: ActiveReplay
 }
 
 interface PlayingLoop extends ActiveLoop {
@@ -78,10 +88,10 @@ export class LiveSampler {
   private readonly master: GainNode
   private readonly scrubFilter: BiquadFilterNode
   private timeline?: CapturedTimeline
-  private replay?: { source: AudioBufferSourceNode; gain: GainNode; meta: ActiveReplay }
+  private readonly replays = new Map<number, PlayingReplay>()
   private readonly loops = new Map<number, PlayingLoop>()
+  private readonly lastScrubByPointer = new Map<number, number>()
   private nextLoopId = 1
-  private lastScrubAt = 0
   private volume = 0.85
 
   constructor(private readonly context: AudioContext, destination: AudioNode = context.destination) {
@@ -110,6 +120,8 @@ export class LiveSampler {
 
   get loopCount() { return this.loops.size }
 
+  get replayCount() { return this.replays.size }
+
   loadTimeline(samples: Float32Array<ArrayBuffer>, sampleRate: number, capturedAtMs: number) {
     this.timeline = { samples, sampleRate, capturedAtMs }
   }
@@ -121,11 +133,27 @@ export class LiveSampler {
     return Math.floor(((clampedMs - startTimelineMs) / 1000) * timeline.sampleRate)
   }
 
-  /** Play back the captured rolling buffer from `startMs` forward to the capture point. */
-  playReplay(startMs: number, nowMs: number, durationLimitSec?: number): ActiveReplay | undefined {
+  private rebalanceVoices() {
+    const total = this.replays.size + this.loops.size
+    const scale = 1 / Math.sqrt(Math.max(1, total))
+    const now = this.context.currentTime
+    for (const replay of this.replays.values()) {
+      replay.gain.gain.setTargetAtTime(replay.baseGain * scale, now, 0.02)
+    }
+    for (const loop of this.loops.values()) {
+      loop.gain.gain.setTargetAtTime(loop.baseGain * scale, now, 0.025)
+    }
+  }
+
+  /** Play back the captured rolling buffer from `startMs` forward; supports multi-finger voices by `id`. */
+  playReplay(startMs: number, nowMs: number, id = 0, durationLimitSec?: number): ActiveReplay | undefined {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 64) return
-    this.stopReplay()
+    this.stopReplay(id)
+    if (this.replays.size >= maxReplays) {
+      const oldest = this.replays.keys().next().value
+      if (oldest !== undefined) this.stopReplay(oldest)
+    }
     const startIdx = Math.min(timeline.samples.length - 64, this.sampleIndexAt(startMs, timeline))
     const maxSamples = durationLimitSec ? Math.round(durationLimitSec * timeline.sampleRate) : timeline.samples.length
     const endIdx = Math.min(timeline.samples.length, startIdx + maxSamples)
@@ -133,48 +161,53 @@ export class LiveSampler {
     if (length < 64) return
 
     const buffer = this.context.createBuffer(1, length, timeline.sampleRate)
-    const channel = buffer.getChannelData(0)
-    channel.set(timeline.samples.subarray(startIdx, endIdx))
-    const gainLevel = computeSampleGain(timeline.samples, startIdx, endIdx)
+    buffer.getChannelData(0).set(timeline.samples.subarray(startIdx, endIdx))
+    const baseGain = computeSampleGain(timeline.samples, startIdx, endIdx)
 
     const source = this.context.createBufferSource()
     source.buffer = buffer
     const gain = this.context.createGain()
     const now = this.context.currentTime
     const durSec = length / timeline.sampleRate
+    const scale = 1 / Math.sqrt(Math.max(1, this.replays.size + this.loops.size + 1))
     const fadeIn = Math.min(0.012, durSec * 0.2)
     const fadeOut = Math.min(0.025, durSec * 0.2)
     gain.gain.setValueAtTime(0, now)
-    gain.gain.linearRampToValueAtTime(gainLevel, now + fadeIn)
-    gain.gain.setValueAtTime(gainLevel, Math.max(now + fadeIn, now + durSec - fadeOut))
+    gain.gain.linearRampToValueAtTime(baseGain * scale, now + fadeIn)
+    gain.gain.setValueAtTime(baseGain * scale, Math.max(now + fadeIn, now + durSec - fadeOut))
     gain.gain.linearRampToValueAtTime(0, now + durSec)
 
     source.connect(gain).connect(this.master)
     const actualStartMs = timeline.capturedAtMs - ((timeline.samples.length - startIdx) / timeline.sampleRate) * 1000
     const actualEndMs = timeline.capturedAtMs - ((timeline.samples.length - endIdx) / timeline.sampleRate) * 1000
-    const meta: ActiveReplay = { startMs: actualStartMs, endMs: actualEndMs, startedAtMs: nowMs }
-    const entry = { source, gain, meta }
-    this.replay = entry
+    const meta: ActiveReplay = { id, startMs: actualStartMs, endMs: actualEndMs, startedAtMs: nowMs }
+    const entry: PlayingReplay = { source, gain, baseGain, meta }
+    this.replays.set(id, entry)
+    this.rebalanceVoices()
     source.onended = () => {
       source.disconnect()
       gain.disconnect()
-      if (this.replay === entry) this.replay = undefined
+      if (this.replays.get(id) === entry) {
+        this.replays.delete(id)
+        this.rebalanceVoices()
+      }
     }
     source.start(now)
     return meta
   }
 
-  /** Play a velvety Hann-windowed scrub grain at `timeMs` (forward or reverse). */
-  scrubAt(timeMs: number, direction: number, nowMs: number) {
+  /** Play a velvety Hann-windowed scrub grain at `timeMs` (supports multi-finger scrubbing by `id`). */
+  scrubAt(timeMs: number, direction: number, nowMs: number, id = 0) {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 128) return
-    if (nowMs - this.lastScrubAt < scrubMinIntervalMs) return
-    this.lastScrubAt = nowMs
+    const lastAt = this.lastScrubByPointer.get(id) ?? 0
+    if (nowMs - lastAt < scrubMinIntervalMs) return
+    this.lastScrubByPointer.set(id, nowMs)
 
     const grainSamples = Math.min(timeline.samples.length, Math.max(128, Math.round(scrubGrainSec * timeline.sampleRate)))
     const centerIdx = this.sampleIndexAt(timeMs, timeline)
     const startIdx = Math.max(0, Math.min(timeline.samples.length - grainSamples, centerIdx - Math.floor(grainSamples / 2)))
-    const gainLevel = computeSampleGain(timeline.samples, startIdx, startIdx + grainSamples) * 0.85
+    const gainLevel = computeSampleGain(timeline.samples, startIdx, startIdx + grainSamples) * 0.8
 
     const buffer = this.context.createBuffer(1, grainSamples, timeline.sampleRate)
     const out = buffer.getChannelData(0)
@@ -191,14 +224,21 @@ export class LiveSampler {
     source.start(this.context.currentTime)
   }
 
-  stopReplay() {
-    const current = this.replay
+  stopReplay(id?: number) {
+    if (id === undefined) {
+      for (const key of Array.from(this.replays.keys())) this.stopReplay(key)
+      this.lastScrubByPointer.clear()
+      return
+    }
+    this.lastScrubByPointer.delete(id)
+    const current = this.replays.get(id)
     if (!current) return
-    this.replay = undefined
+    this.replays.delete(id)
     const now = this.context.currentTime
     current.gain.gain.cancelScheduledValues(now)
     current.gain.gain.setTargetAtTime(0, now, 0.012)
     try { current.source.stop(now + 0.05) } catch { /* already ended */ }
+    this.rebalanceVoices()
   }
 
   /** Pin a seamless crossfaded live loop of `[startMs, endMs]` (layered polyphonic live remixing!). */
@@ -208,7 +248,7 @@ export class LiveSampler {
     const loMs = Math.min(startMs, endMs)
     const hiMs = Math.max(startMs, endMs)
     const minSamples = Math.round(0.16 * timeline.sampleRate)
-    const maxSamples = Math.round(8.0 * timeline.sampleRate)
+    const maxSamples = Math.round(10.0 * timeline.sampleRate)
 
     let startIdx = this.sampleIndexAt(loMs, timeline)
     let endIdx = this.sampleIndexAt(hiMs, timeline)
@@ -242,17 +282,9 @@ export class LiveSampler {
       source, gain, baseGain,
     }
     this.loops.set(id, entry)
-    this.rebalanceLoops()
+    this.rebalanceVoices()
     source.start(now)
     return { id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs: nowMs }
-  }
-
-  private rebalanceLoops() {
-    const scale = 1 / Math.sqrt(Math.max(1, this.loops.size))
-    const now = this.context.currentTime
-    for (const loop of this.loops.values()) {
-      loop.gain.gain.setTargetAtTime(loop.baseGain * scale, now, 0.025)
-    }
   }
 
   removeLoop(id: number) {
@@ -267,7 +299,7 @@ export class LiveSampler {
       loop.gain.disconnect()
     }
     try { loop.source.stop(now + 0.06) } catch { /* already stopped */ }
-    this.rebalanceLoops()
+    this.rebalanceVoices()
   }
 
   clearLoops() {
@@ -279,18 +311,18 @@ export class LiveSampler {
     this.clearLoops()
   }
 
-  /** Live playback telemetry for 60 fps spectrogram playhead & loop bracket rendering. */
+  /** Live playback telemetry for 60 fps spectrogram playheads & loop bracket rendering. */
   activeState(nowMs: number) {
-    let replayTimeMs: number | undefined
-    if (this.replay) {
-      const elapsed = nowMs - this.replay.meta.startedAtMs
-      const pos = this.replay.meta.startMs + elapsed
-      if (pos <= this.replay.meta.endMs) replayTimeMs = pos
+    const replayTimesMs: number[] = []
+    for (const replay of this.replays.values()) {
+      const elapsed = nowMs - replay.meta.startedAtMs
+      const pos = replay.meta.startMs + elapsed
+      if (pos <= replay.meta.endMs) replayTimesMs.push(pos)
     }
     const loops = Array.from(this.loops.values()).map(loop => {
       const phase = loop.durationMs > 0 ? ((nowMs - loop.startedAtMs) % loop.durationMs + loop.durationMs) % loop.durationMs : 0
       return { id: loop.id, startMs: loop.startMs, endMs: loop.endMs, playheadMs: loop.startMs + phase }
     })
-    return { replayTimeMs, loops }
+    return { replayTimesMs, loops }
   }
 }

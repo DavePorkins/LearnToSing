@@ -22,7 +22,7 @@ export function clampPitchView(min: number, span: number): PitchView {
 
 export function zoomPitchView(range: PitchView, factor: number, anchor = 0.5): PitchView {
   const span = range.max - range.min
-  const width = Math.max(12, Math.min(pitchMaxMidi - pitchMinMidi, span * factor))
+  const width = Math.max(3, Math.min(pitchMaxMidi - pitchMinMidi, span * factor))
   return clampPitchView(range.min + anchor * (span - width), width)
 }
 

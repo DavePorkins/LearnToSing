@@ -60,12 +60,12 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
   function up(e: PointerEvent<HTMLCanvasElement>) {
     if (!contains(e)) return
     const bounds = plot.current
+    // Tap ANY note on the right pitch rail (never after a drag/pinch!) to shift the piano to that octave.
     if (tap.current && bounds && e.type === 'pointerup') {
-      const height = bounds.bottom - bounds.top
       const span = range.current.max - range.current.min
       const midi = range.current.min + fraction(tap.current.y, bounds) * span
-      const c = Math.round(midi / 12) * 12
-      if (c >= 12 && c <= 84 && Math.abs(midi - c) <= Math.min(1.5, 22 * span / height)) onOctave(c / 12 - 1)
+      const octave = Math.max(0, Math.min(6, Math.floor(midi / 12) - 1))
+      onOctave(octave)
     }
     tap.current = undefined
     pointers.current.delete(e.pointerId)

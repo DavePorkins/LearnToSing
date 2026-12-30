@@ -46,12 +46,12 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 
 const harmonics = {
   sine: [1],
-  softPad: [0.90, 0.06, 0.16, 0.015],
-  warmPiano: [0.84, 0.28, 0.08, 0.02],
-  organ: [0.66, 0.44, 0.30, 0.24],
+  softPad: [0.92, 0.05, 0.14, 0.01],
+  warmPiano: [0.86, 0.24, 0.06, 0.015],
+  organ: [0.64, 0.46, 0.32, 0.26],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.72, warmPiano: 0.66, softPad: 0.72, organ: 0.50 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.72, warmPiano: 0.68, softPad: 0.72, organ: 0.48 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -320,27 +320,50 @@ export class ReferenceSynth {
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
     const attackTime = attack ?? (isPad
-      ? (timbre === 'softPad' ? 0.13 : timbre === 'organ' ? 0.012 : timbre === 'warmPiano' ? 0.014 : 0.025)
-      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.125 : timbre === 'organ' ? 0.012 : minRamp)
-    const amplitude = isPad ? .74 : activeSustain ? 0.56 : voiceLevels[timbre]
+      ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.008 : 0.022)
+      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.008 : minRamp)
+    const amplitude = isPad ? voiceLevels[timbre] : activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
     const envelope = this.context.createGain()
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(0, now)
     // Short silence cushion keeps the ramp starting strictly at 0 even under audio-thread jitter.
-    const rampStart = now + Math.min(0.008, attackTime * 0.35)
+    const rampStart = now + Math.min(0.006, attackTime * 0.35)
     envelope.gain.setValueAtTime(0, rampStart)
-    envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
-    if (pianoDecay) envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
+    if (timbre === 'warmPiano' && !activeSustain && !attack) {
+      // Felt-grand / Rhodes percussive attack bloom that settles smoothly into warm sustain.
+      envelope.gain.linearRampToValueAtTime(amplitude * 1.24, now + attackTime)
+      if (pianoDecay) {
+        envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
+      } else {
+        envelope.gain.setTargetAtTime(amplitude * 0.86, now + attackTime, 0.18)
+      }
+    } else {
+      envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
+      if (pianoDecay) envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
+    }
     const padProfile = isPad ? padFilterProfile(midi, morphValue!, motionValue, timbre) : undefined
     const filter = isPad
       ? this.context.createBiquadFilter()
-      : !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
+      : !activeSustain && (timbre === 'softPad' || timbre === 'warmPiano') ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
-      filter.frequency.value = padProfile ? padProfile.cutoff : Math.max(650, frequency * 2.4)
-      filter.Q.value = padProfile ? padProfile.q : 0.4
+      if (padProfile) {
+        filter.frequency.value = padProfile.cutoff
+        filter.Q.value = padProfile.q
+      } else if (timbre === 'warmPiano') {
+        // Warm felt-piano hammer brightness that opens on strike and mellows naturally.
+        const bright = Math.min(6200, Math.max(1400, frequency * 6.5))
+        const warm = Math.min(3400, Math.max(820, frequency * 3.1))
+        filter.frequency.value = bright
+        filter.frequency.setValueAtTime(bright, now)
+        filter.frequency.setTargetAtTime(warm, now + 0.01, 0.22)
+        filter.Q.value = 0.5
+      } else {
+        filter.frequency.value = Math.max(650, frequency * 2.4)
+        filter.Q.value = 0.4
+      }
       filter.connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -367,10 +390,10 @@ export class ReferenceSynth {
       // Exact harmonic multiples prevent artificial beating ("Wummern") against the bass oscillator.
       oscillator.frequency.value = frequency * (padMults ? padMults[i] : i + 1)
       if (isPad && timbre === 'warmPiano' && i > 0) {
-        const bloom = Math.min(1, amplitude * 1.4 + 0.06 / i)
+        const bloom = Math.min(1, amplitude * 1.55 + 0.04 / i)
         gain.gain.value = bloom
         gain.gain.setValueAtTime(bloom, now)
-        gain.gain.setTargetAtTime(amplitude, now + 0.018, 0.11)
+        gain.gain.setTargetAtTime(amplitude, now + 0.012, 0.14)
       } else {
         gain.gain.value = amplitude
         if (pianoDecay && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
@@ -494,7 +517,7 @@ export class ReferenceSynth {
         for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget)
         voice.reportReference()
       },
-      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.14 : timbreFade) => {
+      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.22 : timbreFade) => {
         const end = at + Math.max(minRelease, fade)
         if (end + stopPadding >= stopAt) return
         // The separate release gain leaves the attack and decay continuous.

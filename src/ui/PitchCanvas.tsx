@@ -10,6 +10,7 @@ import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
+import { octaveBandTint, octaveRailTint } from './octaveColors'
 import { CanvasControls } from './CanvasControls'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
@@ -140,11 +141,18 @@ export function PitchCanvas({
   }
 
   const [sampleMode, setSampleMode] = useState(false)
+  const [timeOffsetSec, setTimeOffsetSec] = useState(0)
+  const timeOffsetRef = useRef(0)
+  timeOffsetRef.current = sampleMode ? timeOffsetSec : 0
+  useEffect(() => {
+    if (!sampleMode) setTimeOffsetSec(0)
+  }, [sampleMode])
   const enabled = visible && !padBlocked
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold)
-  const sampler = useLiveSampler(enabled && sampleMode, plot, studio, padHold)
+  const sampler = useLiveSampler(enabled && sampleMode, plot, studio, padHold, timeOffsetRef)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
-  const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled)
+  const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
+    sampleMode, timeOffsetSec, setTimeOffsetSec)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -174,7 +182,9 @@ export function PitchCanvas({
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
-    const xFor = (time: number) => Math.min(tip, tip + (time - now) * (tip - left) / duration)
+    const offsetMs = (sampleMode ? timeOffsetRef.current : 0) * 1000
+    const viewEnd = now - offsetMs
+    const xFor = (time: number) => Math.min(tip, tip + (time - viewEnd) * (tip - left) / duration)
     let first = history.length
     let firstMusic = musicHistory.current?.length ?? 0
     let lastVoice: { time: number; frequency: number; midi: number; visualMidi: number; brightness: number; stability: number; rms: number } | undefined
@@ -279,18 +289,19 @@ export function PitchCanvas({
 
     const firstNote = Math.ceil(range.min)
     const lastNote = Math.floor(range.max)
-    // Paint whisper-soft octave bands and horizontal pitch guides BEHIND the spectrogram
-    // (and omit vertical beat lines so the canvas never looks like a rigid spreadsheet).
+    // Paint harmonious pastel octave color bands linking the Spectrogram & right note rail to the Piano below!
     context.save()
     const firstOctave = Math.floor(range.min / 12)
     const lastOctave = Math.floor(range.max / 12)
-    context.fillStyle = theme.lilac
-    context.globalAlpha = resolvedMode === 'light' ? 0.11 : 0.055
     for (let oct = firstOctave; oct <= lastOctave; oct++) {
-      if (oct % 2 !== 0) continue
       const yTop = Math.max(top, yFor((oct + 1) * 12))
       const yBot = Math.min(bottom, yFor(oct * 12))
-      if (yBot > yTop) context.fillRect(left, yTop, width - left - 2, yBot - yTop)
+      if (yBot <= yTop) continue
+      const musicalOctave = oct - 1
+      context.fillStyle = octaveBandTint(musicalOctave, resolvedMode)
+      context.fillRect(left, yTop, tip - left, yBot - yTop)
+      context.fillStyle = octaveRailTint(musicalOctave, resolvedMode)
+      context.fillRect(tip + 1, yTop, Math.max(0, width - tip - 2), yBot - yTop)
     }
     context.restore()
 
@@ -324,14 +335,12 @@ export function PitchCanvas({
       context.moveTo(left, y)
       context.lineTo(tip, y)
       context.lineWidth = isC && !guided ? 1.35 : 0.9
-      context.strokeStyle = guided || inScale ? theme.reference : isC ? theme.accent : theme.grid
-      context.globalAlpha = guided && !primary ? 0.56
+      context.strokeStyle = guided && !primary ? theme.accent : guided || inScale ? theme.reference : isC ? theme.accent : theme.grid
+      context.globalAlpha = guided && !primary ? 0.34
         : !guided && inScale ? 0.30
-        : isC ? (resolvedMode === 'light' ? 0.30 : 0.38)
-        : (resolvedMode === 'light' ? 0.26 : 0.42)
-      if (guided && !primary) context.setLineDash([4, 4])
+        : isC ? (resolvedMode === 'light' ? 0.32 : 0.40)
+        : (resolvedMode === 'light' ? 0.24 : 0.38)
       context.stroke()
-      if (guided && !primary) context.setLineDash([])
       context.lineWidth = 1
       context.globalAlpha = 1
     }
@@ -349,16 +358,14 @@ export function PitchCanvas({
         context.moveTo(left, y)
         context.lineTo(tip, y)
         context.strokeStyle = microStep.isRoot ? theme.reference : theme.accent
-        context.globalAlpha = microStep.isRoot ? 0.50 : 0.28
-        if (!microStep.isRoot) context.setLineDash([2, 4])
+        context.globalAlpha = microStep.isRoot ? 0.48 : 0.22
         context.stroke()
-        context.setLineDash([])
       }
       context.restore()
     }
 
     if (showSpectrogram) {
-      spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration)
+      spectrogram.current?.draw(context, { left, tip, top, bottom }, range, viewEnd, duration)
     }
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
@@ -548,9 +555,8 @@ export function PitchCanvas({
       if (fryPath) {
         context.save()
         context.strokeStyle = theme.trace
-        context.globalAlpha = 0.78
+        context.globalAlpha = 0.65
         context.lineWidth = 2
-        context.setLineDash([3, 3])
         context.stroke(fryPath)
         context.restore()
       }
@@ -597,8 +603,8 @@ export function PitchCanvas({
         ? formatMicrotonalNote(live.midi, settings.tuning, settings.notation, settings.tuningRootMidi)
         : copy.note(Math.round(live.midi))
       const label = arrow + noteText
-      const octave = match?.isOctaveMatch ? match.octaveOffset : 0
-      const rawMessage = octave ? label + ' · ' + t.octaveMatch(octave) : label
+      const octave = trainer?.target !== undefined && match?.isOctaveMatch ? match.octaveOffset : 0
+      const rawMessage = octave ? `${label} (${octave > 0 ? '+' : '−'}${Math.abs(octave)})` : label
       // Gentle label hysteresis stops the floating note badge from flickering unreadably.
       if (rawMessage !== stableBadge.current.text) {
         if (now >= stableBadge.current.until || !stableBadge.current.text) {
@@ -644,21 +650,19 @@ export function PitchCanvas({
     }
     const heldVoices = Array.from(pad.voices.current.values())
     const placedPills: Array<{ x: number; y: number; w: number; h: number }> = []
-    // Pass 1: draw guide lines and semi-transparent non-overlapping Hz/ct labels.
+    // Pass 1: draw solid subtle guide lines and semi-transparent non-overlapping Hz/ct labels well above finger.
     for (const held of heldVoices) {
       const hy = Math.max(top, Math.min(bottom, yFor(held.midi)))
       const hx = Math.max(left, Math.min(tip, held.x))
       context.save()
       if (layers.synthTrace) {
         context.strokeStyle = theme.accent
-        context.globalAlpha = 0.45
-        context.lineWidth = 1.15
-        context.setLineDash([4, 4])
+        context.globalAlpha = 0.26
+        context.lineWidth = 1.1
         context.beginPath()
         context.moveTo(left, hy)
         context.lineTo(tip, hy)
         context.stroke()
-        context.setLineDash([])
       }
       const hz = Math.round(midiToHz(held.midi))
       let text: string
@@ -679,8 +683,8 @@ export function PitchCanvas({
       const pillH = 20
       const pillW = context.measureText(text).width + 14
       const pillX = Math.max(left, Math.min(tip - pillW, hx - pillW / 2))
-      const preferBelow = hy - top < 70
-      let pillY = preferBelow ? Math.min(bottom - pillH - 2, hy + 26) : Math.max(top + 2, hy - 48)
+      const preferBelow = hy - top < 96
+      let pillY = preferBelow ? Math.min(bottom - pillH - 2, hy + 44) : Math.max(top + 2, hy - 78)
       const stepY = preferBelow ? pillH + 3 : -(pillH + 3)
       for (let tries = 0; tries < 6; tries++) {
         const overlaps = placedPills.some(p =>
@@ -719,10 +723,10 @@ export function PitchCanvas({
       }
       context.restore()
     }
-    // Live Retro-Sampler overlay: pinned loop regions, offscreen loop chips, drag selection & playhead.
+    // Live Retro-Sampler overlay: multi-finger playheads, pinned loop regions, offscreen chips & drag brackets.
     if (sampleMode) {
       const sampleState = sampler.drawState(now)
-      const rawXFor = (time: number) => tip + ((time - now) * (tip - left)) / duration
+      const rawXFor = (time: number) => tip + ((time - viewEnd) * (tip - left)) / duration
       context.save()
       let offscreenIdx = 0
       for (const [idx, loop] of sampleState.loops.entries()) {
@@ -746,7 +750,7 @@ export function PitchCanvas({
           context.fillStyle = theme.accent
           context.globalAlpha = 0.14
           context.fillRect(x1, top, x2 - x1, bottom - top)
-          context.globalAlpha = 0.8
+          context.globalAlpha = 0.78
           context.strokeStyle = theme.accent
           context.lineWidth = 1.5
           context.strokeRect(x1 + 0.5, top + 0.5, Math.max(1, x2 - x1 - 1), bottom - top - 1)
@@ -761,35 +765,30 @@ export function PitchCanvas({
           }
         }
       }
-      if (sampleState.selection) {
-        const x1 = Math.max(left, rawXFor(sampleState.selection.startMs))
-        const x2 = Math.min(tip, rawXFor(sampleState.selection.endMs))
+      for (const sel of sampleState.selections) {
+        const x1 = Math.max(left, rawXFor(sel.startMs))
+        const x2 = Math.min(tip, rawXFor(sel.endMs))
         if (x2 > x1) {
           context.fillStyle = theme.highlight
           context.globalAlpha = 0.25
           context.fillRect(x1, top, x2 - x1, bottom - top)
-          context.globalAlpha = 0.9
+          context.globalAlpha = 0.85
           context.strokeStyle = theme.accent
-          context.setLineDash([4, 3])
           context.lineWidth = 1.5
           context.strokeRect(x1 + 0.5, top + 0.5, x2 - x1 - 1, bottom - top - 1)
-          context.setLineDash([])
         }
       }
-      const headTime = sampleState.scrubTimeMs ?? sampleState.replayTimeMs
-      if (headTime !== undefined) {
-        const px = Math.max(left, Math.min(tip, rawXFor(headTime)))
-        context.globalAlpha = 0.95
+      const heads = [...sampleState.replayTimesMs, ...sampleState.scrubTimesMs]
+      for (const headTime of heads) {
+        const px = rawXFor(headTime)
+        if (px < left || px > tip) continue
+        context.globalAlpha = 0.92
         context.strokeStyle = theme.accent
         context.lineWidth = 2.2
         context.beginPath()
         context.moveTo(px, top)
         context.lineTo(px, bottom)
         context.stroke()
-        context.beginPath()
-        context.arc(px, top + 8, 5, 0, Math.PI * 2)
-        context.fillStyle = theme.accent
-        context.fill()
       }
       context.restore()
     }
@@ -802,8 +801,15 @@ export function PitchCanvas({
     context.moveTo(left, bottom + 1)
     context.lineTo(tip, bottom + 1)
     context.stroke()
-    context.fillText('−' + studio.timeSpanSec.toFixed(1) + ' s', left + 22, bottom + 12)
-    context.fillText('0 s', tip - 10, bottom + 12)
+    const shownOffset = sampleMode ? timeOffsetRef.current : 0
+    const leftSec = studio.timeSpanSec + shownOffset
+    context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 12)
+    if (shownOffset > 0.15) {
+      context.fillStyle = theme.accent
+      context.fillText('−' + shownOffset.toFixed(1) + ' s · Live ▸', tip - 42, bottom + 12)
+    } else {
+      context.fillText('0 s', tip - 10, bottom + 12)
+    }
     context.restore()
   })
 

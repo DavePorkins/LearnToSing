@@ -53,35 +53,40 @@ describe('live retro-sampler math', () => {
   })
 })
 
-describe('LiveSampler playback, scrub & multi-layer looping', () => {
-  it('replays from a retroactive timestamp, scrubs cleanly, and pins/clears multiple loops', () => {
+describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => {
+  it('replays multiple retroactive timestamps simultaneously, scrubs cleanly, and pins/clears multiple loops', () => {
     const { context, sources } = samplerContext()
     const sampler = new LiveSampler(context)
-    const pcm = sineBuffer(4, 16000, 0.2)
+    const pcm = sineBuffer(6, 16000, 0.2)
     sampler.loadTimeline(pcm, 16000, 10000)
 
-    const replay = sampler.playReplay(7500, 10000)
-    expect(replay).toBeDefined()
-    expect(replay!.startMs).toBeCloseTo(7500, 0)
-    expect(sources).toHaveLength(1)
-    expect(sources[0].start).toHaveBeenCalledTimes(1)
-    expect(sampler.activeState(10500).replayTimeMs).toBeCloseTo(8000, 0)
-
-    sampler.scrubAt(8200, -1, 10600)
+    const replayA = sampler.playReplay(7500, 10000, 1)
+    const replayB = sampler.playReplay(5500, 10000, 2)
+    expect(replayA).toBeDefined()
+    expect(replayB).toBeDefined()
+    expect(sampler.replayCount).toBe(2)
     expect(sources).toHaveLength(2)
+    expect(sampler.activeState(10500).replayTimesMs).toEqual([
+      expect.closeTo(8000, 0),
+      expect.closeTo(6000, 0),
+    ])
+
+    sampler.scrubAt(8200, -1, 10600, 3)
+    expect(sources).toHaveLength(3)
 
     const loop1 = sampler.addLoop(7000, 8200, 10700)
     const loop2 = sampler.addLoop(8400, 9600, 10800)
     expect(loop1).toBeDefined()
     expect(loop2).toBeDefined()
     expect(sampler.loopCount).toBe(2)
-    expect(sources[2].loop).toBe(true)
     expect(sources[3].loop).toBe(true)
+    expect(sources[4].loop).toBe(true)
     expect(sampler.activeState(11000).loops).toHaveLength(2)
 
     sampler.removeLoop(loop1!.id)
     expect(sampler.loopCount).toBe(1)
-    sampler.clearLoops()
+    sampler.stopAll()
+    expect(sampler.replayCount).toBe(0)
     expect(sampler.loopCount).toBe(0)
   })
 })
