@@ -360,7 +360,8 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
       // Keep high harmonics that fall between the increasingly wide MIDI rows.
       for (let j = Math.ceil(bin * 0.98566); j <= bin * 1.01455 && j < bins.length; j++) level = Math.max(level, bins[j])
       const db = 20 * Math.log10(level / (fftSize * 0.42))
-      spectrogram[col * rows + row] = Math.round(255 * Math.max(0, Math.min(1, (db + 88) / 64)) ** 0.78)
+      // Match Live Spectrogram scaling (-86..-22 dBFS, gamma 0.80) so live and recorded views look identical.
+      spectrogram[col * rows + row] = Math.round(255 * Math.max(0, Math.min(1, (db + 86) / 64)) ** 0.80)
     }
   }
   const { frames, notes } = segment(scores, tuning, rms, flux, durationSec)

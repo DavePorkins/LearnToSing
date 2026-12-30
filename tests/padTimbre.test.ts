@@ -28,12 +28,12 @@ describe('continuous additive pad morph', () => {
     expect(rms(lowPiano)).toBeCloseTo(1.14)
     expect(padHarmonicLevels(36, 0, 'sine')).toEqual([1, 0, 0, 0, 0, 0])
   })
-  it('gently opens filter cutoff and motion lift around a clean neutral center without nasal resonance', () => {
+  it('gently opens filter cutoff and motion lift around a clean neutral center without nasal resonance or shimmer beating', () => {
     const leftStill = padFilterProfile(60, 0, 0, 'warmPiano')
     const rightStill = padFilterProfile(60, 1, 0, 'warmPiano')
     const leftMoving = padFilterProfile(60, 0.25, 0.85, 'warmPiano')
     expect(leftStill.shimmerGain).toBe(0)
-    expect(padFilterProfile(60, 1, 0, 'softPad').shimmerGain).toBeGreaterThan(0.1)
+    expect(padFilterProfile(60, 1, 0, 'softPad').shimmerGain).toBe(0)
     expect(rightStill.cutoff / leftStill.cutoff).toBeGreaterThan(4)
     expect(leftMoving.cutoff).toBeGreaterThan(leftStill.cutoff * 1.8)
     expect(rightStill.q).toBeLessThanOrEqual(1.0)

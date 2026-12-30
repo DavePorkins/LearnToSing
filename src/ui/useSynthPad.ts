@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
 import type { ReferenceSynth } from '../audio/synth'
 import type { LivePlot } from './usePitchGestures'
@@ -8,6 +8,7 @@ const clamp = (x: number) => Math.max(0, Math.min(1, x))
 const pitchDeadbandPx = 2.2
 const motionDecayMs = 220
 const pinHitRadiusPx = 28
+const maxPadVoices = 16
 
 export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {
   const pitch = clamp((bounds.bottom - y) / (bounds.bottom - bounds.top))
@@ -29,10 +30,16 @@ export interface PadTouch {
 export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefined>,
   range: RefObject<PitchView>, getSynth: () => Promise<ReferenceSynth | undefined>, hold = false) {
   const voices = useRef(new Map<number, PadTouch>())
+  const [pinnedCount, setPinnedCount] = useState(0)
   const nextTraceId = useRef(0)
   const nextPinId = useRef(-1)
   const dragPin = useRef(new Map<number, { pinId: number; originX: number; originY: number; moved: boolean }>())
   const id = (key: number) => 'synth-pad-' + key
+  function syncPinnedCount() {
+    let count = 0
+    for (const voice of voices.current.values()) if (voice.pinned) count++
+    setPinnedCount(count)
+  }
   function rebalance() {
     for (const [key, voice] of voices.current) voice.synth?.updateVoiceLevel(id(key), padMixLevel(voice.level, voices.current.size))
   }
@@ -43,12 +50,14 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     voices.current.delete(key)
     voice.synth?.noteOff(voice.midi, id(key))
     rebalance()
+    if (voice.pinned) syncPinnedCount()
   }
   function stopPinned() {
     for (const [key, voice] of Array.from(voices.current.entries())) {
       if (voice.pinned) stop(key)
     }
     dragPin.current.clear()
+    setPinnedCount(0)
   }
   function stopAll() {
     dragPin.current.clear()
@@ -104,7 +113,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
         dragPin.current.set(event.pointerId, { pinId: existing, originX: point.x, originY: point.y, moved: false })
         return
       }
-      if (voices.current.size >= 8) return
+      if (voices.current.size >= maxPadVoices) return
       const pinKey = nextPinId.current--
       const now = performance.now()
       const voice: PadTouch = {
@@ -114,6 +123,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       voices.current.set(pinKey, voice)
       dragPin.current.set(event.pointerId, { pinId: pinKey, originX: point.x, originY: point.y, moved: true })
       rebalance()
+      syncPinnedCount()
       voice.decayTimer = window.setTimeout(() => {
         voice.decayTimer = undefined
         if (voices.current.get(pinKey) !== voice) return
@@ -128,7 +138,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       return
     }
 
-    if (voices.current.size >= 8) return
+    if (voices.current.size >= maxPadVoices) return
     stop(event.pointerId)
     const now = performance.now()
     const voice: PadTouch = {
@@ -202,7 +212,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     }
     stop(event.pointerId)
   }
-  return { voices, handlers: {
+  return { voices, pinnedCount, clearPinned: stopPinned, handlers: {
     onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up, onLostPointerCapture: up,
     onContextMenu: (event: MouseEvent<HTMLCanvasElement>) => event.preventDefault(),
   } }

@@ -114,14 +114,14 @@ export class ReferenceSynth {
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(6),
       new Float32Array([0, 0, 0.52, 0.41, 0.06, 0.01]), { disableNormalization: true })
     const limiter = context.createDynamicsCompressor()
-    limiter.threshold.value = -2
-    limiter.knee.value = 14
-    limiter.ratio.value = 8
+    limiter.threshold.value = -6
+    limiter.knee.value = 18
+    limiter.ratio.value = 4
     limiter.attack.value = 0.005
     limiter.release.value = 0.14
     const headroom = context.createGain()
-    // Keep single notes clean and loud while preventing chord clipping.
-    headroom.gain.value = 0.94
+    // Keep single notes clean and prevent phone speaker rattle or chord clipping.
+    headroom.gain.value = 0.78
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
   }
 
@@ -150,13 +150,13 @@ export class ReferenceSynth {
     }
   }
 
-  playNote(midi: number, durationSec: number, timbre = this.timbre, channel?: ReferenceChannel) {
+  playNote(midi: number, durationSec: number, timbre = this.timbre, channel?: ReferenceChannel, level = 1) {
     const start = this.context.currentTime
     if (channel) {
       this.playCue(midi, durationSec, channel, timbre)
       return start
     }
-    const voice = this.createVoice(midi, timbre)
+    const voice = this.createVoice(midi, timbre, false, undefined, false, level)
     this.transient.add(voice)
     voice.release(start + Math.max(minRamp, durationSec - cueRelease - stopPadding), cueRelease)
     return start
@@ -364,10 +364,10 @@ export class ReferenceSynth {
     const partials = spectrum.map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
-      oscillator.frequency.value = frequency * (padMults ? padMults[i] : (i + 1) * (piano ? 1 + i * 0.0015 : 1))
-      // Piano on the Pad gets a crisp, warm acoustic hammer-attack bloom that settles into sustained body.
+      // Exact harmonic multiples prevent artificial beating ("Wummern") against the bass oscillator.
+      oscillator.frequency.value = frequency * (padMults ? padMults[i] : i + 1)
       if (isPad && timbre === 'warmPiano' && i > 0) {
-        const bloom = Math.min(1, amplitude * 1.45 + 0.08 / i)
+        const bloom = Math.min(1, amplitude * 1.4 + 0.06 / i)
         gain.gain.value = bloom
         gain.gain.setValueAtTime(bloom, now)
         gain.gain.setTargetAtTime(amplitude, now + 0.018, 0.11)
@@ -378,15 +378,6 @@ export class ReferenceSynth {
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
-    // Subtle unison chorus warmth only for softPad; Piano/Organ/Sine stay crystal-pure without buzz.
-    const padShimmer = isPad && timbre === 'softPad' ? this.context.createOscillator() : undefined
-    const padShimmerGain = isPad && timbre === 'softPad' ? this.context.createGain() : undefined
-    if (padShimmer && padShimmerGain && padProfile) {
-      padShimmer.type = 'sine'
-      padShimmer.frequency.value = frequency * 1.002
-      padShimmerGain.gain.value = padProfile.shimmerGain
-      padShimmer.connect(padShimmerGain).connect(filter ?? envelope)
-    }
     const bass = isPad || activeSustain ? undefined : this.context.createOscillator()
     const bassMix = bass ? this.context.createGain() : undefined
     if (bass && bassMix) {
@@ -403,7 +394,6 @@ export class ReferenceSynth {
       bassMix.gain.setValueAtTime(bassFrom, now)
     }
     const oscillators = partials.map(({ oscillator }) => oscillator)
-    if (padShimmer) oscillators.push(padShimmer)
     if (bass) oscillators.push(bass)
     for (const oscillator of oscillators) {
       oscillator.detune.setValueAtTime(0, now)
@@ -433,8 +423,7 @@ export class ReferenceSynth {
         filter.frequency.setTargetAtTime(profile.cutoff, at, tau)
         filter.Q.setTargetAtTime(profile.q, at, tau)
       }
-      if (padShimmerGain) padShimmerGain.gain.setTargetAtTime(profile.shimmerGain, at, tau)
-      expression.gain.setTargetAtTime(Math.min(1.16, voiceLevel * profile.motionLift), at, tau)
+      expression.gain.setTargetAtTime(Math.min(1.12, voiceLevel * profile.motionLift), at, tau)
     }
     const voice: Voice = {
       id: referenceId, oddBus,
@@ -523,7 +512,6 @@ export class ReferenceSynth {
     partials[0].oscillator.onended = () => {
       for (const oscillator of oscillators) oscillator.disconnect()
       for (const { gain } of partials) gain.disconnect()
-      padShimmerGain?.disconnect()
       bassMix?.disconnect()
       oddBus?.disconnect()
       evenBus?.disconnect()

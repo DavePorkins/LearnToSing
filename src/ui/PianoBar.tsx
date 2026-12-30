@@ -309,7 +309,8 @@ export function PianoBar({
     if (!turningOn) return
     const reference = await studio.getSynth()
     if (!reference) return
-    for (const midi of chordMidis) reference.playNote(midi, 0.72)
+    const chordLevel = 1 / Math.sqrt(Math.max(1, chordMidis.length))
+    for (const midi of chordMidis) reference.playNote(midi, 0.75, undefined, undefined, chordLevel)
   }
 
   function key(offset: number, className: string, position: number) {

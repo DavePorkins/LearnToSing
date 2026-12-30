@@ -35,10 +35,11 @@ const makePalettes = () => ({
     [35, 18, 83], [67, 45, 193], [22, 111, 247], [38, 224, 240],
     [35, 213, 144], [255, 206, 93], [255, 109, 112], [251, 91, 198],
   ], 0.78, 1.3),
+  // Soft studio watercolor ramp for Light Mode (clean & serene, never harsh/oversaturated).
   light: makePalette([
-    [82, 56, 188], [26, 98, 216], [0, 148, 148], [220, 128, 12],
-    [206, 26, 106], [122, 0, 74],
-  ], 0.84, 0.92),
+    [138, 126, 205], [96, 134, 214], [76, 160, 178],
+    [186, 116, 152], [208, 92, 118], [168, 52, 92],
+  ], 0.74, 1.24),
 })
 let cachedPalettes: ReturnType<typeof makePalettes> | undefined
 

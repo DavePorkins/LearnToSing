@@ -98,7 +98,7 @@ describe('live spectrogram', () => {
     expect(dark?.[3]).toBe(0)
     view.draw(115, full, 5400, 'light')
     const light = view.painted.get(5)
-    expect(light?.[pixel + 3]).toBe(Math.round(255 * 0.84 * (level / 255) ** 0.92))
+    expect(light?.[pixel + 3]).toBe(Math.round(255 * 0.74 * (level / 255) ** 1.24))
     expect(light?.slice(pixel, pixel + 3)).not.toEqual(dark?.slice(pixel, pixel + 3))
     expect(view.readSpectrum).toHaveBeenCalledTimes(1)
   })
