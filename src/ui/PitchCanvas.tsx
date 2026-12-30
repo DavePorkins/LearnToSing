@@ -306,6 +306,20 @@ export function PitchCanvas({
 
     const firstNote = Math.ceil(range.min)
     const lastNote = Math.floor(range.max)
+    // Whisper-soft alternating octave bands make octave boundaries readable across the whole canvas.
+    context.save()
+    const firstOctave = Math.floor(range.min / 12)
+    const lastOctave = Math.floor(range.max / 12)
+    context.fillStyle = theme.lilac
+    context.globalAlpha = resolvedMode === 'light' ? 0.14 : 0.065
+    for (let oct = firstOctave; oct <= lastOctave; oct++) {
+      if (oct % 2 !== 0) continue
+      const yTop = Math.max(top, yFor((oct + 1) * 12))
+      const yBot = Math.min(bottom, yFor(oct * 12))
+      if (yBot > yTop) context.fillRect(left, yTop, width - left - 2, yBot - yTop)
+    }
+    context.restore()
+
     const isGuide = (midi: number) => reference !== undefined &&
       (midi === reference || (octaveAware && (midi - reference) % 12 === 0))
     for (let midi = lastNote; midi >= firstNote; midi--) {
@@ -323,11 +337,13 @@ export function PitchCanvas({
       context.beginPath()
       context.moveTo(left, y)
       context.lineTo(tip, y)
-      context.strokeStyle = guided || inScale ? theme.reference : isC ? theme.border : theme.grid
-      context.globalAlpha = guided && !primary ? 0.60 : !guided && inScale ? 0.34 : 1
+      context.lineWidth = isC && !guided ? 1.5 : 1
+      context.strokeStyle = guided || inScale ? theme.reference : isC ? theme.accent : theme.grid
+      context.globalAlpha = guided && !primary ? 0.60 : !guided && inScale ? 0.34 : isC ? 0.42 : 1
       if (guided && !primary) context.setLineDash([4, 4])
       context.stroke()
       if (guided && !primary) context.setLineDash([])
+      context.lineWidth = 1
       context.globalAlpha = 1
     }
 
@@ -354,25 +370,37 @@ export function PitchCanvas({
 
     const compactLabels = step < 12
     const guidePillH = guideHeight(step)
-    context.font = step < 9.5 ? '600 9px system-ui, sans-serif'
+    const labelFont = step < 9.5 ? '600 9px system-ui, sans-serif'
       : compactLabels ? '600 10px system-ui, sans-serif' : '600 11px system-ui, sans-serif'
+    const octaveFont = step < 9.5 ? '700 9.5px system-ui, sans-serif'
+      : compactLabels ? '700 10.5px system-ui, sans-serif' : '700 11.5px system-ui, sans-serif'
     for (const label of axisLabels(firstNote, lastNote, step, scale, reference, octaveAware)) {
       const y = yFor(label.midi) + label.offsetY
       const text = label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi)
+      context.font = label.isC ? octaveFont : labelFont
       if (label.guided) {
         const w = compactLabels ? context.measureText(text).width + 8 : 36
         pill(context, width - 25 - w / 2, y - guidePillH / 2, w, guidePillH,
           compactLabels ? theme.lilac + '88' : theme.lilac)
-        if (compactLabels) {
-          context.strokeStyle = theme.reference + '55'
-          context.lineWidth = 0.7
+        if (compactLabels || label.isC) {
+          context.strokeStyle = label.isC ? theme.accent : theme.reference + '55'
+          context.lineWidth = label.isC ? 1.15 : 0.7
           context.stroke()
           context.lineWidth = 1
         }
+      } else if (label.isC) {
+        const h = Math.max(12, Math.min(17, guidePillH))
+        const w = Math.max(28, context.measureText(text).width + 10)
+        pill(context, width - 25 - w / 2, y - h / 2, w, h, theme.surface)
+        context.strokeStyle = theme.accent + '88'
+        context.lineWidth = 1.1
+        context.stroke()
+        context.lineWidth = 1
       } else if (label.inScale && !compactLabels) {
         pill(context, width - 43, y - 7, 36, 14, theme.lilac)
       }
-      context.fillStyle = label.guided || label.inScale ? theme.text : theme.muted
+      context.fillStyle = label.isC && !label.guided ? theme.accent
+        : label.guided || label.inScale ? theme.text : theme.muted
       context.fillText(text, width - 25, y)
     }
     context.font = '600 11px system-ui, sans-serif'
@@ -588,7 +616,8 @@ export function PitchCanvas({
         context.setLineDash([])
       }
       context.globalAlpha = 1
-      drawHead(context, hx, hy, 5.5, 0.9, theme.accent)
+      const padColor = colorFor(held.morph)
+      drawHead(context, hx, hy, 5.5 + held.motion * 3.5, Math.min(1, 0.72 + held.morph * 0.2 + held.motion * 0.35), padColor)
       const noteText = settings.tuning === '12-edo' || settings.tuning === 'ribbon'
         ? copy.note(Math.round(held.midi))
         : formatMicrotonalNote(held.midi, settings.tuning, settings.notation, settings.tuningRootMidi).replace(/\s*[+−-]\d+\s*ct$/, '')

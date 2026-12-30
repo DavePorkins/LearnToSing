@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { padHarmonicLevels } from '../src/audio/padTimbre'
+import { padFilterProfile, padHarmonicLevels } from '../src/audio/padTimbre'
 import { timbres } from '../src/audio/synth'
 const rms = (values: number[]) => Math.sqrt(values.reduce((sum,v) => sum + v*v,0))
 describe('continuous additive pad morph', () => {
@@ -17,5 +17,16 @@ describe('continuous additive pad morph', () => {
     expect(low[1]).toBeGreaterThan(.25)
     expect(low[2]).toBeGreaterThan(.2)
     expect(rms(low)).toBeCloseTo(1.16)
+  })
+  it('dramatically opens filter cutoff, saw richness and motion bloom from left to right and when sliding', () => {
+    const leftStill = padFilterProfile(60, 0, 0, 'warmPiano')
+    const rightStill = padFilterProfile(60, 1, 0, 'warmPiano')
+    const leftMoving = padFilterProfile(60, 0.25, 0.85, 'warmPiano')
+    expect(leftStill.sawGain).toBe(0)
+    expect(rightStill.sawGain).toBeGreaterThan(0.3)
+    expect(rightStill.cutoff / leftStill.cutoff).toBeGreaterThan(6)
+    expect(leftMoving.cutoff).toBeGreaterThan(leftStill.cutoff * 2)
+    expect(leftMoving.q).toBeGreaterThan(leftStill.q + 1.5)
+    expect(leftMoving.motionLift).toBeGreaterThan(1.15)
   })
 })

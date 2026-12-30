@@ -1,5 +1,5 @@
 import { midiToHz } from './pitchMath'
-import { normalizeMorph, padHarmonicLevels } from './padTimbre'
+import { normalizeMorph, padFilterProfile, padHarmonicLevels } from './padTimbre'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
@@ -15,6 +15,7 @@ interface Voice {
   readonly level: number
   readonly morph?: number
   setMorph(morph: number): void
+  setMotion(motion: number): void
   setLevel(level: number): void
   pitchAt(at: number): number
   soundsAt(at: number): boolean
@@ -89,6 +90,7 @@ function registerLevel(midi: number) {
 
 export class ReferenceSynth {
   private readonly output: GainNode
+  private readonly padSpace?: GainNode
   private readonly bassHarmonics: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
@@ -121,6 +123,31 @@ export class ReferenceSynth {
     // Keep single notes clean and loud while preventing chord clipping.
     headroom.gain.value = 0.94
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
+    // Subtle diffused studio air on Pad voices only (keeps Piano & Trainer speaker probes dry and phase-exact).
+    if (typeof context.createDelay === 'function') {
+      const send = context.createGain()
+      send.gain.value = 0.2
+      const damp = context.createBiquadFilter()
+      damp.type = 'lowpass'
+      damp.frequency.value = 2400
+      damp.Q.value = 0.5
+      const delayA = context.createDelay(0.1)
+      delayA.delayTime.value = 0.023
+      const delayB = context.createDelay(0.1)
+      delayB.delayTime.value = 0.037
+      const feedbackA = context.createGain()
+      feedbackA.gain.value = 0.22
+      const feedbackB = context.createGain()
+      feedbackB.gain.value = 0.18
+      send.connect(damp)
+      damp.connect(delayA)
+      damp.connect(delayB)
+      delayA.connect(feedbackA).connect(delayB)
+      delayB.connect(feedbackB).connect(damp)
+      delayA.connect(this.output)
+      delayB.connect(this.output)
+      this.padSpace = send
+    }
   }
 
   setVolume(volume: number) {
@@ -190,6 +217,10 @@ export class ReferenceSynth {
 
   updateVoiceMorph(id: string, morph: number) {
     this.voices.get(id)?.voice.setMorph(morph)
+  }
+
+  updateVoiceMotion(id: string, motion: number) {
+    this.voices.get(id)?.voice.setMotion(motion)
   }
 
   noteOff(midi: number, id = String(midi)) {
@@ -312,7 +343,8 @@ export class ReferenceSynth {
     const frequency = midiToHz(midi)
     const isPad = morph !== undefined
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
-    const attackTime = attack ?? (isPad ? .018 : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
+    let motionValue = 0
+    const attackTime = attack ?? (isPad ? .022 : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
     const amplitude = isPad ? .74 : activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -324,11 +356,14 @@ export class ReferenceSynth {
     envelope.gain.setValueAtTime(0, rampStart)
     envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
     if (pianoDecay) envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
-    const filter = !isPad && !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
+    const padProfile = isPad ? padFilterProfile(midi, morphValue!, motionValue, timbre) : undefined
+    const filter = isPad
+      ? this.context.createBiquadFilter()
+      : !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
-      filter.frequency.value = Math.max(650, frequency * 2.4)
-      filter.Q.value = 0.4
+      filter.frequency.value = padProfile ? padProfile.cutoff : Math.max(650, frequency * 2.4)
+      filter.Q.value = padProfile ? padProfile.q : 0.4
       filter.connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -340,8 +375,9 @@ export class ReferenceSynth {
     registerGain.gain.setValueAtTime(registerFrom, now)
     const expression = this.context.createGain()
     let voiceLevel = Math.max(0, Math.min(1, level))
-    expression.gain.value = voiceLevel
+    expression.gain.value = voiceLevel * (padProfile?.motionLift ?? 1)
     envelope.connect(releaseGate).connect(registerGain).connect(expression).connect(this.output)
+    if (isPad && this.padSpace) expression.connect(this.padSpace)
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
     const evenBus = activeSustain ? this.context.createGain() : undefined
@@ -357,6 +393,15 @@ export class ReferenceSynth {
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
       return { oscillator, gain }
     })
+    // Warm, subtly detuned sawtooth companion gives Pad morph rich analog body on the right half.
+    const padSaw = isPad ? this.context.createOscillator() : undefined
+    const padSawGain = isPad ? this.context.createGain() : undefined
+    if (padSaw && padSawGain && padProfile) {
+      padSaw.type = 'sawtooth'
+      padSaw.frequency.value = frequency * 1.00318
+      padSawGain.gain.value = padProfile.sawGain
+      padSaw.connect(padSawGain).connect(filter ?? envelope)
+    }
     const bass = isPad || activeSustain ? undefined : this.context.createOscillator()
     const bassMix = bass ? this.context.createGain() : undefined
     if (bass && bassMix) {
@@ -366,13 +411,14 @@ export class ReferenceSynth {
     }
     let bassFrom = bassLevel(midi)
     let bassTarget = bassFrom
-    let cutoffFrom = Math.max(650, frequency * 2.4)
+    let cutoffFrom = padProfile ? padProfile.cutoff : Math.max(650, frequency * 2.4)
     let cutoffTarget = cutoffFrom
     if (bassMix) {
       bassMix.gain.value = bassFrom
       bassMix.gain.setValueAtTime(bassFrom, now)
     }
     const oscillators = partials.map(({ oscillator }) => oscillator)
+    if (padSaw) oscillators.push(padSaw)
     if (bass) oscillators.push(bass)
     for (const oscillator of oscillators) {
       oscillator.detune.setValueAtTime(0, now)
@@ -392,6 +438,19 @@ export class ReferenceSynth {
       return glideTimeConstant > 0 ? -Math.expm1(-elapsed / glideTimeConstant) : elapsed / (glideEnd - glideStart)
     }
     const detuneAt = (at: number) => glideFrom + (glideTarget - glideFrom) * glideProgress(at)
+    const applyPadSculpt = (targetMidi: number, at: number, tau = 0.025) => {
+      if (!isPad || morphValue === undefined) return
+      const levels = padHarmonicLevels(targetMidi, morphValue, timbre)
+      for (let i = 0; i < partials.length; i++) partials[i].gain.gain.setTargetAtTime(levels[i], at, tau)
+      const profile = padFilterProfile(targetMidi, morphValue, motionValue, timbre)
+      if (filter) {
+        cutoffFrom = cutoffTarget = profile.cutoff
+        filter.frequency.setTargetAtTime(profile.cutoff, at, tau)
+        filter.Q.setTargetAtTime(profile.q, at, tau)
+      }
+      if (padSawGain) padSawGain.gain.setTargetAtTime(profile.sawGain, at, tau)
+      expression.gain.setTargetAtTime(Math.min(1.25, voiceLevel * profile.motionLift), at, tau)
+    }
     const voice: Voice = {
       id: referenceId, oddBus,
       get midi() { return midi + glideTarget / 100 },
@@ -403,13 +462,18 @@ export class ReferenceSynth {
       setMorph: value => {
         if (!isPad) return
         morphValue = normalizeMorph(value)
-        const levels = padHarmonicLevels(voice.midi, morphValue, timbre)
-        const at = this.context.currentTime
-        for (let i=0; i<partials.length; i++) partials[i].gain.gain.setTargetAtTime(levels[i], at, .025)
+        applyPadSculpt(voice.midi, this.context.currentTime, 0.025)
+      },
+      setMotion: value => {
+        if (!isPad) return
+        motionValue = normalizeMorph(value)
+        applyPadSculpt(voice.midi, this.context.currentTime, 0.04)
       },
       setLevel: value => {
         voiceLevel = Math.max(0, Math.min(1, value))
-        expression.gain.setTargetAtTime(voiceLevel, this.context.currentTime, volumeSmoothing)
+        const lift = isPad && morphValue !== undefined
+          ? padFilterProfile(voice.midi, morphValue, motionValue, timbre).motionLift : 1
+        expression.gain.setTargetAtTime(Math.min(1.25, voiceLevel * lift), this.context.currentTime, volumeSmoothing)
       },
       pitchAt: at => midi + detuneAt(at) / 100,
       soundsAt: at => at >= now && at < stopAt,
@@ -426,15 +490,16 @@ export class ReferenceSynth {
         const progress = glideProgress(at)
         const targetHz = midiToHz(target)
         if (isPad && morphValue !== undefined) {
-          const levels = padHarmonicLevels(target, morphValue, timbre)
-          for (let i=0; i<partials.length; i++) partials[i].gain.gain.setTargetAtTime(levels[i], at, .025)
+          applyPadSculpt(target, at, 0.025)
         }
         bassFrom += (bassTarget - bassFrom) * progress
         bassTarget = bassLevel(target)
         registerFrom += (registerTarget - registerFrom) * progress
         registerTarget = registerLevel(target)
         cutoffFrom += (cutoffTarget - cutoffFrom) * progress
-        cutoffTarget = Math.max(650, targetHz * 2.4)
+        cutoffTarget = isPad && morphValue !== undefined
+          ? padFilterProfile(target, morphValue, motionValue, timbre).cutoff
+          : Math.max(650, targetHz * 2.4)
         glideFrom = detuneAt(at)
         glideTarget = (target - midi) * 100
         glideStart = at
@@ -451,7 +516,7 @@ export class ReferenceSynth {
         }
         if (bassMix) retarget(bassMix.gain, bassFrom, bassTarget)
         retarget(registerGain.gain, registerFrom, registerTarget)
-        if (filter) retarget(filter.frequency, cutoffFrom, cutoffTarget)
+        if (filter && !isPad) retarget(filter.frequency, cutoffFrom, cutoffTarget)
         for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget)
         voice.reportReference()
       },
@@ -473,6 +538,7 @@ export class ReferenceSynth {
     partials[0].oscillator.onended = () => {
       for (const oscillator of oscillators) oscillator.disconnect()
       for (const { gain } of partials) gain.disconnect()
+      padSawGain?.disconnect()
       bassMix?.disconnect()
       oddBus?.disconnect()
       evenBus?.disconnect()

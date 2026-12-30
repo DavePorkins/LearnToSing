@@ -165,7 +165,7 @@ export function App() {
               ? <path d="M3 9h6V3m12 6h-6V3M3 15h6v6M21 15h-6v6" />
               : <path d="M9 3H3v6m12-6h6v6M3 15v6h6M15 21h6v-6" />}</HeaderIcon>
           </button>
-          {refresh}
+          <span className={'header-refresh' + (updateReady ? ' is-ready' : '')}>{refresh}</span>
         </div>
       </div>
       <nav className="tabs" aria-label={t.nav}>

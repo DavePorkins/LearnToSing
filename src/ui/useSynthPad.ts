@@ -5,6 +5,9 @@ import type { LivePlot } from './usePitchGestures'
 import type { PitchView } from './pitchView'
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
+const pitchDeadbandPx = 2.2
+const motionDecayMs = 220
+
 export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {
   const pitch = clamp((bounds.bottom - y) / (bounds.bottom - bounds.top))
   const level = clamp((x - bounds.left) / (bounds.tip - bounds.left))
@@ -16,7 +19,8 @@ export function padMixLevel(level: number, voices: number) {
 }
 
 export interface PadTouch {
-  x: number; y: number; midi: number; level: number; morph: number; traceId: number
+  x: number; y: number; midi: number; level: number; morph: number; motion: number; traceId: number
+  anchorY: number; lastX: number; lastY: number; lastTime: number; decayTimer?: number
   synth?: ReferenceSynth
 }
 
@@ -31,6 +35,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
   function stop(pointer: number) {
     const voice = voices.current.get(pointer)
     if (!voice) return
+    if (voice.decayTimer !== undefined) window.clearTimeout(voice.decayTimer)
     voices.current.delete(pointer)
     voice.synth?.noteOff(voice.midi, id(pointer))
     rebalance()
@@ -62,16 +67,27 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     event.preventDefault()
     stop(event.pointerId)
     event.currentTarget.setPointerCapture(event.pointerId)
-    const voice: PadTouch = { ...point, traceId: ++nextTraceId.current }
+    const now = performance.now()
+    const voice: PadTouch = {
+      ...point, motion: 0.25, traceId: ++nextTraceId.current,
+      anchorY: point.y, lastX: point.x, lastY: point.y, lastTime: now,
+    }
     const pointer = event.pointerId
     voices.current.set(pointer, voice)
     rebalance()
+    voice.decayTimer = window.setTimeout(() => {
+      voice.decayTimer = undefined
+      if (voices.current.get(pointer) !== voice) return
+      voice.motion = 0
+      voice.synth?.updateVoiceMotion(id(pointer), 0)
+    }, motionDecayMs)
     // Invoke resume directly in the user gesture. A released or replaced
     // pointer must never start a voice after the asynchronous resume arrives.
     void getSynth().then(synth => {
       if (!synth || voices.current.get(pointer) !== voice) return
       voice.synth = synth
       synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size), voice.morph)
+      if (voice.motion > 0) synth.updateVoiceMotion(id(pointer), voice.motion)
     })
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -79,9 +95,35 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     const result = position(event)
     if (!voice || !result) return
     event.preventDefault()
-    Object.assign(voice, result.point)
-    voice.synth?.updateVoicePitch(id(event.pointerId), voice.midi)
+    const now = performance.now()
+    const dt = Math.max(0.008, (now - voice.lastTime) / 1000)
+    const dist = Math.hypot(result.point.x - voice.lastX, result.point.y - voice.lastY)
+    const speed = dist / dt
+    const targetMotion = clamp((speed - 25) / 520)
+    voice.motion = Math.max(targetMotion, voice.motion * Math.exp(-dt / 0.14))
+    voice.lastX = result.point.x
+    voice.lastY = result.point.y
+    voice.lastTime = now
+    voice.x = result.point.x
+    voice.morph = result.point.morph
+    // Ignore tiny resting-finger micro-jitter so sustained pad notes never wobble,
+    // while keeping intentional slides continuous and immediate.
+    if (Math.abs(result.point.y - voice.anchorY) >= pitchDeadbandPx) {
+      voice.anchorY = result.point.y
+      voice.y = result.point.y
+      voice.midi = result.point.midi
+      voice.synth?.updateVoicePitch(id(event.pointerId), voice.midi)
+    }
     voice.synth?.updateVoiceMorph(id(event.pointerId), voice.morph)
+    voice.synth?.updateVoiceMotion(id(event.pointerId), voice.motion)
+    if (voice.decayTimer !== undefined) window.clearTimeout(voice.decayTimer)
+    const pointer = event.pointerId
+    voice.decayTimer = window.setTimeout(() => {
+      voice.decayTimer = undefined
+      if (voices.current.get(pointer) !== voice) return
+      voice.motion = 0
+      voice.synth?.updateVoiceMotion(id(pointer), 0)
+    }, motionDecayMs)
   }
   const up = (event: PointerEvent<HTMLCanvasElement>) => stop(event.pointerId)
   return { voices, handlers: {

@@ -388,4 +388,24 @@ describe('pad expression', () => {
     const droneRelease = nodes.createGain.mock.results[beforeDrone + 1].value.gain
     expect(droneRelease.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, expect.closeTo(6.055, 6))
   })
+
+  it('sweeps pad filter cutoff, saw companion and motion bloom cleanly without affecting piano voices', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('warmPiano')
+    const filterBefore = nodes.createBiquadFilter.mock.results.length
+    synth.noteOn(60, 'pad-morph', true, 0.9, 0)
+    const padFilter = nodes.createBiquadFilter.mock.results[filterBefore].value
+    const initialCutoff = padFilter.frequency.value
+    time.currentTime = 0.1
+    synth.updateVoiceMorph('pad-morph', 1)
+    const brightCutoff = padFilter.frequency.setTargetAtTime.mock.lastCall![0]
+    expect(brightCutoff).toBeGreaterThan(initialCutoff * 5)
+    time.currentTime = 0.2
+    synth.updateVoiceMotion('pad-morph', 0.9)
+    const movingCutoff = padFilter.frequency.setTargetAtTime.mock.lastCall![0]
+    expect(movingCutoff).toBeGreaterThan(brightCutoff)
+    expect(synth.soundingMidi(60, 0.25)).toBe(60)
+    synth.noteOff(60, 'pad-morph')
+  })
 })
