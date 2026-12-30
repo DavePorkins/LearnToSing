@@ -215,7 +215,7 @@ describe('reference synth transitions', () => {
       expect(nodes.createOscillator.mock.results[0].value.frequency.value).toBeCloseTo(midiToHz(midi))
       expect(synth.soundingMidi(midi, 0.03)).toBe(midi)
       const bassMix = nodes.createGain.mock.results.at(-1)?.value.gain
-      if (midi === 12) expect(bassMix?.setValueAtTime).toHaveBeenCalledWith(0.6, 0)
+      if (midi === 12) expect(bassMix?.setValueAtTime).toHaveBeenCalledWith(0.85, 0)
       if (midi === 95) expect(bassMix?.setValueAtTime).toHaveBeenCalledWith(0, 0)
     }
     expect(nodes.createBiquadFilter.mock.results[0].value.type).toBe('highpass')
@@ -236,9 +236,10 @@ describe('reference synth transitions', () => {
       return { db: 20 * Math.log10(register.setValueAtTime.mock.lastCall![0]), bass: bass.setValueAtTime.mock.lastCall![0] }
     }
 
-    expect(levels(36).bass).toBeCloseTo(0.6)
+    expect(levels(36).bass).toBeCloseTo(0.85)
     expect(levels(47).bass).toBeGreaterThan(0.15)
-    expect(levels(48).bass).toBe(0)
+    expect(levels(48).bass).toBeGreaterThan(0.3)
+    expect(levels(54).bass).toBe(0)
     expect([60, 72, 84, 95].map(midi => levels(midi).db)).toEqual([
       0, expect.closeTo(-3.4), expect.closeTo(-6.8), expect.closeTo(-8.5),
     ])
@@ -262,7 +263,7 @@ describe('reference synth transitions', () => {
     time.currentTime = 0.3
     synth.startDrone(95, undefined, 'trainer')
     const oldRelease = nodes.createGain.mock.results[3].value.gain
-    const newEnvelope = nodes.createGain.mock.results[7].value.gain
+    const newEnvelope = nodes.createGain.mock.results[8].value.gain
     expect(oldRelease.cancelAndHoldAtTime).toHaveBeenCalledWith(0.3)
     expect(oldRelease.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.355)
     expect(first.stop).toHaveBeenCalledWith(0.356)
@@ -338,5 +339,27 @@ describe('speaker trainer sustain', () => {
     expect(nodes.createOscillator).toHaveBeenCalledTimes(4)
     synth.stopDrone('trainer')
     expect(synth.scheduleProbe(kind)).toBeUndefined()
+  })
+})
+
+describe('pad expression', () => {
+  it('changes only the chosen voice and preserves expression when changing timbre', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('sine')
+    synth.noteOn(60, 'pad-a', true, 0.2)
+    synth.noteOn(67, 'pad-b', true, 0.6)
+    const first = nodes.createGain.mock.results[5].value.gain
+    const second = nodes.createGain.mock.results[11].value.gain
+    expect(first.value).toBe(0.2)
+    expect(second.value).toBe(0.6)
+    time.currentTime = 0.1
+    synth.updateVoiceLevel('pad-a', 0.9)
+    expect(first.setTargetAtTime).toHaveBeenLastCalledWith(0.9, 0.1, 0.015)
+    expect(second.setTargetAtTime).not.toHaveBeenCalled()
+    synth.setTimbre('organ')
+    expect(nodes.createGain.mock.results.some(({ value }) => value.gain.value === 0.9)).toBe(true)
+    synth.noteOff(60, 'pad-a')
+    expect(synth.soundingMidi(60, 0.3)).toBe(67)
   })
 })

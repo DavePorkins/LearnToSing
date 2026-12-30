@@ -120,3 +120,25 @@
 10. **Polyphone Musik über Raummikrofon:** Die Marker zeigen stabile Tonhöhenkandidaten. Stimmen und Instrumente können sich überlagern und gemeinsame Obertöne haben. Besonders Oktaven, Hall und dichte Akkorde bleiben mehrdeutig. Die App isoliert keine Gesangsspur.
 
 11. **Auto-Level und Kalibrierung:** Die Anhebung kann ab Peak 0,004 starten. Wechsel zwischen Musik und Gesang setzen den Boost zurück. Beim zehnsekündigen Mikrofoncheck wird er nach einer kurzen Einschwingphase bei 0 dB gehalten. Der Leveler wirkt weiterhin vor Analyse und Aufnahme.
+
+### Synth-Pad / Performance-Modus (29.12.2026)
+- `AUD-20` **Spielbares Live-Spektrogramm** — experiment: bestehendes Studio ist direkt ein polyphones Spielfeld, sofortiger Einsatz, stufenloses Glissando auf Y, moderat modulierte Lautstärke auf X. Notenleiste rechts: 1-Finger-Pan und 2-Finger-Pinch unabhängig von gespielten Stimmen. Klavier einklappbar. Zeitspanne im BPM-Menü; keine dauerhaften Slider.
+- `AUD-21` **Interne Synth-Spur (unabhängig vom Mikrofon)** — partial: laufende visuelle Synth-Tonspur direkt aus Touch-Events, unabhängig vom Mikrofon; noch kein gespeicherter Event-Track. Geplant: timestamped note-on/off, fractional pitch/glide, Lautstärke und Instrument; direktes Rendering/Replay auch mit Kopfhörern, synchron zur lokalen Mikrofonaufnahme. Kein alleiniger MIDI-Note-Export, da kontinuierliche Modulation und polyphone Fingerbewegungen erhalten bleiben sollen.
+- `PLT-11` **Demo/Party-Preset** — planned: Musik-Modus plus Performance-Surface, wenig sichtbare Bedienelemente, jederzeit teilen/QR; bestehendes Studio darf nicht ersetzt werden.
+
+### Live-Studio Iteration v3 (30.12.2026)
+- `AUD-20`: Browser-Vollbild (Fallback: verfügbarer Viewport), direkte Zeitzoom-Kapsel; Standard 3 Sekunden. Synth-Eingabespur standardmäßig verborgen (Lab-Schalter), aktive Soundpunkte bleiben sichtbar. Polyphone Touch-Stimmen teilen ihren Pegel über einen geglätteten Headroom-Faktor; Bass-Obertöne und Sustain leicht angepasst.
+- `AUD-21`: visuelle Synth-Spur optional; Aufnahme/Export noch nicht umgesetzt.
+- Musik-Modus: unabhängige bestätigte Fundamentallinien, Pitch-ID unabhängig von Lead-Rank, nur bei tatsächlichen Beobachtungen; keine künstlichen Brücken über erkannte Lücken. Test anhand synthetischer Akkorde und Frequenzverläufe, kein Nachweis für jedes reale Mikrofon/Room-Mix. Im Gesangsmodus ebenfalls keine Linien über unbestätigte Frames (Training-Scoring unverändert).
+- Testdomain: deaktiviertes SW-Caching, updates automatisch verfügbar; direkte Reparaturseite unter /assets/preview-recovery.html entfernt nur vorhandenen app-spezifischen Cache und SW (Aufnahmen/Einstellungen bleiben). Original-Firebase-Origin behält bestehende Offline-Strategie.
+
+### Live-Studio Iteration v4 (30.12.2026)
+- `AUD-20`: keine getrennte Synth-Surface; vertikale Tonhöhe, horizontales stufenloses Sinus↔Oberton-Morphing bei nahezu konstantem Pegel und polyphonem Headroom. Tiefe Töne behalten den Grundton und erhalten hörbare harmonische Hinweise.
+- Zentrale Settings-Fläche (Mikrofon/Analyse, Klang, Canvas, Aussehen), direkte Mikrofonschaltfläche; Zeitachse mit Wisch-Zoom plus normalem Slider in Settings. BPM nur in optionalem Takt-Raster. Vorherige Kalibrierung und erweiterte Overlays weiterhin erreichbar.
+- Mehrtonerkennung standardmäßig auch im normalen Studio, getrennt von optionalem Musik-Boost; Trainer bleibt Einzelstimmen-Feedback. Bestätigte unabhängige Grundton-IDs werden nicht von einem Wechsel des lautesten Grundtons unterbrochen; echte fehlende Beobachtungen bleiben Lücken. Geräte-/Mikrofontest weiter offen.
+- Auto-Mikrofon nur mit bereits erteilter Browserfreigabe und laufendem AudioContext; sonst erste bewusste Spielflächen-Berührung oder Mikrofontaste. Manueller Mic-Aus-Schalter deaktiviert den Auto-Start, keine automatische Aufnahme. Browser mit blockiertem Autoplay können nicht umgangen werden.
+- Testdomain: sichtbare v4-Kennung; Refresh aus der App räumt ausschließlich den Learn2Sing-Testcache auf, Original-Firebase-Origin unverändert.
+
+## Synth-Pad V5
+- Live-FFT 8192, Prüfung auf Bass-Obertöne und verstärkte Oktaven. Synthetische Tests ersetzen keinen Handytest.
+- Direkte Farbwahl, C-Tipp für Piano-Oktave, stärkerer Klangverlauf. Mikrofon im laufenden Betrieb über Einstellungen steuerbar.

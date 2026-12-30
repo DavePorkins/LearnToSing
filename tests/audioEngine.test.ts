@@ -120,3 +120,25 @@ it('bridges evidence pauses while breaking the trace on echo and silence', () =>
   history.push({ ...frame(1.2), voiceEvidence: 'verifying', rms: 0, peak: 0 }, 1.2)
   expect(history.latest?.breakTrace).toBe(true)
 })
+
+it('does not request new mic permission or instantiate audio on an ungranted automatic entry', async () => {
+  const request = vi.fn()
+  const context = vi.fn()
+  vi.stubGlobal('navigator',{permissions:{query: async()=>({state:'prompt'})}, mediaDevices:{getUserMedia:request}})
+  vi.stubGlobal('AudioContext',context)
+  vi.stubGlobal('document',{hidden:false})
+  expect(await new AudioEngine().startMicIfAlreadyPermitted()).toBe('not-permitted')
+  expect(request).not.toHaveBeenCalled(); expect(context).not.toHaveBeenCalled()
+})
+
+it('does not open a mic stream if a previously granted browser blocks automatic audio startup', async () => {
+  const request = vi.fn()
+  vi.stubGlobal('document',{hidden:false})
+  vi.stubGlobal('navigator',{permissions:{query:async()=>({state:'granted'})}, mediaDevices:{getUserMedia:request}})
+  vi.stubGlobal('AudioContext',class extends EventTarget {
+    state='suspended'
+    createGain(){return {connect:()=>{}}}
+  })
+  expect(await new AudioEngine().startMicIfAlreadyPermitted()).toBe('gesture-needed')
+  expect(request).not.toHaveBeenCalled()
+})

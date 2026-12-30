@@ -19,11 +19,12 @@ interface KeyPress {
 }
 
 export function PianoBar({
-  studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, detectedMidis,
+  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, detectedMidis,
 }: {
   studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
+  octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
 }) {
   const { copy, settings } = studio
@@ -102,6 +103,11 @@ export function PianoBar({
     stopHeld()
   }
 
+  const selectFromRail = useEffectEvent(changeOctave)
+  useEffect(() => {
+    if (octaveRequest) selectFromRail(octaveRequest.octave)
+  }, [octaveRequest])
+
   function changeOctave(value: number) {
     if (value < minPianoOctave || value > maxPianoOctave || value === octave) return
     const nextReference = pianoNoteInOctave(selected, value)
@@ -131,7 +137,6 @@ export function PianoBar({
 
   async function press(midi: number, id: string, discrete = false) {
     if (blocked || keys.current.has(id)) return
-    if (!offline && (studio.mic === 'off' || studio.mic === 'interrupted')) void studio.beginMic()
     studio.setReference(midi)
     onRootChange?.(midi)
     custom?.toggle(midi)

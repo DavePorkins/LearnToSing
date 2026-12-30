@@ -9,10 +9,12 @@ import { Progress } from './Progress'
 import { refreshPwaApp, subscribePwaUpdate } from './pwaUpdate'
 import { ShareModal } from './ShareModal'
 import { Studio } from './Studio'
+import { StudioSettings } from './StudioSettings'
 import { themes, themeSpectrum } from './themes'
 import type { ResolvedMode } from './themes'
 import { useTrainer } from './Trainer'
 import { useStudio } from './useStudio'
+import { useFullscreen } from './useFullscreen'
 import type { Tab } from './useStudio'
 import type { ColorMode, Palette } from '../storage/db'
 
@@ -33,17 +35,19 @@ function HeaderIcon({ children, className }: { children: ReactNode; className?: 
 }
 
 export function App() {
+  const fullscreen = useFullscreen()
   const [tab, setTab] = useState<Tab>('studio')
   const [clip, setClip] = useState<ClipSession>()
   const [clipOpenStatus, setClipOpenStatus] = useState<'loading' | 'failed'>()
   const openingClip = useRef(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [checkOpen, setCheckOpen] = useState(false)
   const [dialog, setDialog] = useState<'info' | 'share'>()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [updateReady, setUpdateReady] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const studio = useStudio(tab, checkOpen)
-  const blocked = checkOpen || paletteOpen || dialog !== undefined
+  const blocked = settingsOpen || checkOpen || paletteOpen || dialog !== undefined
   const trainer = useTrainer(studio, studio.trainerOpen && tab === 'studio' && !blocked && !clip)
   const { settings, copy } = studio
   const { t } = copy
@@ -120,42 +124,37 @@ export function App() {
       <span data-active={settings.language === 'en'}>{t.en}</span>
     </button>
   }
-  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '')}>
+  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '')}>
     <header className="app-header">
       <div className="header-inner">
         <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
-          onClick={() => setDialog('share')}><Logo /><span>{t.app}</span></button>
+          onClick={() => setDialog('share')}><Logo /><span>{t.app}</span>{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v5</small>}</button>
         <div className="header-options">
           <div className="palette-picker" ref={palettePicker}>
-            <button type="button" className="icon-button" ref={paletteToggle} aria-label={t.palette} title={t.palette}
-              aria-expanded={paletteOpen} aria-controls={paletteOpen ? 'theme-palettes' : undefined}
-              onClick={() => setPaletteOpen(value => !value)}>
+            <button type="button" ref={paletteToggle} className="icon-button" aria-label={t.palette}
+              title={t.palette} aria-expanded={paletteOpen} onClick={() => setPaletteOpen(!paletteOpen)}>
               <Swatch palette={settings.palette} mode={studio.resolvedMode} />
             </button>
-            {paletteOpen && <div id="theme-palettes" className="palette-popover" role="group" aria-label={t.palette}>
-              {palettes.map(palette => <button type="button" key={palette} aria-pressed={palette === settings.palette}
-                onClick={() => {
-                  studio.updateSettings({ palette })
-                  setPaletteOpen(false)
-                  paletteToggle.current?.focus()
-                }}><Swatch palette={palette} mode={studio.resolvedMode} /><span>{t.palettes[palette]}</span></button>)}
+            {paletteOpen && <div className="palette-popover">
+              {palettes.map(p => <button type="button" key={p} aria-pressed={settings.palette === p}
+                onClick={() => { studio.updateSettings({palette:p}); setPaletteOpen(false); paletteToggle.current?.focus() }}>
+                <Swatch palette={p} mode={studio.resolvedMode} />{t.palettes[p]}
+              </button>)}
             </div>}
           </div>
-          <button type="button" className="icon-button" aria-label={modeLabel} title={modeLabel}
-            onClick={() => studio.updateSettings({ colorMode: nextMode })}>
-            <HeaderIcon>{modeIcons[settings.colorMode]}</HeaderIcon>
-          </button>
-          {languageToggle('header-preference')}
-          <button type="button" className="icon-button" aria-label={copy.about.info}
-            title={copy.about.info} aria-haspopup="dialog" onClick={() => setDialog('info')}>
-            <HeaderIcon><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></HeaderIcon>
-          </button>
           <button type="button" className="icon-button settings-button" aria-label={t.audioSettings} title={t.audioSettings}
-            onClick={() => { studio.silence(); setCheckOpen(true) }}>
+            onClick={() => { studio.silence(); setSettingsOpen(true) }}>
             <HeaderIcon>
               <path d="M10 3h4l.6 2.5 2 .9 2.3-1.3 2 3.5-1.9 1.8v2.3l1.9 1.8-2 3.5-2.3-1.3-2 .9-.6 2.4h-4l-.6-2.4-2-.9-2.3 1.3-2-3.5L5 12.7v-2.3L3.1 8.6l2-3.5 2.3 1.3 2-.9z" />
               <circle cx="12" cy="11.5" r="3" />
             </HeaderIcon>
+          </button>
+          <button type="button" className="icon-button fullscreen-button" aria-pressed={fullscreen.active}
+            aria-label={fullscreen.active ? t.fullscreenOff : t.fullscreenOn}
+            title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={() => void fullscreen.toggle()}>
+            <HeaderIcon>{fullscreen.active
+              ? <path d="M3 9h6V3m12 6h-6V3M3 15h6v6M21 15h-6v6" />
+              : <path d="M9 3H3v6m12-6h6v6M3 15v6h6M15 21h6v-6" />}</HeaderIcon>
           </button>
           {refresh}
         </div>
@@ -188,6 +187,16 @@ export function App() {
     </main>
     {dialog === 'share' && <ShareModal copy={copy} onClose={() => setDialog(undefined)} />}
     {dialog === 'info' && <InfoModal studio={studio} onClose={() => setDialog(undefined)} />}
+    {settingsOpen && <StudioSettings studio={studio} onClose={() => setSettingsOpen(false)}
+      onAdvanced={() => { setSettingsOpen(false); setCheckOpen(true) }}
+      onInfo={() => { setSettingsOpen(false); setDialog('info') }}
+      onRefresh={() => {
+        setSettingsOpen(false)
+        void studio.prepareRefresh().then(canReload => {
+          if (canReload) return refreshPwaApp()
+          setClip(undefined); setTab('journal')
+        })
+      }} />}
     {checkOpen && <MicCheck studio={studio} trainer={trainer} onClose={() => setCheckOpen(false)} compactPreferences={
       <div className="compact-preferences">
         <div className="compact-palettes" role="group" aria-label={t.palette}>

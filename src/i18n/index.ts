@@ -6,6 +6,15 @@ import { about } from './about'
 export type Language = 'de' | 'en'
 
 const en = {
+  compactInput: 'Listening', compactSound: 'Sound', compactView: 'Canvas', compactLook: 'Appearance',
+  analysisMode: 'Pitch detection', polyphonicMode: 'Multiple notes', voiceMode: 'Single voice',
+  autoMicEntry: 'Start mic when already permitted', autoMicHelp: 'No recording starts automatically. If your browser blocks audio startup, tap the microphone or play the canvas.',
+  advancedSettings: 'Advanced & calibration', extraOverlays: 'Additional analysis overlays',
+  morphHelp: 'Slide up/down for pitch, left/right for pure ↔ rich sound. Drag the time axis to zoom.',
+  beatGrid: 'Tempo grid', versionPreview: 'Test v4', sensitivityMode: 'Music sensitivity',
+  analysisModeHelp: 'Multiple notes for songs and chords; single voice retains the singing feedback.',
+
+  synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
   studio: 'Studio', progress: 'Routine', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Settings', tapMic: 'Tap to start mic', muteMic: 'Mute microphone', unmuteMic: 'Unmute microphone',
@@ -21,7 +30,7 @@ const en = {
   analysisLab: 'Lab', analysisLabTitle: 'Voice analysis overlays',
   analysisHint: 'See the fundamental, overtones and vocal fry for any voice right on the note grid. Best with headphones.',
   analysisLayers: {
-    spectrogram: 'Live Spectrogram',
+    spectrogram: 'Live Spectrogram', synthTrace: 'Synth input trace',
     color: 'Dark ↔ Bright', clarity: 'Clarity & Tone', vibrato: 'Vibrato',
     spectrum: 'Spectrum & Overtones', vowels: 'Vowel Formants (Lab)',
   },
@@ -44,7 +53,7 @@ const en = {
   musicModeToggle: (active: boolean): string => active
     ? 'Music mode on · Switch back to singing mode'
     : 'Music mode (high sensitivity & song melody tracking)',
-  musicModeActive: 'Music · +8 dB · Melody and up to 2 other notes',
+  musicModeActive: 'Music · +8 dB · Melody and up to 3 other notes',
   clipUnsaved: 'Storage failed. Download the clip from Recordings before closing or reloading.',
   retrySave: 'Retry save',
   recordingQuality: 'Recording quality',
@@ -149,6 +158,15 @@ const en = {
 type Copy = typeof en
 
 const de: Copy = {
+  compactInput: 'Zuhören', compactSound: 'Klang', compactView: 'Spielfläche', compactLook: 'Aussehen',
+  analysisMode: 'Tonerkennung', polyphonicMode: 'Mehrere Töne', voiceMode: 'Einzelstimme',
+  autoMicEntry: 'Mikrofon automatisch starten (bei Freigabe)', autoMicHelp: 'Keine automatische Aufnahme. Falls der Browser den Tonstart blockiert, tippe aufs Mikrofon oder die Spielfläche.',
+  advancedSettings: 'Erweitert & Kalibrierung', extraOverlays: 'Weitere Analyse-Overlays',
+  morphHelp: 'Hoch/runter: Tonhöhe. Links/rechts: reiner ↔ voller Klang. Zeitachse ziehen: Zeitzoom.',
+  beatGrid: 'Takt-Raster', versionPreview: 'Test v4', sensitivityMode: 'Musik-Empfindlichkeit',
+  analysisModeHelp: 'Mehrere Töne für Musik und Akkorde; Einzelstimme behält das Gesangsfeedback.',
+
+  synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',
   studio: 'Studio', progress: 'Routine', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
   palettes: { berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint' },
   audioSettings: 'Einstellungen', tapMic: 'Tippen zum Starten', muteMic: 'Mikrofon stummschalten', unmuteMic: 'Mikrofon einschalten',
@@ -165,7 +183,7 @@ const de: Copy = {
   analysisLab: 'Analyse', analysisLabTitle: 'Stimm-Analyse-Overlays',
   analysisHint: 'Grundton, Obertöne und Vocal Fry jeder Stimme direkt im Notenraster sehen. Am besten mit Kopfhörern.',
   analysisLayers: {
-    spectrogram: 'Live-Spektrogramm',
+    spectrogram: 'Live-Spektrogramm', synthTrace: 'Synth-Spur',
     color: 'Hell ↔ Dunkel', clarity: 'Klarheit & Klang', vibrato: 'Vibrato',
     spectrum: 'Spektrum & Obertöne', vowels: 'Vokal-Formanten (Labor)',
   },
