@@ -318,8 +318,8 @@ button.studio-pill.stop-pill::before {
   background: var(--surface); border-radius: 8px; padding: 2px 4px; white-space: nowrap; pointer-events: none;
 }
 @container (max-width: 410px) {
-  .trainer-pill svg, .lab-label { display: none; }
-  .lab-pill { width: 44px; padding-inline: 0; }
+  .trainer-pill svg, .lab-label, .sample-pill-label { display: none; }
+  .lab-pill, .sample-pill { width: 44px; padding-inline: 0; }
   .canvas-controls, .capture-controls { gap: 0; }
   .bpm-pill { padding-inline: .3rem; }
   .record-button, .mic-button { width: 44px; }
@@ -371,6 +371,7 @@ button.studio-pill.stop-pill::before {
 .octave-popover .octave-span-toggle { grid-column: 1 / -1; margin-top: 2px; font-size: .78rem; }
 .hold-button { flex: none; }
 .timbre-select { flex: 0 1 84px; min-width: 44px; }
+.timbre-island > button { width: clamp(32px, 8.6vw, 44px); min-width: 32px; }
 .speaker-pill { flex: none; width: 44px; padding: 0; }
 .octave-island .step-pill { width: 34px; min-width: 34px; }
 .octave-island .current-octave { width: auto; min-width: 44px; padding-inline: 7px; }
@@ -437,9 +438,6 @@ button.studio-pill.stop-pill::before {
 }
 .black-key[data-playing="true"] {
   box-shadow: inset 0 0 0 1.5px var(--surface), 0 2px 6px #0004;
-}
-.clear-pins-pill {
-  position: absolute; z-index: 3; left: 6px; bottom: 26px; font-weight: 700; color: var(--accent);
 }
 .piano-key::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;

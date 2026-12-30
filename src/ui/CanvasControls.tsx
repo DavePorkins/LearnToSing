@@ -5,8 +5,9 @@ import type { Studio } from './useStudio'
 
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
-export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano }: {
+export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode }: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
+  sampleMode: boolean; onToggleSampleMode: () => void
   toolbar: RefObject<HTMLDivElement | null>; importBusy: boolean; onImport: (file: File) => void
 }) {
   const { t } = studio.copy
@@ -24,6 +25,11 @@ export function CanvasControls({ studio, toolbar, importBusy, onImport, pianoOpe
       aria-expanded={studio.trainerOpen} onClick={() => studio.setTrainerOpen(!studio.trainerOpen)}>
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19h16M9 15h11m-6-4h6m-2-4h2M4 15v4m5-8v4" /></svg>
       <span className="trainer-pill-label">{t.trainer}</span>
+    </button>
+    <button type="button" className="studio-pill sample-pill" aria-label={t.liveSample} title={t.liveSampleHint}
+      aria-pressed={sampleMode} onClick={onToggleSampleMode}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 8v5l3 2" /></svg>
+      <span className="sample-pill-label">{t.liveSample}</span>
     </button>
     <div className="capture-controls">
       {!micOn && <button data-mic-toggle type="button" className={'mic-button' + (micOn ? '' : ' mic-muted')} disabled={starting}

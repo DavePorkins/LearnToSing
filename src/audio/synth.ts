@@ -46,12 +46,12 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 
 const harmonics = {
   sine: [1],
-  softPad: [0.78, 0.24, 0.1, 0.035],
-  warmPiano: [0.82, 0.23, 0.13, 0.045],
-  organ: [0.82, 0.22, 0.13, 0.055],
+  softPad: [0.90, 0.06, 0.16, 0.015],
+  warmPiano: [0.84, 0.28, 0.08, 0.02],
+  organ: [0.66, 0.44, 0.30, 0.24],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.72, warmPiano: 0.64, softPad: 0.69, organ: 0.56 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.72, warmPiano: 0.66, softPad: 0.72, organ: 0.50 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -320,8 +320,8 @@ export class ReferenceSynth {
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
     const attackTime = attack ?? (isPad
-      ? (timbre === 'softPad' ? 0.095 : timbre === 'organ' ? 0.012 : timbre === 'warmPiano' ? 0.014 : 0.025)
-      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.085 : minRamp)
+      ? (timbre === 'softPad' ? 0.13 : timbre === 'organ' ? 0.012 : timbre === 'warmPiano' ? 0.014 : 0.025)
+      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.125 : timbre === 'organ' ? 0.012 : minRamp)
     const amplitude = isPad ? .74 : activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -494,7 +494,7 @@ export class ReferenceSynth {
         for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget)
         voice.reportReference()
       },
-      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbreFade) => {
+      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.14 : timbreFade) => {
         const end = at + Math.max(minRelease, fade)
         if (end + stopPadding >= stopAt) return
         // The separate release gain leaves the attack and decay continuous.

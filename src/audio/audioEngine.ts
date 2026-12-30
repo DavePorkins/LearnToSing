@@ -337,7 +337,7 @@ export class AudioEngine {
     for (const resolve of this.snapshots.values()) resolve()
   }
 
-  snapshot(): Promise<PcmSnapshot> {
+  snapshot(maxSeconds?: number): Promise<PcmSnapshot> {
     const port = this.session?.worklet.port
     if (!port) return Promise.reject(new Error('Microphone unavailable'))
     const id = ++this.requestId
@@ -350,7 +350,7 @@ export class AudioEngine {
       }
       const timeout = setTimeout(finish, 2000)
       this.snapshots.set(id, finish)
-      port.postMessage({ type: 'snapshot', id } satisfies PitchCommand)
+      port.postMessage({ type: 'snapshot', id, maxSeconds } satisfies PitchCommand)
     })
   }
 

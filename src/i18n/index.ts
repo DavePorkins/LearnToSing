@@ -14,6 +14,7 @@ const en = {
   beatGrid: 'Tempo grid', versionPreview: 'Test v4', sensitivityMode: 'Music sensitivity',
   twoOctaves: '2 octaves (portrait)', twoOctavesShort: '2 oct.',
   chords: 'Chords', chordKey: 'Key', pickChordKey: 'Tap key…',
+  liveSample: 'Sample', liveSampleHint: 'Live retro-replay & looping: tap spectrogram to replay, drag to scrub, or turn on Hold to pin loops.',
   analysisModeHelp: 'Multiple notes for songs and chords; single voice retains the singing feedback.',
 
   synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
@@ -168,6 +169,7 @@ const de: Copy = {
   beatGrid: 'Takt-Raster', versionPreview: 'Test v4', sensitivityMode: 'Musik-Empfindlichkeit',
   twoOctaves: '2 Oktaven (Hochkant)', twoOctavesShort: '2 Okt.',
   chords: 'Akkorde', chordKey: 'Tonart', pickChordKey: 'Taste tippen…',
+  liveSample: 'Sample', liveSampleHint: 'Live-Replay & Looper: Spektrogramm antippen zum Nachhören, ziehen zum Scrubben, mit Halten Loops pinnen.',
   analysisModeHelp: 'Mehrere Töne für Musik und Akkorde; Einzelstimme behält das Gesangsfeedback.',
 
   synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',

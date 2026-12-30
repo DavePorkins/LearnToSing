@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest'
+import { computeSampleGain, extractCrossfadedLoop, LiveSampler } from '../src/audio/liveSampler'
+import { fakeContext } from './fakeContext'
+
+function sineBuffer(seconds: number, sampleRate = 48000, amp = 0.25) {
+  const out = new Float32Array(Math.round(seconds * sampleRate))
+  for (let i = 0; i < out.length; i++) out[i] = amp * Math.sin(2 * Math.PI * 220 * i / sampleRate)
+  return out
+}
+
+function samplerContext() {
+  const base = fakeContext()
+  const sources: Array<{ buffer: unknown; loop: boolean; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; onended?: () => void }> = []
+  const ctx = Object.assign(base.context, {
+    createBuffer(_channels: number, length: number, sampleRate: number) {
+      const data = new Float32Array(length)
+      return { length, sampleRate, getChannelData: () => data }
+    },
+    createBufferSource() {
+      const src = {
+        buffer: undefined as unknown,
+        loop: false,
+        connect<T>(next: T) { return next },
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        onended: undefined as (() => void) | undefined,
+      }
+      sources.push(src)
+      return src
+    },
+  })
+  return { ...base, context: ctx, sources }
+}
+
+describe('live retro-sampler math', () => {
+  it('lifts quiet captures toward listening level without clipping loud peaks or boosting silence', () => {
+    expect(computeSampleGain(new Float32Array(128))).toBe(1)
+    expect(computeSampleGain(sineBuffer(0.1, 16000, 0.1))).toBeCloseTo(6.3, 2)
+    expect(computeSampleGain(sineBuffer(0.1, 16000, 0.36))).toBeCloseTo(2.0, 2)
+    expect(computeSampleGain(sineBuffer(0.1, 16000, 1.0))).toBeCloseTo(0.92, 2)
+  })
+
+  it('extracts a click-free crossfaded loop with smooth seam continuity', () => {
+    const raw = new Float32Array(1000)
+    for (let i = 0; i < 500; i++) raw[i] = 0.2
+    for (let i = 500; i < 1000; i++) raw[i] = 0.8
+    const looped = extractCrossfadedLoop(raw, 0, 1000, 100)
+    expect(looped.length).toBe(900)
+    // Seam blends from tail (0.8) smoothly into head (0.2)
+    expect(looped[0]).toBeCloseTo(0.8, 3)
+    expect(looped[99]).toBeCloseTo(0.2, 1)
+  })
+})
+
+describe('LiveSampler playback, scrub & multi-layer looping', () => {
+  it('replays from a retroactive timestamp, scrubs cleanly, and pins/clears multiple loops', () => {
+    const { context, sources } = samplerContext()
+    const sampler = new LiveSampler(context)
+    const pcm = sineBuffer(4, 16000, 0.2)
+    sampler.loadTimeline(pcm, 16000, 10000)
+
+    const replay = sampler.playReplay(7500, 10000)
+    expect(replay).toBeDefined()
+    expect(replay!.startMs).toBeCloseTo(7500, 0)
+    expect(sources).toHaveLength(1)
+    expect(sources[0].start).toHaveBeenCalledTimes(1)
+    expect(sampler.activeState(10500).replayTimeMs).toBeCloseTo(8000, 0)
+
+    sampler.scrubAt(8200, -1, 10600)
+    expect(sources).toHaveLength(2)
+
+    const loop1 = sampler.addLoop(7000, 8200, 10700)
+    const loop2 = sampler.addLoop(8400, 9600, 10800)
+    expect(loop1).toBeDefined()
+    expect(loop2).toBeDefined()
+    expect(sampler.loopCount).toBe(2)
+    expect(sources[2].loop).toBe(true)
+    expect(sources[3].loop).toBe(true)
+    expect(sampler.activeState(11000).loops).toHaveLength(2)
+
+    sampler.removeLoop(loop1!.id)
+    expect(sampler.loopCount).toBe(1)
+    sampler.clearLoops()
+    expect(sampler.loopCount).toBe(0)
+  })
+})

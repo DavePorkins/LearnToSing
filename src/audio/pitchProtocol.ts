@@ -48,7 +48,7 @@ export interface PcmSnapshot {
   sampleRate: number
 }
 
-export type PitchCommand = { type: 'snapshot'; id: number } | { type: 'record-start' | 'record-stop' }
+export type PitchCommand = { type: 'snapshot'; id: number; maxSeconds?: number } | { type: 'record-start' | 'record-stop' }
   | { type: 'reference-filter'; mode: ReferenceFilter; reset?: boolean }
   | ({ type: 'reference-probe' } & AcousticProbe)
   | ({ type: 'reference-tone' } & ReferenceTone)

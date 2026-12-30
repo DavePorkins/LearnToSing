@@ -21,6 +21,7 @@ import type { PitchView, ZoomMode } from './pitchView'
 import { LiveSpectrogram } from './spectrogram'
 import { usePitchRail } from './usePitchRail'
 import { SynthTrace } from './synthTrace'
+import { useLiveSampler } from './useLiveSampler'
 import { useSynthPad } from './useSynthPad'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
@@ -138,8 +139,10 @@ export function PitchCanvas({
     if (zoom !== 'manual') studio.setZoom('manual')
   }
 
+  const [sampleMode, setSampleMode] = useState(false)
   const enabled = visible && !padBlocked
-  const pad = useSynthPad(enabled, plot, pitchView, studio.getSynth, padHold)
+  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold)
+  const sampler = useLiveSampler(enabled && sampleMode, plot, studio, padHold)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled)
 
@@ -356,12 +359,6 @@ export function PitchCanvas({
 
     if (showSpectrogram) {
       spectrogram.current?.draw(context, { left, tip, top, bottom }, range, now, duration)
-      const fadeW = Math.min(26, tip - left)
-      const edgeFade = context.createLinearGradient(left, 0, left + fadeW, 0)
-      edgeFade.addColorStop(0, theme.canvas)
-      edgeFade.addColorStop(1, theme.canvas + '00')
-      context.fillStyle = edgeFade
-      context.fillRect(left, top, fadeW, bottom - top)
     }
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
@@ -722,6 +719,80 @@ export function PitchCanvas({
       }
       context.restore()
     }
+    // Live Retro-Sampler overlay: pinned loop regions, offscreen loop chips, drag selection & playhead.
+    if (sampleMode) {
+      const sampleState = sampler.drawState(now)
+      const rawXFor = (time: number) => tip + ((time - now) * (tip - left)) / duration
+      context.save()
+      let offscreenIdx = 0
+      for (const [idx, loop] of sampleState.loops.entries()) {
+        const raw1 = rawXFor(loop.startMs)
+        const raw2 = rawXFor(loop.endMs)
+        if (raw2 < left + 8) {
+          const chipX = left + 8
+          const chipY = top + 8 + offscreenIdx * 28
+          pill(context, chipX, chipY, 58, 22, theme.accent)
+          context.fillStyle = theme.accentText
+          context.font = '700 11px system-ui, sans-serif'
+          context.textAlign = 'center'
+          context.textBaseline = 'middle'
+          context.fillText(`↺ #${idx + 1}`, chipX + 29, chipY + 11)
+          offscreenIdx++
+          continue
+        }
+        const x1 = Math.max(left, raw1)
+        const x2 = Math.min(tip, raw2)
+        if (x2 > x1) {
+          context.fillStyle = theme.accent
+          context.globalAlpha = 0.14
+          context.fillRect(x1, top, x2 - x1, bottom - top)
+          context.globalAlpha = 0.8
+          context.strokeStyle = theme.accent
+          context.lineWidth = 1.5
+          context.strokeRect(x1 + 0.5, top + 0.5, Math.max(1, x2 - x1 - 1), bottom - top - 1)
+          const px = rawXFor(loop.playheadMs)
+          if (px >= left && px <= tip) {
+            context.globalAlpha = 0.95
+            context.lineWidth = 2
+            context.beginPath()
+            context.moveTo(px, top)
+            context.lineTo(px, bottom)
+            context.stroke()
+          }
+        }
+      }
+      if (sampleState.selection) {
+        const x1 = Math.max(left, rawXFor(sampleState.selection.startMs))
+        const x2 = Math.min(tip, rawXFor(sampleState.selection.endMs))
+        if (x2 > x1) {
+          context.fillStyle = theme.highlight
+          context.globalAlpha = 0.25
+          context.fillRect(x1, top, x2 - x1, bottom - top)
+          context.globalAlpha = 0.9
+          context.strokeStyle = theme.accent
+          context.setLineDash([4, 3])
+          context.lineWidth = 1.5
+          context.strokeRect(x1 + 0.5, top + 0.5, x2 - x1 - 1, bottom - top - 1)
+          context.setLineDash([])
+        }
+      }
+      const headTime = sampleState.scrubTimeMs ?? sampleState.replayTimeMs
+      if (headTime !== undefined) {
+        const px = Math.max(left, Math.min(tip, rawXFor(headTime)))
+        context.globalAlpha = 0.95
+        context.strokeStyle = theme.accent
+        context.lineWidth = 2.2
+        context.beginPath()
+        context.moveTo(px, top)
+        context.lineTo(px, bottom)
+        context.stroke()
+        context.beginPath()
+        context.arc(px, top + 8, 5, 0, Math.PI * 2)
+        context.fillStyle = theme.accent
+        context.fill()
+      }
+      context.restore()
+    }
     context.save()
     context.font = '600 11px system-ui, sans-serif'
     context.textAlign = 'center'
@@ -769,18 +840,17 @@ export function PitchCanvas({
 
   return <section className="pitch-canvas live-pitch-canvas" aria-label={t.pitchTrace}>
     <canvas ref={canvas} aria-hidden="true"
-      onPointerDown={e => { if (!timeRail.down(e) && !rail.down(e)) pad.handlers.onPointerDown(e) }}
-      onPointerMove={e => { if (timeRail.contains(e)) timeRail.move(e); else if (rail.contains(e)) rail.move(e); else pad.handlers.onPointerMove(e) }}
-      onPointerUp={e => { if (timeRail.contains(e)) timeRail.up(e); else if (rail.contains(e)) rail.up(e); else pad.handlers.onPointerUp(e) }}
-      onPointerCancel={e => { timeRail.up(e); rail.up(e); pad.handlers.onPointerCancel(e) }}
-      onLostPointerCapture={e => { timeRail.up(e); rail.up(e); pad.handlers.onLostPointerCapture(e) }}
+      onPointerDown={e => { if (!timeRail.down(e) && !rail.down(e)) (sampleMode ? sampler.handlers : pad.handlers).onPointerDown(e) }}
+      onPointerMove={e => { if (timeRail.contains(e)) timeRail.move(e); else if (rail.contains(e)) rail.move(e); else (sampleMode ? sampler.handlers : pad.handlers).onPointerMove(e) }}
+      onPointerUp={e => { if (timeRail.contains(e)) timeRail.up(e); else if (rail.contains(e)) rail.up(e); else (sampleMode ? sampler.handlers : pad.handlers).onPointerUp(e) }}
+      onPointerCancel={e => { timeRail.up(e); rail.up(e); sampler.handlers.onPointerCancel(e); pad.handlers.onPointerCancel(e) }}
+      onLostPointerCapture={e => { timeRail.up(e); rail.up(e); sampler.handlers.onLostPointerCapture(e); pad.handlers.onLostPointerCapture(e) }}
       onContextMenu={pad.handlers.onContextMenu} />
     <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
-      pianoOpen={pianoOpen} onTogglePiano={onTogglePiano} />
-    {pad.pinnedCount > 0 && <button type="button" className="studio-pill clear-pins-pill"
-      onClick={pad.clearPinned}>× {pad.pinnedCount}</button>}
+      pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
+      sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)} />
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />

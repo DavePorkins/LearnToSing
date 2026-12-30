@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { diatonicChords, formatChordLabel, identifyChord } from '../audio/chords'
 import type { DiatonicChord, KeyMode } from '../audio/chords'
 import { timbres } from '../audio/synth'
-import type { ReferenceSynth } from '../audio/synth'
+import type { ReferenceSynth, Timbre } from '../audio/synth'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
 import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
 import type { Studio } from './useStudio'
@@ -412,14 +412,14 @@ export function PianoBar({
             return !open
           })
         }}>{liveChord ? liveChord.name : t.chords}</button>
-      <div className="studio-select timbre-select">
-        <select aria-label={t.timbre} title={t.timbre} value={settings.timbre}
-          onChange={event => {
-            studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })
-            event.currentTarget.blur()
-          }}>
-          {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
-        </select>
+      <div className="timbre-island segmented-control" role="group" aria-label={t.timbre}>
+        {timbres.map(value => <button key={value} type="button"
+          aria-pressed={settings.timbre === value}
+          aria-label={t.instruments[value]}
+          title={t.instruments[value]}
+          onClick={() => studio.updateSettings({ timbre: value })}>
+          <TimbreIcon timbre={value} />
+        </button>)}
       </div>
     </div>
     {chordsOpen && <div className="chord-strip" role="group" aria-label={t.chords}>
@@ -455,4 +455,25 @@ export function PianoBar({
         black.map(({ offset, position }) => key(index * 12 + offset, 'black-key', index * 7 + position)))}
     </div>
   </section>
+}
+
+function TimbreIcon({ timbre }: { timbre: Timbre }) {
+  if (timbre === 'warmPiano') {
+    return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M9 5v14M15 5v14" /><path d="M9 5v7M15 5v7" strokeWidth="3.2" />
+    </svg>
+  }
+  if (timbre === 'softPad') {
+    return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M4 15c2.5-4.5 5.5-4.5 8 0s5.5 4.5 8 0" /><path d="M4 9.5c2.5-4 5.5-4 8 0s5.5 4 8 0" opacity=".6" />
+    </svg>
+  }
+  if (timbre === 'organ') {
+    return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M5 19V9M9.5 19V5M14.5 19V7M19 19v-8M3.5 19h17" />
+    </svg>
+  }
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M3 12c2.2-6 4.8-6 7 0s4.8 6 7 0c1-2.5 2-4 4-4" />
+  </svg>
 }

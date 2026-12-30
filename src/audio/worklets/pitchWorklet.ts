@@ -31,7 +31,8 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly discriminator = new VoiceDiscriminator(this.analysisRate, this.analysis.length, this.pitchWindow.length)
   private readonly tones: ReferenceTone[] = []
   private readonly hop = Math.round(sampleRate * 0.016)
-  private readonly pcm = new Float32Array(Math.round(sampleRate * 5))
+  // 20-second rolling PCM ring buffer covers the full 12s live timeline + generous history.
+  private readonly pcm = new Float32Array(Math.round(sampleRate * 20))
   private readonly message: Extract<PitchMessage, { type: 'frame' }> = {
     type: 'frame',
     frame: {
@@ -56,8 +57,11 @@ class PitchWorklet extends AudioWorkletProcessor {
     super()
     this.port.onmessage = ({ data }: MessageEvent<PitchCommand>) => {
       if (data.type === 'snapshot') {
-        const samples = new Float32Array(this.pcmCount)
-        const start = (this.pcmWrite - this.pcmCount + this.pcm.length) % this.pcm.length
+        const limit = data.maxSeconds && data.maxSeconds > 0
+          ? Math.min(this.pcmCount, Math.round(sampleRate * data.maxSeconds))
+          : this.pcmCount
+        const samples = new Float32Array(limit)
+        const start = (this.pcmWrite - limit + this.pcm.length) % this.pcm.length
         const head = Math.min(samples.length, this.pcm.length - start)
         samples.set(this.pcm.subarray(start, start + head))
         samples.set(this.pcm.subarray(0, samples.length - head), head)
