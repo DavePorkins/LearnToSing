@@ -8,7 +8,7 @@ import type { LivePlot } from './usePitchGestures'
 /**
  * Bottom time-axis rail:
  * - Two-finger pinch ALWAYS zooms the time span (2–12 s).
- * - One-finger drag zooms in Live Synth mode, OR scrolls back through 30s history in Sample mode!
+ * - One-finger drag zooms in Live Synth mode, OR pans & freezes the 30s timeline in Sample mode!
  */
 export function useTimeRail(
   plot: RefObject<LivePlot | undefined>,
@@ -16,11 +16,11 @@ export function useTimeRail(
   onTime: (sec: SetStateAction<number>) => void,
   enabled: boolean,
   scrollMode = false,
-  offsetSec = 0,
-  onOffset?: (offset: number) => void,
+  frozenEndMs?: number,
+  onFrozenEnd?: (endMs: number | undefined) => void,
 ) {
   const pointers = useRef(new Map<number, number>())
-  const drag = useRef<{ id: number; x: number; seconds: number; offset: number; moved: boolean } | undefined>(undefined)
+  const drag = useRef<{ id: number; x: number; seconds: number; startEndMs: number; moved: boolean } | undefined>(undefined)
   const pinch = useRef<{ distance: number; seconds: number } | undefined>(undefined)
   const contains = (event: PointerEvent<HTMLCanvasElement>) => pointers.current.has(event.pointerId)
   function down(event: PointerEvent<HTMLCanvasElement>) {
@@ -28,13 +28,14 @@ export function useTimeRail(
     if (!enabled || pointers.current.size >= 2 || !bounds || event.button !== 0) return false
     const rect = event.currentTarget.getBoundingClientRect()
     const x = event.clientX - rect.left, y = event.clientY - rect.top
-    // Generous bottom-edge rail hit area (~36 px) so phone drags grab cleanly without playing bass notes.
+    // Generous bottom-edge rail hit area (~48 px in Sample mode) so phone drags grab cleanly.
     if (x < bounds.left || x > bounds.tip || y < bounds.bottom - 14) return false
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     pointers.current.set(event.pointerId, event.clientX)
     if (pointers.current.size === 1) {
-      drag.current = { id: event.pointerId, x: event.clientX, seconds, offset: offsetSec, moved: false }
+      const now = performance.now()
+      drag.current = { id: event.pointerId, x: event.clientX, seconds, startEndMs: frozenEndMs ?? now, moved: false }
       pinch.current = undefined
     } else {
       const [a, b] = pointers.current.values()
@@ -59,23 +60,21 @@ export function useTimeRail(
     if (!start || !bounds || start.id !== event.pointerId) return
     const deltaX = event.clientX - start.x
     if (Math.abs(deltaX) >= 5) start.moved = true
-    if (scrollMode && onOffset) {
+    if (scrollMode && onFrozenEnd) {
       const width = Math.max(80, bounds.tip - bounds.left)
-      // Dragging right pulls older past history into view; dragging left returns toward live 0 s.
-      const maxOffset = Math.max(0, maxHistorySec - start.seconds)
-      const next = Math.max(0, Math.min(maxOffset, start.offset + (deltaX / width) * start.seconds))
-      onOffset(next)
+      const now = performance.now()
+      const minEnd = now - maxHistorySec * 1000 + start.seconds * 1000
+      // Dragging right pulls older past history into view and freezes the canvas there!
+      const rawEnd = start.startEndMs - (deltaX / width) * start.seconds * 1000
+      if (rawEnd >= now - 80) onFrozenEnd(undefined)
+      else onFrozenEnd(Math.max(minEnd, rawEnd))
       return
     }
     onTime(timeDrag(start.seconds, deltaX))
   }
   function up(event: PointerEvent<HTMLCanvasElement>) {
     if (!pointers.current.delete(event.pointerId)) return
-    if (drag.current?.id === event.pointerId) {
-      // Quick tap on time bar while scrolled back snaps right back to Live 0 s.
-      if (scrollMode && onOffset && !drag.current.moved && offsetSec > 0.1) onOffset(0)
-      drag.current = undefined
-    }
+    if (drag.current?.id === event.pointerId) drag.current = undefined
     if (pointers.current.size < 2) pinch.current = undefined
   }
   useEffect(() => {

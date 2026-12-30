@@ -23,6 +23,7 @@ export function padMixLevel(level: number, voices: number) {
 export interface PadTouch {
   x: number; y: number; midi: number; level: number; morph: number; motion: number; traceId: number
   pinned?: boolean
+  dragging?: boolean
   anchorY: number; lastX: number; lastY: number; lastTime: number; decayTimer?: number
   synth?: ReferenceSynth
 }
@@ -110,6 +111,8 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     if (hold) {
       const existing = findPinnedNear(point.x, point.y, bounds)
       if (existing !== undefined) {
+        const existingVoice = voices.current.get(existing)
+        if (existingVoice) existingVoice.dragging = true
         dragPin.current.set(event.pointerId, { pinId: existing, originX: point.x, originY: point.y, moved: false })
         return
       }
@@ -117,7 +120,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       const pinKey = nextPinId.current--
       const now = performance.now()
       const voice: PadTouch = {
-        ...point, motion: 0.15, traceId: ++nextTraceId.current, pinned: true,
+        ...point, motion: 0.15, traceId: ++nextTraceId.current, pinned: true, dragging: true,
         anchorY: point.y, lastX: point.x, lastY: point.y, lastTime: now,
       }
       voices.current.set(pinKey, voice)
@@ -207,6 +210,8 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     const pinDrag = dragPin.current.get(event.pointerId)
     if (pinDrag) {
       dragPin.current.delete(event.pointerId)
+      const voice = voices.current.get(pinDrag.pinId)
+      if (voice) voice.dragging = false
       if (!pinDrag.moved && event.type === 'pointerup') stop(pinDrag.pinId)
       return
     }

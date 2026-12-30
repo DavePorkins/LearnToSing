@@ -387,7 +387,7 @@ button.studio-pill.stop-pill::before {
 }
 .white-key {
   left: calc(var(--key-position) * 100% / var(--white-keys)); width: calc(100% / var(--white-keys)); height: 100%;
-  background: linear-gradient(var(--oct-tint, var(--lilac)), var(--surface) 78%);
+  background: linear-gradient(var(--oct-top, var(--lilac)) 0%, var(--oct-tint, var(--lilac)) 34%, var(--surface) 92%);
 }
 .black-key {
   left: calc(var(--key-position) * 100% / var(--white-keys)); transform: translateX(-50%); top: 0; z-index: 1;
@@ -806,10 +806,10 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 @media (max-width: 520px) {
   .header-inner { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
   .header-inner .header-options { gap: 0; flex-wrap: nowrap; }
-  .header-inner .header-language { padding: 0; font-size: .72rem; }
-  .header-inner .brand { min-width: 0; gap: .25rem; font-size: .92rem; }
-  .header-inner .brand-mark { width: 24px; height: 24px; }
-  .header-refresh:not(.is-ready) { display: none; }
+  .header-inner .header-options .icon-button { width: clamp(32px, 9.2vw, 42px); min-width: 32px; }
+  .header-inner .header-language { padding: 0; font-size: .72rem; min-width: 34px; }
+  .header-inner .brand { min-width: 0; gap: .22rem; font-size: .88rem; }
+  .header-inner .brand-mark { width: 22px; height: 22px; }
 }
 @media (max-width: 380px) {
   .header-inner { padding-left: max(2px, env(safe-area-inset-left)); padding-right: max(2px, env(safe-area-inset-right)); }
@@ -843,6 +843,11 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .settings-swatch { display: block; width: 18px; height: 18px; border-radius: 50%; margin: auto; }
 .settings-footer { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .preview-version { color: var(--muted); font: 600 .68rem system-ui; margin-inline-start: .2rem; }
+.live-return-pill {
+  position: absolute; z-index: 3; right: 42px; bottom: 6px;
+  min-height: 30px; padding: 0 .6rem; font-size: .74rem; font-weight: 750;
+  color: var(--accentText); background: var(--accent); border-color: var(--accent);
+}
 .canvas-controls { flex-wrap: nowrap; gap: 2px; }
 .canvas-controls .trainer-pill { min-width: 44px; }
 .canvas-controls .capture-controls { gap: 2px; }

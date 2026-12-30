@@ -47,11 +47,11 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 const harmonics = {
   sine: [1],
   softPad: [0.92, 0.05, 0.14, 0.01],
-  warmPiano: [0.86, 0.24, 0.06, 0.015],
+  warmPiano: [0.84, 0.34, 0.14, 0.05],
   organ: [0.64, 0.46, 0.32, 0.26],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.72, warmPiano: 0.68, softPad: 0.72, organ: 0.48 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.72, warmPiano: 0.74, softPad: 0.72, organ: 0.48 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -89,8 +89,54 @@ function registerLevel(midi: number) {
   return 10 ** (-attenuation / 20)
 }
 
+/** Synthesize a velvety 0.42s wooden soundboard / studio room impulse (zero comb resonance). */
+function buildStudioImpulse(context: AudioContext): AudioBuffer {
+  const rate = context.sampleRate || 48000
+  const length = Math.round(rate * 0.42)
+  const buffer = context.createBuffer(2, length, rate)
+  let seed = 0x51a7c3
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return (seed / 0xffffffff) * 2 - 1
+  }
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch)
+    let lp = 0
+    for (let i = 0; i < length; i++) {
+      const t = i / length
+      // Gentle pre-delay swell into smooth exponential studio decay + progressive high-frequency damping.
+      const env = Math.min(1, i / (rate * 0.006)) * Math.exp(-t * 5.8)
+      const alpha = 0.24 - 0.16 * t
+      lp += alpha * (nextRand() - lp)
+      data[i] = lp * env * 0.9
+    }
+  }
+  return buffer
+}
+
+/** Synthesize a subtle 22ms felt-hammer wooden strike impulse for realistic acoustic piano attack. */
+function buildHammerBuffer(context: AudioContext): AudioBuffer {
+  const rate = context.sampleRate || 48000
+  const length = Math.round(rate * 0.022)
+  const buffer = context.createBuffer(1, length, rate)
+  const data = buffer.getChannelData(0)
+  let seed = 0x2b7e15
+  let lp = 0
+  for (let i = 0; i < length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    const white = (seed / 0xffffffff) * 2 - 1
+    lp += 0.32 * (white - lp)
+    const t = i / length
+    const thump = Math.sin(Math.PI * Math.min(1, t * 2.4)) * Math.exp(-t * 6.5)
+    data[i] = (lp * 0.72 + thump * 0.55) * Math.exp(-t * 5.2)
+  }
+  return buffer
+}
+
 export class ReferenceSynth {
   private readonly output: GainNode
+  private readonly reverbSend?: GainNode
+  private readonly hammerBuffer?: AudioBuffer
   private readonly bassHarmonics: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
@@ -123,6 +169,18 @@ export class ReferenceSynth {
     // Keep single notes clean and prevent phone speaker rattle or chord clipping.
     headroom.gain.value = 0.78
     this.output.connect(rumbleFilter).connect(limiter).connect(headroom).connect(destination)
+
+    // Optional studio soundboard convolution + felt-hammer buffer (active in all real browsers; safely skipped in minimal mock contexts).
+    if (typeof context.createConvolver === 'function' && typeof context.createBuffer === 'function'
+      && typeof context.createBufferSource === 'function') {
+      const convolver = context.createConvolver()
+      convolver.buffer = buildStudioImpulse(context)
+      const reverbSend = context.createGain()
+      reverbSend.gain.value = 0.22
+      reverbSend.connect(convolver).connect(limiter)
+      this.reverbSend = reverbSend
+      this.hammerBuffer = buildHammerBuffer(context)
+    }
   }
 
   setVolume(volume: number) {
@@ -320,8 +378,8 @@ export class ReferenceSynth {
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
     const attackTime = attack ?? (isPad
-      ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.008 : 0.022)
-      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.008 : minRamp)
+      ? (timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.005 : 0.022)
+      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.18 : timbre === 'organ' ? 0.010 : timbre === 'warmPiano' ? 0.005 : minRamp)
     const amplitude = isPad ? voiceLevels[timbre] : activeSustain ? 0.56 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -329,15 +387,15 @@ export class ReferenceSynth {
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(0, now)
     // Short silence cushion keeps the ramp starting strictly at 0 even under audio-thread jitter.
-    const rampStart = now + Math.min(0.006, attackTime * 0.35)
+    const rampStart = now + Math.min(0.004, attackTime * 0.35)
     envelope.gain.setValueAtTime(0, rampStart)
     if (timbre === 'warmPiano' && !activeSustain && !attack) {
-      // Felt-grand / Rhodes percussive attack bloom that settles smoothly into warm sustain.
-      envelope.gain.linearRampToValueAtTime(amplitude * 1.24, now + attackTime)
+      // Authentic struck-string grand piano strike peak -> lush singing decay -> warm audible sustain.
+      envelope.gain.linearRampToValueAtTime(amplitude * 1.38, now + attackTime)
       if (pianoDecay) {
         envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
       } else {
-        envelope.gain.setTargetAtTime(amplitude * 0.86, now + attackTime, 0.18)
+        envelope.gain.setTargetAtTime(amplitude * 0.62, now + attackTime, 0.32)
       }
     } else {
       envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
@@ -353,13 +411,13 @@ export class ReferenceSynth {
         filter.frequency.value = padProfile.cutoff
         filter.Q.value = padProfile.q
       } else if (timbre === 'warmPiano') {
-        // Warm felt-piano hammer brightness that opens on strike and mellows naturally.
-        const bright = Math.min(6200, Math.max(1400, frequency * 6.5))
-        const warm = Math.min(3400, Math.max(820, frequency * 3.1))
+        // Real struck piano string opens bright on impact (~7.5x f0) then mellows to warm wood (~2.2x f0).
+        const bright = Math.min(7200, Math.max(1600, frequency * 7.5))
+        const warm = Math.min(2800, Math.max(680, frequency * 2.2))
         filter.frequency.value = bright
         filter.frequency.setValueAtTime(bright, now)
-        filter.frequency.setTargetAtTime(warm, now + 0.01, 0.22)
-        filter.Q.value = 0.5
+        filter.frequency.setTargetAtTime(warm, now + 0.008, 0.34)
+        filter.Q.value = 0.55
       } else {
         filter.frequency.value = Math.max(650, frequency * 2.4)
         filter.Q.value = 0.4
@@ -377,6 +435,25 @@ export class ReferenceSynth {
     let voiceLevel = Math.max(0, Math.min(1, level))
     expression.gain.value = voiceLevel * (padProfile?.motionLift ?? 1)
     envelope.connect(releaseGate).connect(registerGain).connect(expression).connect(this.output)
+    // Route acoustic instruments gently into the studio soundboard reverb; keep pure sine 100% dry!
+    if (this.reverbSend && timbre !== 'sine' && !activeSustain) {
+      expression.connect(this.reverbSend)
+    }
+    // Tactile felt-hammer strike transient on Piano notes (gives unmistakable wooden key-strike realism).
+    if (this.hammerBuffer && timbre === 'warmPiano' && !activeSustain && !attack) {
+      const hammer = this.context.createBufferSource()
+      hammer.buffer = this.hammerBuffer
+      const hammerFilter = this.context.createBiquadFilter()
+      hammerFilter.type = 'bandpass'
+      hammerFilter.frequency.value = Math.max(360, Math.min(3400, frequency * 2.8))
+      hammerFilter.Q.value = 1.1
+      const hammerGain = this.context.createGain()
+      hammerGain.gain.value = 0.34 * voiceLevel * registerFrom
+      hammer.connect(hammerFilter).connect(hammerGain).connect(this.output)
+      if (this.reverbSend) hammerGain.connect(this.reverbSend)
+      hammer.onended = () => { hammer.disconnect(); hammerFilter.disconnect(); hammerGain.disconnect() }
+      hammer.start(now)
+    }
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
     const evenBus = activeSustain ? this.context.createGain() : undefined

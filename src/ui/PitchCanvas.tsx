@@ -10,7 +10,7 @@ import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
-import { octaveBandTint, octaveRailTint } from './octaveColors'
+import { buildOctaveGradient } from './octaveColors'
 import { CanvasControls } from './CanvasControls'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
@@ -19,7 +19,7 @@ import {
   maxTimeSpan, pitchRange, targetHeight, zoomPitchView,
 } from './pitchView'
 import type { PitchView, ZoomMode } from './pitchView'
-import { LiveSpectrogram } from './spectrogram'
+import { LiveSpectrogram, maxHistorySec } from './spectrogram'
 import { usePitchRail } from './usePitchRail'
 import { SynthTrace } from './synthTrace'
 import { useLiveSampler } from './useLiveSampler'
@@ -141,18 +141,18 @@ export function PitchCanvas({
   }
 
   const [sampleMode, setSampleMode] = useState(false)
-  const [timeOffsetSec, setTimeOffsetSec] = useState(0)
-  const timeOffsetRef = useRef(0)
-  timeOffsetRef.current = sampleMode ? timeOffsetSec : 0
+  const [frozenEndMs, setFrozenEndMs] = useState<number | undefined>(undefined)
+  const frozenEndRef = useRef<number | undefined>(undefined)
+  frozenEndRef.current = sampleMode ? frozenEndMs : undefined
   useEffect(() => {
-    if (!sampleMode) setTimeOffsetSec(0)
+    if (!sampleMode) setFrozenEndMs(undefined)
   }, [sampleMode])
   const enabled = visible && !padBlocked
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold)
-  const sampler = useLiveSampler(enabled && sampleMode, plot, studio, padHold, timeOffsetRef)
+  const sampler = useLiveSampler(enabled && sampleMode, plot, studio, padHold, frozenEndRef)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
-    sampleMode, timeOffsetSec, setTimeOffsetSec)
+    sampleMode, frozenEndMs, setFrozenEndMs)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -178,13 +178,14 @@ export function PitchCanvas({
     const left = 6
     const tip = width - 38
     const top = plotTop.current
-    const bottom = height - (status ? 42 : 22)
+    const bottom = height - (sampleMode ? 38 : status ? 42 : 22)
     if (tip <= left || bottom <= top) return
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
-    const offsetMs = (sampleMode ? timeOffsetRef.current : 0) * 1000
-    const viewEnd = now - offsetMs
-    const xFor = (time: number) => Math.min(tip, tip + (time - viewEnd) * (tip - left) / duration)
+    const frozen = sampleMode ? frozenEndRef.current : undefined
+    const minEnd = now - maxHistorySec * 1000 + duration
+    const viewEnd = frozen !== undefined ? Math.max(minEnd, Math.min(now, frozen)) : now
+    const xFor = (time: number) => tip + (time - viewEnd) * (tip - left) / duration
     let first = history.length
     let firstMusic = musicHistory.current?.length ?? 0
     let lastVoice: { time: number; frequency: number; midi: number; visualMidi: number; brightness: number; stability: number; rms: number } | undefined
@@ -202,7 +203,7 @@ export function PitchCanvas({
       }
       for (let i = mHist.length - 1; i >= 0; i--) {
         const frame = mHist.at(i)
-        if (!frame || frame.time < now - duration - musicBridgeMs) break
+        if (!frame || frame.time < viewEnd - duration - musicBridgeMs) break
         firstMusic = i
         if (now - frame.time < 700) {
           for (const tone of frame.tracks) {
@@ -214,7 +215,7 @@ export function PitchCanvas({
     } else {
       for (let i = history.length - 1; i >= 0; i--) {
         const frame = history.at(i)
-        if (!frame || frame.time < now - duration - bridgeMs) break
+        if (!frame || frame.time < viewEnd - duration - bridgeMs) break
         first = i
         if (frame.breakTrace) traceBreak = true
         if (!traceBreak && !lastVoice && frame.voiceEvidence === 'verifying') verifying = true
@@ -289,20 +290,12 @@ export function PitchCanvas({
 
     const firstNote = Math.ceil(range.min)
     const lastNote = Math.floor(range.max)
-    // Paint harmonious pastel octave color bands linking the Spectrogram & right note rail to the Piano below!
+    // Paint a smooth, continuous theme-cohesive pastel gradient across the canvas & right note rail!
     context.save()
-    const firstOctave = Math.floor(range.min / 12)
-    const lastOctave = Math.floor(range.max / 12)
-    for (let oct = firstOctave; oct <= lastOctave; oct++) {
-      const yTop = Math.max(top, yFor((oct + 1) * 12))
-      const yBot = Math.min(bottom, yFor(oct * 12))
-      if (yBot <= yTop) continue
-      const musicalOctave = oct - 1
-      context.fillStyle = octaveBandTint(musicalOctave, resolvedMode)
-      context.fillRect(left, yTop, tip - left, yBot - yTop)
-      context.fillStyle = octaveRailTint(musicalOctave, resolvedMode)
-      context.fillRect(tip + 1, yTop, Math.max(0, width - tip - 2), yBot - yTop)
-    }
+    context.fillStyle = buildOctaveGradient(context, top, bottom, range.min, range.max, settings.palette, resolvedMode, 'canvas')
+    context.fillRect(left, top, tip - left, bottom - top)
+    context.fillStyle = buildOctaveGradient(context, top, bottom, range.min, range.max, settings.palette, resolvedMode, 'rail')
+    context.fillRect(tip + 1, top, Math.max(0, width - tip - 2), bottom - top)
     context.restore()
 
     const isGuide = (midi: number) => reference !== undefined &&
@@ -683,8 +676,11 @@ export function PitchCanvas({
       const pillH = 20
       const pillW = context.measureText(text).width + 14
       const pillX = Math.max(left, Math.min(tip - pillW, hx - pillW / 2))
-      const preferBelow = hy - top < 96
-      let pillY = preferBelow ? Math.min(bottom - pillH - 2, hy + 44) : Math.max(top + 2, hy - 78)
+      const settledPin = Boolean(held.pinned && !held.dragging)
+      const preferBelow = settledPin ? hy - top < 34 : hy - top < 96
+      let pillY = settledPin
+        ? (preferBelow ? Math.min(bottom - pillH - 2, hy + 15) : Math.max(top + 2, hy - 33))
+        : (preferBelow ? Math.min(bottom - pillH - 2, hy + 44) : Math.max(top + 2, hy - 78))
       const stepY = preferBelow ? pillH + 3 : -(pillH + 3)
       for (let tries = 0; tries < 6; tries++) {
         const overlaps = placedPills.some(p =>
@@ -801,13 +797,31 @@ export function PitchCanvas({
     context.moveTo(left, bottom + 1)
     context.lineTo(tip, bottom + 1)
     context.stroke()
-    const shownOffset = sampleMode ? timeOffsetRef.current : 0
-    const leftSec = studio.timeSpanSec + shownOffset
-    context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 12)
-    if (shownOffset > 0.15) {
+    const offsetSec = Math.max(0, (now - viewEnd) / 1000)
+    const leftSec = studio.timeSpanSec + offsetSec
+    if (sampleMode) {
+      // Richer timeline bar with mini 30s overview track & ticks for effortless scrolling.
+      const trackY = bottom + 6
+      const trackH = 5
+      const trackW = Math.max(20, tip - left)
+      context.fillStyle = theme.grid
+      context.globalAlpha = 0.65
+      context.beginPath()
+      context.roundRect(left, trackY, trackW, trackH, 3)
+      context.fill()
+      const winStartFrac = Math.max(0, 1 - leftSec / maxHistorySec)
+      const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / maxHistorySec)
       context.fillStyle = theme.accent
-      context.fillText('−' + shownOffset.toFixed(1) + ' s · Live ▸', tip - 42, bottom + 12)
+      context.globalAlpha = 0.85
+      context.beginPath()
+      context.roundRect(left + winStartFrac * trackW, trackY, Math.max(10, (winEndFrac - winStartFrac) * trackW), trackH, 3)
+      context.fill()
+      context.globalAlpha = 1
+      context.fillStyle = theme.muted
+      context.fillText('−' + leftSec.toFixed(1) + ' s', left + 26, bottom + 24)
+      if (offsetSec <= 0.15) context.fillText('0 s', tip - 10, bottom + 24)
     } else {
+      context.fillText('−' + leftSec.toFixed(1) + ' s', left + 22, bottom + 12)
       context.fillText('0 s', tip - 10, bottom + 12)
     }
     context.restore()
@@ -857,6 +871,8 @@ export function PitchCanvas({
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
       sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)} />
+    {sampleMode && frozenEndMs !== undefined && <button type="button" className="studio-pill live-return-pill"
+      onClick={() => setFrozenEndMs(undefined)}>Live ▸</button>}
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />

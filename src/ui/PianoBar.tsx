@@ -4,7 +4,7 @@ import { diatonicChords, formatChordLabel } from '../audio/chords'
 import type { DiatonicChord, KeyMode } from '../audio/chords'
 import { timbres } from '../audio/synth'
 import type { ReferenceSynth, Timbre } from '../audio/synth'
-import { octaveKeyTint } from './octaveColors'
+import { midiKeyTint, midiKeyTopTint } from './octaveColors'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
 import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
 import type { Studio } from './useStudio'
@@ -321,7 +321,6 @@ export function PianoBar({
 
   function key(offset: number, className: string, position: number) {
     const midi = firstMidi + offset
-    const noteOctave = Math.floor(midi / 12) - 1
     const targetKey = midi === target
     const label = targetKey ? t.targetNote + ' · ' + copy.note(midi) : copy.note(midi)
     const shortcut = pianoKeyboardLabel(offset, settings.language)
@@ -333,7 +332,11 @@ export function PianoBar({
         .filter(chord => chord && chord.pitchClasses.includes(notePc))
       : []
     return <button type="button" className={'piano-key ' + className} key={offset}
-      style={{ '--key-position': position, '--oct-tint': octaveKeyTint(noteOctave, studio.resolvedMode) } as CSSProperties}
+      style={{
+        '--key-position': position,
+        '--oct-tint': midiKeyTint(midi, settings.palette, studio.resolvedMode),
+        '--oct-top': midiKeyTopTint(midi, settings.palette, studio.resolvedMode),
+      } as CSSProperties}
       aria-label={label} aria-keyshortcuts={shortcut} aria-pressed={custom ? custom.notes.includes(midi) : active}
       data-midi={midi}
       data-selected={!custom && midi === selected} data-target={targetKey} data-playing={active}

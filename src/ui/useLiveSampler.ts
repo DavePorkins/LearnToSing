@@ -6,6 +6,7 @@ import type { Studio } from './useStudio'
 
 interface DragState {
   pointerId: number
+  voiceId: number
   downAtMs: number
   downX: number
   lastX: number
@@ -27,10 +28,11 @@ export function useLiveSampler(
   plot: RefObject<LivePlot | undefined>,
   studio: Studio,
   hold: boolean,
-  timeOffsetSecRef: RefObject<number>,
+  frozenEndMsRef: RefObject<number | undefined>,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
   const dragsRef = useRef(new Map<number, DragState>())
+  const nextVoiceId = useRef(1)
   const lastCaptureAt = useRef(0)
 
   async function ensureSampler() {
@@ -71,7 +73,10 @@ export function useLiveSampler(
   }, [])
 
   function viewEndAt(nowMs: number) {
-    return nowMs - (timeOffsetSecRef.current ?? 0) * 1000
+    const frozen = frozenEndMsRef.current
+    if (frozen === undefined) return nowMs
+    const durationMs = studio.timeSpanSec * 1000
+    return Math.max(nowMs - 30_000 + durationMs, Math.min(nowMs, frozen))
   }
 
   function timeFromX(x: number, bounds: LivePlot, nowMs: number) {
@@ -127,6 +132,7 @@ export function useLiveSampler(
 
     const drag: DragState = {
       pointerId: event.pointerId,
+      voiceId: nextVoiceId.current++,
       downAtMs: nowMs,
       downX: x,
       lastX: x,
@@ -153,9 +159,9 @@ export function useLiveSampler(
       if (!sampler.currentTimeline) return
       const stillDown = dragsRef.current.get(event.pointerId) === drag
       if (!hold && stillDown && !drag.scrubbing) {
-        sampler.playReplay(drag.downTimeMs, performance.now(), event.pointerId)
+        sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
       } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 260) {
-        sampler.playReplay(drag.downTimeMs, performance.now(), event.pointerId)
+        sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
       }
     })()
   }
@@ -178,9 +184,9 @@ export function useLiveSampler(
       if (sampler?.currentTimeline) {
         if (!drag.scrubbing) {
           drag.scrubbing = true
-          sampler.stopReplay(event.pointerId)
+          sampler.stopReplay(drag.voiceId)
         }
-        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, event.pointerId)
+        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, drag.voiceId)
       }
     }
   }
@@ -191,7 +197,7 @@ export function useLiveSampler(
     dragsRef.current.delete(event.pointerId)
     const sampler = samplerRef.current
     if (!sampler || cancelled) {
-      sampler?.stopReplay(event.pointerId)
+      sampler?.stopReplay(drag.voiceId)
       return
     }
     const nowMs = performance.now()
@@ -205,7 +211,7 @@ export function useLiveSampler(
       return
     }
     const quickTap = !drag.moved && !drag.scrubbing && (nowMs - drag.downAtMs) < 240
-    if (!quickTap) sampler.stopReplay(event.pointerId)
+    if (!quickTap) sampler.stopReplay(drag.voiceId)
   }
 
   function drawState(nowMs: number): SamplerDrawState {
