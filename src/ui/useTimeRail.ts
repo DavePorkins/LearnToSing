@@ -18,6 +18,7 @@ export function useTimeRail(
   scrollMode = false,
   frozenEndMs?: number,
   onFrozenEnd?: (endMs: number | undefined) => void,
+  earliestMsRef?: RefObject<number | undefined>,
 ) {
   const pointers = useRef(new Map<number, number>())
   const drag = useRef<{ id: number; x: number; seconds: number; startEndMs: number; moved: boolean } | undefined>(undefined)
@@ -63,7 +64,14 @@ export function useTimeRail(
     if (scrollMode && onFrozenEnd) {
       const width = Math.max(80, bounds.tip - bounds.left)
       const now = performance.now()
-      const minEnd = now - maxHistorySec * 1000 + start.seconds * 1000
+      const earliest = earliestMsRef?.current
+      // Never scroll back into empty void before actual recorded history exists!
+      const oldestMs = earliest !== undefined ? Math.max(earliest, now - maxHistorySec * 1000) : now
+      const minEnd = Math.min(now, oldestMs + start.seconds * 1000)
+      if (minEnd >= now - 80) {
+        onFrozenEnd(undefined)
+        return
+      }
       // 1:1 Grab-to-Pan: dragging RIGHT grabs and pulls the spectrogram to the right (revealing past on the left); dragging LEFT pushes back toward Live!
       const rawEnd = start.startEndMs - (deltaX / width) * start.seconds * 1000
       if (rawEnd >= now - 80) onFrozenEnd(undefined)

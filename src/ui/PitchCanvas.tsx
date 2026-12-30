@@ -144,15 +144,16 @@ export function PitchCanvas({
   const [sampleMode, setSampleMode] = useState(false)
   const [frozenEndMs, setFrozenEndMs] = useState<number | undefined>(undefined)
   const frozenEndRef = useRef<number | undefined>(undefined)
+  const earliestMsRef = useRef<number | undefined>(undefined)
   frozenEndRef.current = frozenEndMs
   const enabled = visible && !padBlocked
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold)
   const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
-    studio, padHold, frozenEndRef, setFrozenEndMs)
+    studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
-  // Bottom timeline bar is ALWAYS scrollable in BOTH Synth & Sample modes!
+  // Bottom timeline bar is ALWAYS scrollable through actual recorded history (never into empty void!).
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
-    true, frozenEndMs, setFrozenEndMs)
+    true, frozenEndMs, setFrozenEndMs, earliestMsRef)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -164,6 +165,7 @@ export function PitchCanvas({
     if (width < 64 || height < 80) return
 
     const spec = spectrogram.current?.update(now, resolvedMode, musicMode, showSpectrogram)
+    earliestMsRef.current = spectrogram.current?.earliestMs
     if (spec && studio.mic === 'on') {
       const estimate = bpmDetector.pushSpectrum(spec.binsDb, spec.time, spec.sampleRate)
       if (estimate) {
@@ -183,7 +185,9 @@ export function PitchCanvas({
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
     const frozen = frozenEndRef.current
-    const minEnd = now - maxHistorySec * 1000 + duration
+    const earliest = earliestMsRef.current
+    const oldestMs = earliest !== undefined ? Math.max(earliest, now - maxHistorySec * 1000) : now
+    const minEnd = Math.min(now, oldestMs + duration)
     const viewEnd = frozen !== undefined ? Math.max(minEnd, Math.min(now, frozen)) : now
     const xFor = (time: number) => tip + (time - viewEnd) * (tip - left) / duration
     let first = history.length
@@ -834,7 +838,8 @@ export function PitchCanvas({
     context.stroke()
     const offsetSec = Math.max(0, (now - viewEnd) / 1000)
     const leftSec = studio.timeSpanSec + offsetSec
-    // Always show the compact timeline bar with mini 75s overview track so you can scroll back anytime!
+    const capturedSec = earliest !== undefined ? Math.min(maxHistorySec, Math.max(studio.timeSpanSec, (now - earliest) / 1000)) : studio.timeSpanSec
+    // Timeline overview bar scales strictly to ACTUAL captured history (zero empty void!).
     const trackY = bottom + 4
     const trackH = 4
     const trackW = Math.max(20, tip - left)
@@ -843,8 +848,8 @@ export function PitchCanvas({
     context.beginPath()
     context.roundRect(left, trackY, trackW, trackH, 2)
     context.fill()
-    const winStartFrac = Math.max(0, 1 - leftSec / maxHistorySec)
-    const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / maxHistorySec)
+    const winStartFrac = Math.max(0, 1 - leftSec / capturedSec)
+    const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / capturedSec)
     context.fillStyle = theme.accent
     context.globalAlpha = 0.85
     context.beginPath()

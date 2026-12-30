@@ -1,5 +1,6 @@
 import { midiToHz } from './pitchMath'
 import { normalizeMorph, padFilterProfile, padHarmonicLevels, padPartialMultipliers } from './padTimbre'
+import { PianoSampleBank } from './pianoSampler'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
@@ -84,10 +85,10 @@ function bassLevel(midi: number) {
 }
 
 function registerLevel(midi: number) {
-  // Roll off 3.4 dB/oct above C4 (max -8.5 dB) AND smoothly lift bass below G3 (+5.5 dB max)
-  // so low notes down to C2–F3 (including pure Sine) stay warm and clearly audible on phone speakers!
+  // Roll off 3.4 dB/oct above C4 (max -8.5 dB) + clean gentle +2.4 dB bass lift below G3
+  // without ever pushing <100 Hz notes into limiter distortion/vibration!
   const trebleCut = Math.min(8.5, Math.max(0, (midi - 60) * 3.4 / 12))
-  const bassLift = Math.min(5.5, Math.max(0, (55 - midi) * 3.2 / 12))
+  const bassLift = Math.min(2.4, Math.max(0, (55 - midi) * 1.4 / 12))
   return 10 ** ((bassLift - trebleCut) / 20)
 }
 
@@ -119,6 +120,7 @@ function buildStudioImpulse(context: AudioContext): AudioBuffer {
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly reverbSend?: GainNode
+  private readonly pianoBank: PianoSampleBank
   private readonly bassHarmonics: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
   private readonly transient = new Set<Voice>()
@@ -163,6 +165,8 @@ export class ReferenceSynth {
       reverbSend.connect(convolver).connect(this.output)
       this.reverbSend = reverbSend
     }
+    this.pianoBank = new PianoSampleBank(context)
+    this.pianoBank.ensureLoaded()
   }
 
   setVolume(volume: number) {
@@ -352,7 +356,122 @@ export class ReferenceSynth {
     return voice
   }
 
+  private createSampledPianoVoice(midi: number, sustained: boolean, level: number, morph?: number): Voice | undefined {
+    if (typeof this.context.createBufferSource !== 'function') return undefined
+    const sample = this.pianoBank.pick(midi)
+    if (!sample) return undefined
+    const now = this.context.currentTime
+    const referenceId = ++this.nextReferenceId
+    const useLoop = sustained && Boolean(sample.sustainBuffer)
+    const buffer = useLoop ? sample.sustainBuffer! : sample.buffer
+    const source = this.context.createBufferSource()
+    source.buffer = buffer
+    const baseRate = 2 ** ((midi - sample.rootMidi) / 12)
+    source.playbackRate.value = baseRate
+    if (useLoop) {
+      source.loop = true
+      source.loopStart = 0.95
+      source.loopEnd = buffer.duration
+    }
+    const envelope = this.context.createGain()
+    envelope.gain.setValueAtTime(0, now)
+    envelope.gain.linearRampToValueAtTime(1.18, now + 0.006)
+    const releaseGate = this.context.createGain()
+    releaseGate.gain.value = 1
+    const expression = this.context.createGain()
+    let voiceLevel = Math.max(0, Math.min(1, level))
+    expression.gain.value = voiceLevel
+    source.connect(envelope).connect(releaseGate).connect(expression).connect(this.output)
+    if (this.reverbSend) expression.connect(this.reverbSend)
+    source.start(now)
+
+    let stopAt = Infinity
+    let releaseAt = Infinity
+    let releaseLevel = 1
+    let glideStart = now
+    let glideEnd = now
+    let glideFrom = 0
+    let glideTarget = 0
+    let glideTimeConstant = 0
+    const glideProgress = (at: number) => {
+      if (at >= glideEnd) return 1
+      const elapsed = Math.max(0, at - glideStart)
+      return glideTimeConstant > 0 ? -Math.expm1(-elapsed / glideTimeConstant) : elapsed / (glideEnd - glideStart)
+    }
+    const detuneAt = (at: number) => glideFrom + (glideTarget - glideFrom) * glideProgress(at)
+
+    const voice: Voice = {
+      id: referenceId,
+      get midi() { return midi + glideTarget / 100 },
+      get glideEnd() { return glideEnd },
+      get glideTimeConstant() { return glideTimeConstant },
+      get stopAt() { return stopAt },
+      get level() { return voiceLevel },
+      get morph() { return morph },
+      setMorph: () => {},
+      setMotion: () => {},
+      setLevel: value => {
+        voiceLevel = Math.max(0, Math.min(1, value))
+        expression.gain.setTargetAtTime(voiceLevel, this.context.currentTime, volumeSmoothing)
+      },
+      pitchAt: at => midi + detuneAt(at) / 100,
+      soundsAt: at => at >= now && at < stopAt,
+      reportReference: silenceAt => {
+        if (!this.setReferenceFrequency || (!this.audible && silenceAt === undefined)) return
+        this.setReferenceFrequency(midiToHz(midi + glideFrom / 100), {
+          id: referenceId, at: glideStart, targetHz: midiToHz(midi + glideTarget / 100),
+          glideEnd, stopAt: Math.min(stopAt, silenceAt ?? Infinity),
+        })
+      },
+      glideTo: (target, durationSec, timeConstant = 0) => {
+        const at = this.context.currentTime
+        const ramping = glideTimeConstant === 0 && at > glideStart && at <= glideEnd
+        glideFrom = detuneAt(at)
+        glideTarget = (target - midi) * 100
+        glideStart = at
+        glideEnd = at + Math.max(minRamp, durationSec)
+        glideTimeConstant = timeConstant
+        holdAutomation(source.detune, at, glideFrom, ramping)
+        if (timeConstant > 0) {
+          source.detune.setTargetAtTime(glideTarget, at, timeConstant)
+          source.detune.setValueAtTime(glideTarget, glideEnd)
+        } else {
+          source.detune.linearRampToValueAtTime(glideTarget, glideEnd)
+        }
+        voice.reportReference()
+      },
+      release: (at = this.context.currentTime, fade = 0.16) => {
+        const end = at + Math.max(minRelease, fade)
+        if (end + stopPadding >= stopAt) return
+        const ramping = at > releaseAt
+        const previousEnd = stopAt - stopPadding
+        releaseLevel = ramping ? releaseLevel * (previousEnd - at) / (previousEnd - releaseAt) : 1
+        holdAutomation(releaseGate.gain, at, releaseLevel, ramping)
+        releaseAt = at
+        stopAt = end + stopPadding
+        releaseGate.gain.linearRampToValueAtTime(0, end)
+        try { source.stop(stopAt) } catch { /* already stopped */ }
+        voice.reportReference()
+      },
+    }
+    source.onended = () => {
+      source.disconnect()
+      envelope.disconnect()
+      releaseGate.disconnect()
+      expression.disconnect()
+      this.transient.delete(voice)
+      if (this.drone?.voice === voice) this.drone = undefined
+    }
+    voice.reportReference()
+    return voice
+  }
+
   private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false, level = 1, morph?: number): Voice {
+    // Use real Yamaha C5 Salamander Grand Piano recordings whenever loaded & not in active speaker probe mode!
+    if (timbre === 'warmPiano' && !activeSustain) {
+      const sampled = this.createSampledPianoVoice(midi, sustained, level, morph)
+      if (sampled) return sampled
+    }
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)

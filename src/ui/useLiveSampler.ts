@@ -52,6 +52,7 @@ export function useLiveSampler(
   hold: boolean,
   frozenEndMsRef: RefObject<number | undefined>,
   onFrozenEnd: (endMs: number | undefined) => void,
+  earliestMsRef: RefObject<number | undefined>,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
   const [counts, setCounts] = useState({ replays: 0, loops: 0 })
@@ -105,7 +106,10 @@ export function useLiveSampler(
     const frozen = frozenEndMsRef.current
     if (frozen === undefined) return nowMs
     const durationMs = studio.timeSpanSec * 1000
-    return Math.max(nowMs - maxHistorySec * 1000 + durationMs, Math.min(nowMs, frozen))
+    const earliest = earliestMsRef.current
+    const oldestMs = earliest !== undefined ? Math.max(earliest, nowMs - maxHistorySec * 1000) : nowMs
+    const minEnd = Math.min(nowMs, oldestMs + durationMs)
+    return Math.max(minEnd, Math.min(nowMs, frozen))
   }
 
   function timeFromX(x: number, bounds: LivePlot, nowMs: number) {
@@ -328,9 +332,11 @@ export function useLiveSampler(
       const deltaX = midX - gesture.startMidX
       if (Math.abs(deltaX) >= 4) {
         const now = performance.now()
-        const minEnd = now - maxHistorySec * 1000 + spanSec * 1000
+        const earliest = earliestMsRef.current
+        const oldestMs = earliest !== undefined ? Math.max(earliest, now - maxHistorySec * 1000) : now
+        const minEnd = Math.min(now, oldestMs + spanSec * 1000)
         const rawEnd = gesture.startEndMs - (deltaX / width) * spanSec * 1000
-        if (rawEnd >= now - 80) onFrozenEnd(undefined)
+        if (rawEnd >= now - 80 || minEnd >= now - 80) onFrozenEnd(undefined)
         else onFrozenEnd(Math.max(minEnd, rawEnd))
       }
       return

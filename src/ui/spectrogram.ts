@@ -92,6 +92,11 @@ export class LiveSpectrogram {
     this.image = this.raster?.createImageData(1, rows)
   }
 
+  /** Earliest captured spectrogram timestamp (ms), or undefined before the first audio frame arrives. */
+  get earliestMs() {
+    return this.lastSlot >= this.firstSlot ? this.firstSlot * columnMs : undefined
+  }
+
   /** One read per 20 ms slot. The tracker consumes these bins before the next update. */
   update(now: number, mode: ResolvedMode, sensitive = false, paint = true) {
     const frame = Math.floor(now / columnMs) > this.lastSlot ? this.engine.readSpectrum(this.bins) : undefined
