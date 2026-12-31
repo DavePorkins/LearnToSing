@@ -856,7 +856,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   right: max(14px, calc(env(safe-area-inset-right) + 10px));
 }
 .zen-toolbar > * { pointer-events: auto; }
-.zen-toolbar > .zen-capsule { margin-inline-start: auto; }
+.zen-actions { display: flex; flex: none; align-items: center; gap: 3px; margin-inline-start: auto; }
 .segmented-control.brush-island > button { width: 44px; min-width: 44px; }
 .segmented-control > button[data-group-start="true"]::after {
   border-inline-start: 1.5px solid color-mix(in srgb, var(--accent) 42%, var(--border));
@@ -931,14 +931,11 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .preview-version { color: var(--muted); font: 600 .68rem system-ui; margin-inline-start: .2rem; }
 .mode-island > button { width: 38px; min-width: 36px; }
 .clear-active-pill { flex: none; padding-inline: .55rem; color: var(--accent); font-weight: 750; }
-.live-return-pill {
-  position: absolute; z-index: 3; right: 10px; bottom: 30px;
-  min-width: 40px; width: auto; padding-inline: 10px; min-height: 24px; height: 24px;
-  border: 0; border-radius: 999px; font-size: .68rem; font-weight: 750; line-height: 1;
-  color: var(--accentText); background: var(--accent);
-  box-shadow: 0 2px 8px #0003;
+.studio-pill.live-return-pill {
+  min-width: 44px; gap: 4px; padding-inline: 8px; color: var(--accent); font-weight: 750;
 }
-.app-shell.app-zen .live-return-pill { bottom: max(38px, calc(env(safe-area-inset-bottom) + 30px)); right: 12px; }
+.studio-pill.live-return-pill::before { border-color: var(--accent); background: var(--lilac); }
+.live-return-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 @container (max-width: 545px) {
   .analysis-overlay { top: 96px; }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useSpectrumPinch } from './spectrumPinch'
 import type { PointerEvent, ReactNode } from 'react'
 import { clipHighMidi, clipHopSec, clipLowMidi, clipRowsPerSemitone, isClipNoteSounding } from '../audio/clipAnalysis'
 import type { ClipNote } from '../audio/clipAnalysis'
@@ -73,7 +74,7 @@ interface Gesture {
   holdTimer?: number
   auditioning?: boolean
   direction?: 'time' | 'pitch'
-  pinch?: { width: number; height: number; span: number; anchor: number }
+  pinch?: { span: number }
 }
 
 function pitchRange(low: number, span: number): PitchRange {
@@ -109,6 +110,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 1, height: 1 })
+  const pinch = useSpectrumPinch()
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture>(undefined)
   const [manualRange, setManualRange] = useState<PitchRange>()
@@ -303,17 +305,13 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
     if (drag.pinch) {
       if (pointers.current.size !== 2) return
       const [a, b] = pointers.current.values()
-      const width = Math.abs(a.x - b.x)
-      const height = Math.abs(a.y - b.y)
-      const dx = Math.abs(width - drag.pinch.width)
-      const dy = Math.abs(height - drag.pinch.height)
-      if (!drag.direction && Math.max(dx, dy) >= 6) drag.direction = dx >= dy ? 'time' : 'pitch'
-      if (drag.direction === 'time') zoom(drag.pinch.span * Math.max(1, drag.pinch.width) / Math.max(1, width))
-      if (drag.direction === 'pitch') {
-        const center = (a.y + b.y) / 2 - event.currentTarget.getBoundingClientRect().top
-        setPitch(zoomPitch(drag.range, Math.max(1, drag.pinch.height) / Math.max(1, height),
-          drag.pinch.anchor, pitchFraction(center)))
-      }
+      const { span } = drag.pinch
+      const top = event.currentTarget.getBoundingClientRect().top
+      pinch.move(a, b, step => {
+        if (step.axis === 'time') zoom(span * step.factor)
+        else setPitch(zoomPitch(drag.range, step.factor,
+          pitchFraction(step.anchorY - top), pitchFraction(step.centerY - top)))
+      })
       return
     }
 
@@ -380,7 +378,9 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
   }
 
   function release(event: PointerEvent<HTMLCanvasElement>) {
-    if (!pointers.current.delete(event.pointerId) || pointers.current.size) return
+    if (!pointers.current.delete(event.pointerId)) return
+    pinch.stop()
+    if (pointers.current.size) return
     const drag = gesture.current
     gesture.current = undefined
     if (!drag) return
@@ -449,8 +449,8 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
           const [a, b] = pointers.current.values()
           drag.range = range
           drag.direction = undefined
-          drag.pinch = { width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y), span,
-            anchor: pitchFraction((a.y + b.y) / 2 - rect.top) }
+          drag.pinch = { span }
+          pinch.start(a, b)
         }
       }}
       onContextMenu={event => event.preventDefault()} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />

@@ -1,3 +1,4 @@
+import { startSpectrumPinch } from '../src/ui/spectrumPinch'
 import { describe, expect, it } from 'vitest'
 import { railPan, railPinch } from '../src/ui/usePitchRail'
 import { SynthTrace } from '../src/ui/synthTrace'
@@ -34,5 +35,28 @@ describe('internal synth traces', () => {
     expect(trace.since(120)).toHaveLength(1)
     trace.sample(13000, new Map())
     expect(trace.since(0)).toHaveLength(0)
+  })
+})
+
+describe('spectrogram pinch axis lock', () => {
+  const first = { x: 70, y: 80 }
+
+  it('absorbs small jitter and starts a horizontal pinch at the current scale', () => {
+    const move = startSpectrumPinch(first, { x: 170, y: 150 })
+    expect(move(first, { x: 175, y: 154 })).toBeUndefined()
+    expect(move(first, { x: 180, y: 152 })).toMatchObject({ axis: 'time', factor: 1 })
+    expect(move(first, { x: 207.5, y: 250 })).toMatchObject({ axis: 'time', factor: 0.8 })
+  })
+
+  it('keeps pitch locked through a later horizontal motion', () => {
+    const move = startSpectrumPinch(first, { x: 170, y: 150 })
+    expect(move(first, { x: 174, y: 160 })).toMatchObject({ axis: 'pitch', factor: 1, anchorY: 115 })
+    expect(move(first, { x: 240, y: 144 })).toMatchObject({ axis: 'pitch', factor: 1.25, centerY: 112 })
+  })
+
+  it('keeps the ratio finite when the fingers cross and supports horizontal history pan', () => {
+    const move = startSpectrumPinch(first, { x: 75, y: 140 })
+    expect(move({ x: 80, y: 80 }, { x: 85, y: 140 })).toMatchObject({ axis: 'time', panX: 10, factor: 1 })
+    expect(move({ x: 83, y: 80 }, { x: 83, y: 140 })).toMatchObject({ axis: 'time', factor: 1 })
   })
 })

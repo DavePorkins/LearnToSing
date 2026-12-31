@@ -56,7 +56,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
   const [pinnedCount, setPinnedCount] = useState(0)
   const nextTraceId = useRef(0)
   const nextPinId = useRef(-1)
-  const dragPin = useRef(new Map<number, { pinId: number; originX: number; originY: number; moved: boolean }>())
+  const dragPin = useRef(new Map<number, { pinId: number; originX: number; originY: number; moved: boolean; created?: boolean }>())
   const id = (key: number) => 'synth-pad-' + key
   function syncPinnedCount() {
     let count = 0
@@ -89,7 +89,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
   useEffect(() => {
     // Only stop active in-progress pointer drags when switching modes; keep pinned voices alive so you can layer over loops!
     if (!enabled) {
-      dragPin.current.clear()
+      for (const id of dragPin.current.keys()) finish(id, true)
       for (const [key, voice] of Array.from(voices.current.entries())) {
         if (!voice.pinned) stop(key)
         else voice.dragging = false
@@ -121,9 +121,10 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     let bestKey: number | undefined
     let bestDist = pinHitRadiusPx
     for (const [key, voice] of voices.current) {
-      if (!voice.pinned) continue
+      if (!voice.pinned || voice.dragging) continue
       const vy = bounds.bottom - (voice.midi - range.current.min) / span * (bounds.bottom - bounds.top)
-      const d = Math.hypot(x - voice.x, y - vy)
+      const visibleY = Math.max(bounds.top, Math.min(bounds.bottom, vy))
+      const d = Math.hypot(x - Math.max(bounds.left, Math.min(bounds.tip, voice.x)), y - visibleY)
       if (d < bestDist) {
         bestDist = d
         bestKey = key
@@ -131,6 +132,22 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     }
     return bestKey
   }
+  function editPin(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0 || !pinnedCount) return false
+    const result = position(event)
+    if (!result) return false
+    const { point, bounds } = result
+    const key = findPinnedNear(point.x, point.y, bounds)
+    if (key === undefined) return false
+    const voice = voices.current.get(key)
+    if (!voice) return false
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    voice.dragging = true
+    dragPin.current.set(event.pointerId, { pinId: key, originX: point.x, originY: point.y, moved: false })
+    return true
+  }
+
   function down(event: PointerEvent<HTMLCanvasElement>) {
     if (!enabled || event.button !== 0) return
     const result = position(event)
@@ -141,13 +158,6 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     event.currentTarget.setPointerCapture(event.pointerId)
 
     if (hold) {
-      const existing = findPinnedNear(point.x, point.y, bounds)
-      if (existing !== undefined) {
-        const existingVoice = voices.current.get(existing)
-        if (existingVoice) existingVoice.dragging = true
-        dragPin.current.set(event.pointerId, { pinId: existing, originX: point.x, originY: point.y, moved: false })
-        return
-      }
       if (voices.current.size >= maxPadVoices) return
       const pinKey = nextPinId.current--
       const now = performance.now()
@@ -156,7 +166,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
         anchorY: point.y, lastX: point.x, lastY: point.y, lastTime: now,
       }
       voices.current.set(pinKey, voice)
-      dragPin.current.set(event.pointerId, { pinId: pinKey, originX: point.x, originY: point.y, moved: true })
+      dragPin.current.set(event.pointerId, { pinId: pinKey, originX: point.x, originY: point.y, moved: true, created: true })
       rebalance()
       syncPinnedCount()
       voice.decayTimer = window.setTimeout(() => {
@@ -210,6 +220,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       if (Math.hypot(result.point.x - pinDrag.originX, result.point.y - pinDrag.originY) < 7) return
       pinDrag.moved = true
     }
+    if (!enabled) return
     const now = performance.now()
     const dt = Math.max(0.008, (now - voice.lastTime) / 1000)
     const dist = Math.hypot(result.point.x - voice.lastX, result.point.y - voice.lastY)
@@ -238,19 +249,24 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       voice.synth?.updateVoiceMotion(id(voiceKey), 0)
     }, motionDecayMs)
   }
-  const up = (event: PointerEvent<HTMLCanvasElement>) => {
-    const pinDrag = dragPin.current.get(event.pointerId)
+  function finish(pointerId: number, cancelled: boolean) {
+    const pinDrag = dragPin.current.get(pointerId)
     if (pinDrag) {
-      dragPin.current.delete(event.pointerId)
+      dragPin.current.delete(pointerId)
       const voice = voices.current.get(pinDrag.pinId)
       if (voice) voice.dragging = false
-      if (!pinDrag.moved && event.type === 'pointerup') stop(pinDrag.pinId)
+      if (cancelled ? pinDrag.created : !pinDrag.moved) stop(pinDrag.pinId)
       return
     }
-    stop(event.pointerId)
+    stop(pointerId)
   }
-  return { voices, pinnedCount, clearPinned: stopPinned, handlers: {
-    onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up, onLostPointerCapture: up,
-    onContextMenu: (event: MouseEvent<HTMLCanvasElement>) => event.preventDefault(),
-  } }
+
+  return { voices, pinnedCount, clearPinned: stopPinned, editPin,
+    cancelTouches: (ids: Iterable<number>) => { for (const id of ids) finish(id, true) },
+    handlers: {
+      onPointerDown: down, onPointerMove: move,
+      onPointerUp: (event: PointerEvent<HTMLCanvasElement>) => finish(event.pointerId, false),
+      onContextMenu: (event: MouseEvent<HTMLCanvasElement>) => event.preventDefault(),
+    },
+  }
 }

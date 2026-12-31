@@ -175,3 +175,9 @@
 - Klaviertöne klingen beim Halten mit der Originalaufnahme aus. Akkordpads nutzen denselben Grundton und Dur/Moll-Modus wie das Tonleitertraining. Mit Halten können mehrere Akkorde aktiviert werden, wobei gemeinsame Töne einmal erklingen.
 - Die Oud verwendet zwei leicht gegeneinander verstimmte Karplus-Strong-Saiten mit Plektrum-Position und Korpusresonanzen. Vierteltonlinien erscheinen beim Hineinzoomen automatisch. Das Streicherpad verwendet sanftere Obertöne und leichte Chorusstimmung.
 - Horizontales Wischen in der Clip-Analyse spielt vollbandige Stereoausschnitte bei Originaltonhöhe und normalisiert wie die Wiedergabe. Tippen und Halten wählen weiterhin einen Frequenzausschnitt.
+
+### Pinch-Zoom und Live-Werkzeuge
+
+- Spektrogramm-Gesten rasten nach dem ersten deutlichen Bewegungsimpuls auf Zeit oder Tonhöhe ein. Kleine Bewegungen beim Aufsetzen werden ignoriert. Live, Immersive und Clip-Analyse übernehmen höchstens eine Zoom-Aktualisierung pro Bild.
+- Dauerhafte Aufnahme-Loops entstehen durch Ziehen mit Box-Select. Schlitz und Pinsel hören Aufnahmen vor, während der Instrument-Pin nur gespielte Töne anheftet. Antippen einer vorhandenen Box oder eines Pins entfernt das Element einzeln.
+- Die Rückkehr zur Live-Ansicht sitzt bei den Aufnahme- bzw. Vollbild-Steuerelementen und erscheint beim Zurückscrollen.

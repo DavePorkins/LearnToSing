@@ -11,7 +11,7 @@ export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 export function CanvasControls({
   studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano,
   sampleTool, onSelectSampleTool, onSelectSoundBrush,
-  pianoSnap = false, onTogglePianoSnap, padPin = false, onTogglePadPin, clearCount = 0, onClearPinned,
+  pianoSnap = false, onTogglePianoSnap, padPin = false, onTogglePadPin, clearCount = 0, onClearPinned, onReturnToLive,
 }: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
   sampleTool?: SampleTool
@@ -20,6 +20,7 @@ export function CanvasControls({
   pianoSnap?: boolean; onTogglePianoSnap?: () => void
   padPin?: boolean; onTogglePadPin?: () => void
   clearCount?: number; onClearPinned?: () => void
+  onReturnToLive?: () => void
   toolbar: RefObject<HTMLDivElement | null>; importBusy: boolean; onImport: (file: File) => void
 }) {
   const { t } = studio.copy
@@ -52,7 +53,7 @@ export function CanvasControls({
         onClick={onTogglePianoSnap}>
         <MagnetIcon />
       </button>}
-      {onTogglePadPin && <button type="button" className="studio-pill pin-tool-pill"
+      {sampleTool === undefined && onTogglePadPin && <button type="button" className="studio-pill pin-tool-pill"
         aria-pressed={padPin} aria-label={t.pinSpectrum} title={t.pinSpectrum}
         onClick={onTogglePadPin}>
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -81,6 +82,7 @@ export function CanvasControls({
         </button>}
     </div>
     <div className="capture-controls">
+      {onReturnToLive && <LiveReturnButton studio={studio} onClick={onReturnToLive} />}
       <input hidden ref={filePicker} type="file" accept="audio/*" disabled={importBusy || studio.recording !== 'idle'}
         onChange={event => {
           const file = event.currentTarget.files?.[0]
@@ -128,6 +130,14 @@ export function InstrumentButtons({ studio, active = true, onSelect }: {
         onSelect?.()
       }}><TimbreIcon timbre={value} size={15} /></button>)}
   </>
+}
+
+export function LiveReturnButton({ studio, onClick }: { studio: Studio; onClick: () => void }) {
+  const { t } = studio.copy
+  return <button type="button" className="studio-pill live-return-pill"
+    aria-label={t.returnToLive} title={t.returnToLive} onClick={onClick}>
+    <span className="live-return-dot" aria-hidden="true" />{t.liveShort}
+  </button>
 }
 
 function RecordButton({ studio, disabled }: { studio: Studio; disabled: boolean }) {

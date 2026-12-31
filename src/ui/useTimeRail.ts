@@ -90,12 +90,11 @@ export function useTimeRail(
     if (drag.current?.id === event.pointerId) drag.current = undefined
     if (pointers.current.size < 2) pinch.current = undefined
   }
-  useEffect(() => {
-    if (!enabled) {
-      pointers.current.clear()
-      drag.current = undefined
-      pinch.current = undefined
-    }
-  }, [enabled])
-  return { contains, down, move, up, isInteracting: () => pointers.current.size > 0, lastActiveMs }
+  function cancel() {
+    pointers.current.clear()
+    drag.current = undefined
+    pinch.current = undefined
+  }
+  useEffect(() => { if (!enabled) cancel() }, [enabled])
+  return { contains, down, move, up, cancel, isInteracting: () => pointers.current.size > 0, lastActiveMs }
 }

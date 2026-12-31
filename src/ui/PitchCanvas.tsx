@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { micFftSize } from '../audio/audioEngine'
 import { LiveBpmDetector } from '../audio/bpmDetector'
 import type { DiatonicChord } from '../audio/chords'
@@ -10,20 +11,21 @@ import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
-import { BrushPalette, CanvasControls } from './CanvasControls'
+import { BrushPalette, CanvasControls, LiveReturnButton } from './CanvasControls'
 import { MagnetIcon } from './TimbreIcon'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
 import {
-  axisLabels, clampPitchView, followPitch, fullPitchView, guideHeight,
+  axisLabels, clampPitchView, clampTimeSpan, followPitch, fullPitchView, guideHeight,
   pitchRange, targetHeight, zoomPitchView,
 } from './pitchView'
 import type { PitchView, ZoomMode } from './pitchView'
+import { useSpectrumPinch } from './spectrumPinch'
 import { LiveSpectrogram, maxHistorySec } from './spectrogram'
 import { usePitchRail } from './usePitchRail'
 import { SynthTrace } from './synthTrace'
-import { useLiveSampler } from './useLiveSampler'
-import type { SampleTool } from './useLiveSampler'
+import { loopChipPosition, useLiveSampler } from './useLiveSampler'
+import type { SamplerDrawState, SampleTool } from './useLiveSampler'
 import { useSynthPad } from './useSynthPad'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
@@ -213,8 +215,8 @@ export function PitchCanvas({
   }
   const activeSnap = pianoSnap ? snapToTrace : undefined
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padPin, activeSnap, studio.settings.timbre)
-  const sampler = useLiveSampler(enabled ? sampleTool : undefined, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
-    studio, padPin, frozenEndRef, setFrozenEndMs, earliestMsRef, activeSnap)
+  const sampler = useLiveSampler(enabled ? sampleTool : undefined, plot, pitchView,
+    studio, frozenEndRef, earliestMsRef, zenMode, activeSnap)
   const totalClearCount = sampler.activeCount + pad.pinnedCount
   const clearAllActive = () => {
     sampler.stopAll()
@@ -231,6 +233,130 @@ export function PitchCanvas({
   // Bottom timeline bar is ALWAYS scrollable through actual recorded history (never into empty void!).
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
     true, frozenEndMs, setFrozenEndMs, earliestMsRef, zenMode ? 64 : 42)
+  const pinch = useSpectrumPinch()
+  const touches = useRef(new Map<number, { x: number; y: number; pad: boolean }>())
+  const pinchStart = useRef<{ span: number; end?: number; pitch: PitchView; consumed: boolean } | undefined>(undefined)
+  const returnToLive = frozenEndMs === undefined ? undefined : () => setFrozenEndMs(undefined)
+
+  function cancelTouchTools() {
+    sampler.cancelGesture()
+    rail.cancel()
+    timeRail.cancel()
+    pad.cancelTouches(touches.current.keys())
+  }
+
+  useEffect(() => {
+    if (enabled) return
+    pinch.stop()
+    cancelTouchTools()
+    touches.current.clear()
+    pinchStart.current = undefined
+  }, [enabled])
+
+  function startTool(event: PointerEvent<HTMLCanvasElement>) {
+    if (pad.editPin(event)) return true
+    if (timeRail.down(event) || rail.down(event) || sampler.handlers.onPointerDown(event)) return false
+    pad.handlers.onPointerDown(event)
+    return !sampleMode
+  }
+
+  function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    if (!enabled || event.button !== 0) return
+    if (event.pointerType !== 'touch') {
+      startTool(event)
+      return
+    }
+    const bounds = plot.current
+    if (!bounds) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top, pad: false }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    if (!touches.current.size) {
+      point.pad = startTool(event)
+      touches.current.set(event.pointerId, point)
+      return
+    }
+
+    event.preventDefault()
+    // A stationary second finger can still play a chord on the instrument pad.
+    const canPlayChord = !sampleMode && !pinchStart.current?.consumed
+      && [...touches.current.values()].every(touch => touch.pad)
+    if (canPlayChord) {
+      point.pad = true
+      pad.handlers.onPointerDown(event)
+    }
+    touches.current.set(event.pointerId, point)
+    if (touches.current.size !== 2) {
+      pinch.stop()
+      if (canPlayChord) pinchStart.current = undefined
+      return
+    }
+    const [a, b] = touches.current.values()
+    pinchStart.current = {
+      span: studio.timeSpanSec, end: frozenEndRef.current, pitch: pitchView.current,
+      consumed: !canPlayChord,
+    }
+    if (!canPlayChord) cancelTouchTools()
+    pinch.start(a, b)
+  }
+
+  function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
+    const touch = touches.current.get(event.pointerId)
+    if (touch) {
+      const rect = event.currentTarget.getBoundingClientRect()
+      touch.x = event.clientX - rect.left
+      touch.y = event.clientY - rect.top
+      const start = pinchStart.current
+      const bounds = plot.current
+      if (start && bounds && touches.current.size === 2) {
+        const [a, b] = touches.current.values()
+        // Copy the coordinates so the next native event cannot change this frame's pair.
+        pinch.move({ ...a }, { ...b }, step => {
+          if (!start.consumed) {
+            start.consumed = true
+            cancelTouchTools()
+          }
+          if (step.axis === 'pitch') {
+            const anchor = Math.max(0, Math.min(1, (bounds.bottom - step.anchorY) / (bounds.bottom - bounds.top)))
+            adjustPitch(zoomPitchView(start.pitch, step.factor, anchor))
+          } else {
+            const span = clampTimeSpan(start.span * step.factor)
+            studio.setTimeSpanSec(span)
+            const pan = Math.sign(step.panX) * Math.max(0, Math.abs(step.panX) - 8)
+            const now = performance.now()
+            const earliest = earliestMsRef.current
+            const oldest = earliest === undefined ? now : Math.max(earliest, now - maxHistorySec * 1000)
+            const minEnd = Math.min(now, oldest + span * 1000)
+            const desiredEnd = (start.end ?? now) - (pan / (bounds.tip - bounds.left)) * span * 1000
+            if (pan || frozenEndRef.current !== undefined) {
+              setFrozenEndMs(desiredEnd >= now - 80 || minEnd >= now - 80 ? undefined : Math.max(minEnd, desiredEnd))
+            }
+          }
+        })
+        return
+      }
+      if (start?.consumed) return
+    }
+    if (timeRail.contains(event)) timeRail.move(event)
+    else if (rail.contains(event)) rail.move(event)
+    else if (sampler.contains(event)) sampler.handlers.onPointerMove(event)
+    else pad.handlers.onPointerMove(event)
+  }
+
+  function pointerEnd(event: PointerEvent<HTMLCanvasElement>) {
+    const cancelled = event.type !== 'pointerup'
+    if (touches.current.delete(event.pointerId)) {
+      pinch.stop()
+      if (!touches.current.size) pinchStart.current = undefined
+    }
+    if (timeRail.contains(event)) timeRail.up(event)
+    else if (rail.contains(event)) rail.up(event)
+    else if (sampler.contains(event)) {
+      if (cancelled) sampler.handlers.onPointerCancel(event)
+      else sampler.handlers.onPointerUp(event)
+    } else if (cancelled) pad.cancelTouches([event.pointerId])
+    else pad.handlers.onPointerUp(event)
+  }
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -418,7 +544,7 @@ export function PitchCanvas({
       if (showOudGuides) drawQuarterToneGuides(context, 0, width, range, zenYFor, zenStep, theme.text)
       drawPianoRailRange(width - 36, 36, 0, height, zenYFor, true)
       for (const held of pad.voices.current.values()) {
-        const hy = Math.max(0, Math.min(height, held.y))
+        const hy = Math.max(0, Math.min(height, zenYFor(held.midi)))
         const hx = Math.max(0, Math.min(width, held.x))
         context.save()
         const padColor = colors[Math.round(Math.max(0, Math.min(1, held.morph)) * (colors.length - 1))]
@@ -435,30 +561,11 @@ export function PitchCanvas({
       }
       // Show active Slice/Brush spotlight & Box loops cleanly in Zen Mode too when live-remixing!
       const zenSample = sampler.drawState(now)
-      if (sampleMode || zenSample.loops.length > 0 || zenSample.holdLoops.length > 0 || zenSample.replayTimesMs.length > 0) {
-        const rawXFor = (time: number) => width + ((time - viewEnd) * width) / duration
+      if (sampleMode || zenSample.loops.length > 0 || zenSample.replayTimesMs.length > 0) {
         context.save()
-        for (const loop of [...zenSample.loops, ...zenSample.holdLoops]) {
-          const x1 = Math.max(0, rawXFor(loop.startMs))
-          const x2 = Math.min(width, rawXFor(loop.endMs))
-          if (x2 <= x1) continue
-          const yTop = loop.band ? Math.max(0, zenYFor(loop.band.highMidi)) : 0
-          const yBot = loop.band ? Math.min(height, zenYFor(loop.band.lowMidi)) : height
-          if (yBot <= yTop) continue
-          context.fillStyle = theme.accent
-          context.globalAlpha = 0.16
-          context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
-          context.strokeStyle = theme.accent
-          context.globalAlpha = 0.65
-          context.lineWidth = 1.4
-          context.strokeRect(x1 + 0.5, yTop + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, yBot - yTop - 1))
-          const px = rawXFor(loop.playheadMs)
-          if (px >= 0 && px <= width) {
-            context.beginPath(); context.moveTo(px, yTop); context.lineTo(px, yBot); context.stroke()
-          }
-        }
+        drawSamplerBoxes(context, zenSample, plot.current, xFor, zenYFor, theme, true)
         for (const time of [...zenSample.replayTimesMs, ...zenSample.scrubTimesMs]) {
-          const x = rawXFor(time)
+          const x = xFor(time)
           if (x < 0 || x > width) continue
           context.globalAlpha = 0.9
           context.fillStyle = theme.canvas
@@ -467,7 +574,7 @@ export function PitchCanvas({
           context.fillRect(x - 0.8, 0, 1.6, height)
         }
         if (zenSample.brushSpot) {
-          const bx = rawXFor(zenSample.brushSpot.timeMs)
+          const bx = xFor(zenSample.brushSpot.timeMs)
           const by = zenYFor(zenSample.brushSpot.midi)
           const ry = Math.max(12, zenSample.brushSpot.radiusSemitones * zenStep)
           const halo = context.createRadialGradient(bx, by, 2, bx, by, ry)
@@ -1086,90 +1193,12 @@ export function PitchCanvas({
     if (showOudGuides) drawQuarterToneGuides(context, left, tip, range, yFor, step, theme.text)
 
     const sampleState = sampler.drawState(now)
-    if (sampleMode || sampleState.loops.length > 0 || sampleState.holdLoops.length > 0 || sampleState.replayTimesMs.length > 0) {
-      const rawXFor = (time: number) => tip + ((time - viewEnd) * (tip - left)) / duration
+    if (sampleMode || sampleState.loops.length > 0 || sampleState.replayTimesMs.length > 0) {
       context.save()
-      for (const holdLoop of sampleState.holdLoops) {
-        const x1 = Math.max(left, rawXFor(holdLoop.startMs))
-        const x2 = Math.min(tip, rawXFor(holdLoop.endMs))
-        if (x2 <= x1) continue
-        const yTop = holdLoop.band ? Math.max(top, yFor(holdLoop.band.highMidi)) : top
-        const yBot = holdLoop.band ? Math.min(bottom, yFor(holdLoop.band.lowMidi)) : bottom
-        if (yBot <= yTop) continue
-        context.fillStyle = theme.highlight
-        context.globalAlpha = 0.22
-        context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
-        context.strokeStyle = theme.accent
-        context.globalAlpha = 0.9
-        context.lineWidth = 1.6
-        context.strokeRect(x1 + 0.5, yTop + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, yBot - yTop - 1))
-        const px = rawXFor(holdLoop.playheadMs)
-        if (px >= left && px <= tip) {
-          context.lineWidth = 2.2
-          context.beginPath(); context.moveTo(px, yTop); context.lineTo(px, yBot); context.stroke()
-        }
-      }
-      let offscreenIdx = 0
-      for (const [idx, loop] of sampleState.loops.entries()) {
-        const raw1 = rawXFor(loop.startMs)
-        const raw2 = rawXFor(loop.endMs)
-        if (raw2 < left + 8) {
-          const chipX = left + 8
-          const chipY = top + 8 + offscreenIdx * 28
-          pill(context, chipX, chipY, 56, 22, theme.accent)
-          context.fillStyle = theme.accentText
-          context.font = '700 11px system-ui, sans-serif'
-          context.textAlign = 'center'
-          context.textBaseline = 'middle'
-          context.fillText(`↺ #${idx + 1}`, chipX + 28, chipY + 11)
-          offscreenIdx++
-          continue
-        }
-        const x1 = Math.max(left, raw1)
-        const x2 = Math.min(tip, raw2)
-        if (x2 > x1) {
-          const yTop = loop.band ? Math.max(top, yFor(loop.band.highMidi)) : top
-          const yBot = loop.band ? Math.min(bottom, yFor(loop.band.lowMidi)) : bottom
-          if (yBot > yTop) {
-            context.fillStyle = theme.accent
-            context.globalAlpha = loop.band ? 0.20 : 0.14
-            context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
-            context.globalAlpha = 0.85
-            context.strokeStyle = theme.accent
-            context.lineWidth = loop.band ? 1.8 : 1.5
-            context.strokeRect(x1 + 0.5, yTop + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, yBot - yTop - 1))
-            const px = rawXFor(loop.playheadMs)
-            if (px >= left && px <= tip) {
-              context.globalAlpha = 0.95
-              context.lineWidth = 2
-              context.beginPath()
-              context.moveTo(px, yTop)
-              context.lineTo(px, yBot)
-              context.stroke()
-            }
-          }
-        }
-      }
-      for (const sel of sampleState.selections) {
-        const x1 = Math.max(left, rawXFor(sel.startMs))
-        const x2 = Math.min(tip, rawXFor(sel.endMs))
-        if (x2 > x1) {
-          const yTop = sel.band ? Math.max(top, yFor(sel.band.highMidi)) : top
-          const yBot = sel.band ? Math.min(bottom, yFor(sel.band.lowMidi)) : bottom
-          if (yBot > yTop) {
-            context.fillStyle = theme.highlight
-            context.globalAlpha = 0.26
-            context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
-            context.globalAlpha = 0.9
-            context.strokeStyle = theme.accent
-            context.lineWidth = 1.6
-            context.strokeRect(x1 + 0.5, yTop + 0.5, x2 - x1 - 1, Math.max(1, yBot - yTop - 1))
-          }
-        }
-      }
+      drawSamplerBoxes(context, sampleState, plot.current, xFor, yFor, theme, false)
       const heads = [...sampleState.replayTimesMs, ...sampleState.scrubTimesMs]
       for (const headTime of heads) {
-        const px = rawXFor(headTime)
+        const px = xFor(headTime)
         if (px < left || px > tip) continue
         context.globalAlpha = 0.92
         context.strokeStyle = theme.accent
@@ -1180,7 +1209,7 @@ export function PitchCanvas({
         context.stroke()
       }
       if (sampleState.brushSpot) {
-        const bx = rawXFor(sampleState.brushSpot.timeMs)
+        const bx = xFor(sampleState.brushSpot.timeMs)
         const by = yFor(sampleState.brushSpot.midi)
         const ry = Math.max(12, sampleState.brushSpot.radiusSemitones * step)
         if (bx >= left && bx <= tip && by >= top && by <= bottom) {
@@ -1283,11 +1312,8 @@ export function PitchCanvas({
 
   return <section className="pitch-canvas live-pitch-canvas" aria-label={t.pitchTrace}>
     <canvas ref={canvas} aria-hidden="true"
-      onPointerDown={e => { if (!timeRail.down(e) && !rail.down(e)) (sampleMode ? sampler.handlers : pad.handlers).onPointerDown(e) }}
-      onPointerMove={e => { if (timeRail.contains(e)) timeRail.move(e); else if (rail.contains(e)) rail.move(e); else (sampleMode ? sampler.handlers : pad.handlers).onPointerMove(e) }}
-      onPointerUp={e => { if (timeRail.contains(e)) timeRail.up(e); else if (rail.contains(e)) rail.up(e); else (sampleMode ? sampler.handlers : pad.handlers).onPointerUp(e) }}
-      onPointerCancel={e => { timeRail.up(e); rail.up(e); sampler.handlers.onPointerCancel(e); pad.handlers.onPointerCancel(e) }}
-      onLostPointerCapture={e => { timeRail.up(e); rail.up(e); sampler.handlers.onLostPointerCapture(e); pad.handlers.onLostPointerCapture(e) }}
+      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd}
+      onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}
       onContextMenu={pad.handlers.onContextMenu} />
     {!zenMode && <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />}
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
@@ -1298,7 +1324,7 @@ export function PitchCanvas({
       onSelectSoundBrush={() => setSampleTool(undefined)}
       pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
       padPin={padPin} onTogglePadPin={onTogglePadPin}
-      clearCount={totalClearCount}
+      onReturnToLive={returnToLive} clearCount={totalClearCount}
       onClearPinned={clearAllActive} />}
     {zenMode && <div className="zen-toolbar">
       <div className="zen-tool-scroll">
@@ -1313,7 +1339,7 @@ export function PitchCanvas({
             onClick={() => setPianoSnap(value => !value)}>
             <MagnetIcon size={14} />
           </button>
-          {onTogglePadPin && <button type="button" aria-pressed={padPin}
+          {!sampleMode && onTogglePadPin && <button type="button" aria-pressed={padPin}
             aria-label={t.pinSpectrum} title={t.pinSpectrum} onClick={onTogglePadPin}>
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z" />
@@ -1328,20 +1354,67 @@ export function PitchCanvas({
           </button>
         </div>
       </div>
-      {onExitZen && <div className="zen-capsule segmented-control">
-        <button type="button" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
-          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
-      </div>}
+      <div className="zen-actions">
+        {returnToLive && <LiveReturnButton studio={studio} onClick={returnToLive} />}
+        {onExitZen && <div className="zen-capsule segmented-control">
+          <button type="button" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>}
+      </div>
     </div>}
-    {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
-      aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />
     </div>}
   </section>
+}
+
+function drawSamplerBoxes(context: CanvasRenderingContext2D, state: SamplerDrawState, bounds: LivePlot,
+  xFor: (timeMs: number) => number, yFor: (midi: number) => number, theme: { highlight: string; accent: string; accentText: string },
+  zen: boolean) {
+  const { left, tip, top, bottom } = bounds
+  for (const box of [...state.loops, ...state.selections]) {
+    const rawEnd = xFor(box.endMs)
+    const selection = !('playheadMs' in box)
+    if (!selection && rawEnd < left + 8) continue
+    const x1 = Math.max(left, xFor(box.startMs))
+    const x2 = Math.min(tip, rawEnd)
+    const y1 = box.band ? Math.max(top, yFor(box.band.highMidi)) : top
+    const y2 = box.band ? Math.min(bottom, yFor(box.band.lowMidi)) : bottom
+    if (x2 <= x1 || y2 <= y1) continue
+    context.fillStyle = selection ? theme.highlight : theme.accent
+    context.globalAlpha = selection ? 0.26 : 0.17
+    context.fillRect(x1, y1, x2 - x1, y2 - y1)
+    context.strokeStyle = theme.accent
+    context.globalAlpha = 0.85
+    context.lineWidth = 1.5
+    context.strokeRect(x1 + 0.5, y1 + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, y2 - y1 - 1))
+    if ('playheadMs' in box && typeof box.playheadMs === 'number') {
+      const x = xFor(box.playheadMs)
+      if (x >= left && x <= tip) {
+        context.lineWidth = 2
+        context.beginPath()
+        context.moveTo(x, y1)
+        context.lineTo(x, y2)
+        context.stroke()
+      }
+    }
+  }
+
+  let offscreen = 0
+  for (const [index, loop] of state.loops.entries()) {
+    if (xFor(loop.endMs) >= left + 8) continue
+    const { x, y } = loopChipPosition(left, top, offscreen++, zen)
+    context.globalAlpha = 1
+    pill(context, x, y, 56, 22, theme.accent)
+    context.fillStyle = theme.accentText
+    context.font = '700 11px system-ui, sans-serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText('↺ #' + (index + 1), x + 28, y + 11)
+  }
 }
 
 function drawQuarterToneGuides(context: CanvasRenderingContext2D, left: number, right: number,

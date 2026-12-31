@@ -31,7 +31,8 @@ const en = {
   clipSourceHint: 'Choose original audio, piano transcription or both.',
   clipAuditionAudio: 'Tap or hold for a filtered excerpt. Swipe to hear the recording.',
   clipAuditionPiano: 'Tap or hold for a piano note.',
-  pinShort: 'Pin', pinSpectrum: 'Pin in spectrogram', oudGuides: 'Quarter-tone guides',
+  liveShort: 'Live', returnToLive: 'Jump back to live',
+  pinShort: 'Pin', pinSpectrum: 'Pin instrument notes in the spectrogram', oudGuides: 'Quarter-tone guides',
   analysisModeHelp: 'Multiple notes for songs and chords; single voice retains the singing feedback.',
 
   synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', zenMode: 'Pure Spectrum (Zen)', zenModeOn: 'Enter Pure Spectrum fullscreen (no UI or grid lines)', zenModeOff: 'Exit Pure Spectrum mode', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
@@ -205,7 +206,8 @@ const de: Copy = {
   clipSourceHint: 'Originalaufnahme, Klavierfassung oder beides abspielen.',
   clipAuditionAudio: 'Tippen oder halten für einen Klangausschnitt.',
   clipAuditionPiano: 'Tippen oder halten für einen Klavierton.',
-  pinShort: 'Pin', pinSpectrum: 'Im Spektrum anheften', oudGuides: 'Vierteltonlinien',
+  liveShort: 'Live', returnToLive: 'Zurück zur Live-Ansicht',
+  pinShort: 'Pin', pinSpectrum: 'Instrumententöne im Spektrum anheften', oudGuides: 'Vierteltonlinien',
   analysisModeHelp: 'Mehrere Töne für Musik und Akkorde; Einzelstimme behält das Gesangsfeedback.',
 
   synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', zenMode: 'Reines Spektrum (Zen)', zenModeOn: 'Reines Spektrum im Vollbild (ohne UI & Linien)', zenModeOff: 'Zen-Modus beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',

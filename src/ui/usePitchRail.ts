@@ -76,7 +76,12 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     pointers.current.delete(e.pointerId)
     pinch.current = undefined
   }
-  useEffect(() => { if (!enabled) { pointers.current.clear(); pinch.current = undefined } }, [enabled])
+  function cancel() {
+    pointers.current.clear()
+    tap.current = undefined
+    pinch.current = undefined
+  }
+  useEffect(() => { if (!enabled) cancel() }, [enabled])
   useEffect(() => {
     const el = canvas.current
     const wheel = (e: WheelEvent) => {
@@ -94,5 +99,5 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     el?.addEventListener('wheel', wheel, { passive: false })
     return () => el?.removeEventListener('wheel', wheel)
   }, [canvas, plot, range, enabled, onPitch, onTime])
-  return { contains, down, move, up, isInteracting: () => pointers.current.size > 0, lastActiveMs }
+  return { contains, down, move, up, cancel, isInteracting: () => pointers.current.size > 0, lastActiveMs }
 }
