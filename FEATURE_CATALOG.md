@@ -199,3 +199,8 @@
 ### Wischen über Akkord-Pads
 
 - Sieben Akkord-Pads lassen sich antippen oder in einer Bewegung überstreichen. Beim Wischen wechselt der Dreiklang direkt unter dem Finger und klingt nach dem Loslassen kurz aus. Halten schaltet jeden überstrichenen Akkord einmal pro Geste ein oder aus. Gemeinsam genutzte Töne erklingen nur einmal.
+
+### Vollbild und Oud (v2.58)
+
+- Der Live-Knopf hat einen Randabstand und zeigt die hervorgehobene Umrandung am Live-Zeitpunkt. Frequenzlabels und Randgesten enden oberhalb der Fußleiste. Die Instrumente liegen transparent über dem Spektrum, und Klaviatur und Flügel haben unterschiedliche Symbole.
+- Die gezupfte Oud hat weniger Saitendämpfung und eine sanft angehobene Abklingphase. Das Ende blendet bis zur Stille aus.

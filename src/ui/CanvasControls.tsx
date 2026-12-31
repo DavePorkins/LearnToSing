@@ -89,8 +89,9 @@ export function KeyboardToggle({ studio, pianoOpen, onTogglePiano }: {
     aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}>
     <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 20h16" />
-      {pianoOpen ? <path d="m6 8 6 6 6-6" /> : <path d="m6 14 6-6 6 6" />}
+      <rect x="2.5" y="6" width="19" height="12" rx="1.5" />
+      <path d="M7.25 6v12M12 6v12M16.75 6v12" />
+      <path d="M7.25 6.5v4M16.75 6.5v4" strokeWidth="2.8" />
     </svg>
   </button>
 }

@@ -3,7 +3,7 @@ import type { Timbre } from '../audio/synth'
 export function TimbreIcon({ timbre, size = 16 }: { timbre: Timbre; size?: number }) {
   if (timbre === 'warmPiano') {
     return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
-      <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M9 5v14M15 5v14" /><path d="M9 5v7M15 5v7" strokeWidth="3.2" />
+      <path d="M3 9h6l6-5h6v3L12 12H3zM3 12v4h17v-6h-4M5 16v4m13-4v4" strokeLinecap="round" />
     </svg>
   }
   if (timbre === 'softPad') {

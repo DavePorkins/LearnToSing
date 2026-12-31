@@ -16,7 +16,7 @@ export function railPinch(view: PitchView, start: number, current: number, ancho
 
 export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: RefObject<LivePlot | undefined>,
   range: RefObject<PitchView>, onPitch: (range: PitchView) => void, onTime: (sec: SetStateAction<number>) => void,
-  enabled: boolean, onOctave: (value: number) => void, grabWidthPx = 44, allowTap = true) {
+  enabled: boolean, onOctave: (value: number) => void, grabWidthPx = 44, allowTap = true, bottomClearance?: RefObject<number>) {
   const tap = useRef<Point | undefined>(undefined)
   const pointers = useRef(new Map<number, Point>())
   const lastActiveMs = useRef(-Infinity)
@@ -32,7 +32,8 @@ export function usePitchRail(canvas: RefObject<HTMLCanvasElement | null>, plot: 
     const p = point(e)
     const rightEdge = e.currentTarget.clientWidth
     const threshold = Math.min(bounds.tip - 6, rightEdge - grabWidthPx)
-    if (p.x < threshold || p.y < bounds.top || p.y > bounds.bottom) return false
+    const railBottom = Math.min(bounds.bottom, e.currentTarget.clientHeight - (bottomClearance?.current ?? 0))
+    if (p.x < threshold || p.y < bounds.top || p.y > railBottom) return false
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     lastActiveMs.current = performance.now()

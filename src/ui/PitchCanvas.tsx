@@ -93,7 +93,8 @@ export function PitchCanvas({
   const canvas = useRef<HTMLCanvasElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const footer = useRef<HTMLDivElement>(null)
-  const footerHeight = useRef(44)
+  const footerHeight = useRef(48)
+  const railClearance = useRef(48)
   const plot = useRef<LivePlot | undefined>(undefined)
   const plotTop = useRef(50)
   const spectrogram = useRef<LiveSpectrogram>(null)
@@ -232,7 +233,7 @@ export function PitchCanvas({
     sampler.stopAll()
   }, [zenMode])
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave,
-    zenMode ? 64 : 44, pianoOpen)
+    zenMode ? 64 : 44, pianoOpen, railClearance)
   useEffect(() => {
     if (enabled) return
     sampler.cancelGesture()
@@ -288,9 +289,10 @@ export function PitchCanvas({
     const tip = zenMode ? width : width - 38
     const top = zenMode ? 0 : plotTop.current
     const bottom = height - footerHeight.current - (status ? 24 : 0)
+    const railBottom = Math.max(top, Math.min(bottom, height - railClearance.current))
     if (tip <= left || bottom <= top) return
     // In Zen Mode, map touch pitch 1:1 to the full edge-to-edge canvas (zero vertical offset!);
-    // right/bottom edge zoom rails use generous 64 px edge thresholds directly against canvas size.
+    // The right rail shares the pitch scale but ends above the floating controls.
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
     const frozen = frozenEndRef.current
@@ -444,7 +446,7 @@ export function PitchCanvas({
       spectrogram.current?.draw(context, { left: 0, tip: width, top: 0, bottom }, range, viewEnd, duration)
       const zenStep = bottom / Math.max(1, range.max - range.min)
       const zenYFor = (midi: number) => bottom - (midi - range.min) * zenStep
-      drawPianoRailRange(width - 36, 36, 0, bottom, zenYFor, true)
+      drawPianoRailRange(width - 36, 36, 0, railBottom, zenYFor, true)
       for (const held of pad.voices.current.values()) {
         const hy = Math.max(0, Math.min(bottom, zenYFor(held.midi)))
         const hx = Math.max(0, Math.min(width, held.x))
@@ -481,12 +483,12 @@ export function PitchCanvas({
       // Temporary translucent edge-zoom overlays appear smoothly while dragging/zooming right or bottom edge!
       const railAge = now - rail.lastActiveMs.current
       const railAlpha = rail.isInteracting() ? 1 : Math.max(0, 1 - railAge / 950)
-      if (railAlpha > 0.02) {
+      if (railAlpha > 0.02 && railBottom >= 52) {
         context.save()
         context.globalAlpha = railAlpha * 0.72
         context.fillStyle = theme.surface
         context.beginPath()
-        context.roundRect(width - 42, 12, 36, Math.max(40, bottom - 24), 12)
+        context.roundRect(width - 42, 12, 36, railBottom - 24, 12)
         context.fill()
         context.strokeStyle = theme.border
         context.lineWidth = 1
@@ -500,14 +502,14 @@ export function PitchCanvas({
         const cLast = Math.floor(range.max / 12) * 12
         for (let m = cFirst; m <= cLast; m += 12) {
           const y = zenYFor(m)
-          if (y >= 24 && y <= bottom - 24) context.fillText(copy.note(m), width - 24, y)
+          if (y >= 24 && y <= railBottom - 24) context.fillText(copy.note(m), width - 24, y)
         }
         context.restore()
       }
-      if (railAlpha < 0.25) {
+      if (railAlpha < 0.25 && railBottom >= 44) {
         context.save()
         context.globalAlpha = 0.2
-        pill(context, width - 6, bottom / 2 - 22, 3, 44, theme.muted)
+        pill(context, width - 6, railBottom / 2 - 22, 3, 44, theme.muted)
         context.restore()
       }
       return
@@ -598,7 +600,7 @@ export function PitchCanvas({
     if (showSpectrogram) {
       spectrogram.current?.draw(context, { left, tip, top, bottom }, range, viewEnd, duration)
     }
-    drawPianoRailRange(tip + 1, width - tip - 2, top, bottom, yFor, false)
+    drawPianoRailRange(tip + 1, width - tip - 2, top, railBottom, yFor, false)
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
       const glow = context.createLinearGradient(0, bandTop, 0, bottom)
@@ -616,7 +618,7 @@ export function PitchCanvas({
     context.globalAlpha = 0.75
     context.beginPath()
     context.moveTo(tip + 0.5, top - 4)
-    context.lineTo(tip + 0.5, bottom + 5)
+    context.lineTo(tip + 0.5, railBottom)
     context.stroke()
     context.globalAlpha = 1
 
@@ -648,6 +650,7 @@ export function PitchCanvas({
       : compactLabels ? '700 10.5px system-ui, sans-serif' : '700 11px system-ui, sans-serif'
     for (const label of axisLabels(firstNote, lastNote, step, scale, reference, octaveAware)) {
       const y = yFor(label.midi) + label.offsetY
+      if (y + Math.max(8, guidePillH / 2) > railBottom) continue
       const text = label.guided || label.isC ? copy.note(label.midi) : copy.pitchClass(label.midi)
       context.font = label.isC ? octaveFont : labelFont
       if (label.guided) {
@@ -829,7 +832,8 @@ export function PitchCanvas({
     const pulse = completion ? Math.max(0, 1 - (now - completion.time) / completionMs) : 0
     const targetProgress = trainer?.target === reference ? trainer?.progress ?? 0 : 0
     motion.progress += (targetProgress - motion.progress) * (1 - Math.exp(-elapsed / 75))
-    const targetOnAxis = (midi: number) => scale.kind === 'off' || isNoteInScale(midi, scale.rootMidi, scale.kind)
+    const targetOnAxis = (midi: number) => Math.min(bottom, yFor(midi)) + targetHeight(step) / 2 <= railBottom
+      && (scale.kind === 'off' || isNoteInScale(midi, scale.rootMidi, scale.kind))
     if (completion && pulse > 0 && completion.midi !== reference) {
       drawTarget(context, left, tip, width, top, bottom, step, yFor(completion.midi),
         copy.note(completion.midi), theme, targetOnAxis(completion.midi), 1, pulse, pulse)
@@ -1066,14 +1070,21 @@ export function PitchCanvas({
     if (!element || !context) return
     let width = element.clientWidth
     let height = element.clientHeight
-    const observer = new ResizeObserver(() => {
+    const measureCanvas = () => {
       width = element.clientWidth
       height = element.clientHeight
       plotTop.current = Math.max(50, (toolbar.current?.offsetHeight ?? 0) + 6)
       const footerElement = footer.current
       const timeline = footerElement?.querySelector('.live-timeline')
-      if (footerElement && timeline) footerHeight.current = footerElement.getBoundingClientRect().bottom - timeline.getBoundingClientRect().top
-    })
+      if (footerElement && timeline) {
+        const canvasRect = element.getBoundingClientRect()
+        footerHeight.current = canvasRect.bottom - timeline.getBoundingClientRect().top
+        railClearance.current = canvasRect.bottom - footerElement.getBoundingClientRect().top + 4
+      }
+    }
+    const observer = new ResizeObserver(measureCanvas)
+    measureCanvas()
+    document.addEventListener('fullscreenchange', measureCanvas)
     observer.observe(element)
     if (toolbar.current) observer.observe(toolbar.current)
     if (footer.current) observer.observe(footer.current)
@@ -1091,7 +1102,12 @@ export function PitchCanvas({
       id = requestAnimationFrame(draw)
     }
     id = requestAnimationFrame(draw)
-    return () => { observer.disconnect(); cancelAnimationFrame(id); plot.current = undefined }
+    return () => {
+      document.removeEventListener('fullscreenchange', measureCanvas)
+      observer.disconnect()
+      cancelAnimationFrame(id)
+      plot.current = undefined
+    }
   }, [visible, zenMode])
 
   return <section className="pitch-canvas live-pitch-canvas" aria-label={t.pitchTrace}>
