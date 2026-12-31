@@ -67,7 +67,6 @@ export function useLiveSampler(
   earliestMsRef: RefObject<number | undefined>,
   snapMidi?: (x: number, rawMidi: number) => number,
 ) {
-  const active = tool !== undefined
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
   const [counts, setCounts] = useState({ replays: 0, loops: 0 })
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
@@ -104,14 +103,12 @@ export function useLiveSampler(
   }, [studio.settings.referenceVolume])
 
   useEffect(() => {
-    // Switching from Sample -> Synth keeps pinned Box loops playing so you can jam/harmonize over them!
-    if (!active) {
-      pointersRef.current.clear()
-      gestureRef.current = undefined
-      cancelDragAudio(dragRef.current)
-      dragRef.current = undefined
-    }
-  }, [active])
+    // Switching tools (or leaving Sample -> Synth) immediately cancels any in-flight drag while keeping pinned Box loops alive!
+    pointersRef.current.clear()
+    gestureRef.current = undefined
+    cancelDragAudio(dragRef.current)
+    dragRef.current = undefined
+  }, [tool])
 
   useEffect(() => {
     const stopOnHide = () => {
@@ -487,8 +484,9 @@ export function useLiveSampler(
       ? { timeMs: drag.currentTimeMs, midi: drag.currentMidi, radiusSemitones: brushRadiusSemitones }
       : undefined
     return {
-      replayTimesMs: state.replayTimesMs,
-      scrubTimesMs: drag?.scrubbing ? [drag.currentTimeMs] : [],
+      // Strictly separate tool visuals: only full-spectrum Slice replays/scrubs/holdLoops draw vertical slice columns!
+      replayTimesMs: state.activeReplays.filter(r => !r.band).map(r => r.timeMs),
+      scrubTimesMs: drag?.tool === 'slice' && drag.scrubbing ? [drag.currentTimeMs] : [],
       brushSpot: activeBrush,
       selections: drag && drag.tool === 'box' && drag.moved
         ? [{
@@ -497,7 +495,7 @@ export function useLiveSampler(
           band: bandForDrag(drag),
         }]
         : [],
-      holdLoops: state.holdLoops,
+      holdLoops: state.holdLoops.filter(l => !l.band),
       loops: state.loops,
     }
   }

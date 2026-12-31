@@ -142,17 +142,21 @@ describe('live spectrogram', () => {
     expect(reset?.[3]).toBe(0.5)
   })
 
-  it('fills the full 12-second window and shares spectra without painting when hidden', () => {
+  it('fills the full maxTimeSpan window across tiles and shares spectra without painting when hidden', () => {
     const view = setup(bins => bins.fill(-18))
     const duration = maxTimeSpan * 1000
     for (let time = 0; time <= duration; time += 20) {
       expect(view.draw(time, full, duration, 'dark', true, false, false)?.time).toBe(time)
     }
     expect(view.painted.size).toBe(0)
+    view.drawImage.mockClear()
     view.draw(duration + 10, full, duration)
-    const drawn = view.drawImage.mock.lastCall
-    expect(drawn?.[5]).toBeCloseTo(plot.left)
-    expect(drawn?.[7]).toBeCloseTo(plot.tip - plot.left)
+    const calls = view.drawImage.mock.calls
+    expect(calls.length).toBeGreaterThanOrEqual(1)
+    const minX = Math.min(...calls.map(c => Number(c[5])))
+    const totalW = calls.reduce((sum, c) => sum + Number(c[7]), 0)
+    expect(minX).toBeCloseTo(plot.left)
+    expect(totalW).toBeCloseTo(plot.tip - plot.left)
   })
 
   it('boosts quiet room-speaker frequencies when sensitive music mode is enabled', () => {

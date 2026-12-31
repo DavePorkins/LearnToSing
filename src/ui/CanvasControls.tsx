@@ -62,15 +62,19 @@ export function CanvasControls({
   </>
 
   return <div className="canvas-controls" ref={toolbar}>
-    <button type="button" className="studio-pill piano-toggle" aria-expanded={pianoOpen} onClick={onTogglePiano}
+    <button type="button" className="studio-pill piano-toggle" aria-pressed={pianoOpen} aria-expanded={pianoOpen} onClick={onTogglePiano}
       aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}>
       <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
         <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
-      </svg><span className="piano-toggle-caret" aria-hidden="true">{pianoOpen ? '▾' : '▴'}</span>
+      </svg>
     </button>
     <button type="button" className="studio-pill trainer-pill" aria-label={t.trainer} title={t.trainer}
       aria-expanded={studio.trainerOpen} onClick={() => studio.setTrainerOpen(!studio.trainerOpen)}>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19h16M9 15h11m-6-4h6m-2-4h2M4 15v4m5-8v4" /></svg>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="8.2" />
+        <circle cx="12" cy="12" r="4.3" />
+        <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      </svg>
       <span className="trainer-pill-label">{t.trainer}</span>
     </button>
     {/* Flat unified Tool Palette: 3 clear Sample tools (Slice | Brush | Box) + Instruments (flat on desktop, picker on mobile). */}

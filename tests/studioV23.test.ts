@@ -125,7 +125,7 @@ describe('Studio piano range', () => {
 describe('pitch canvas axes', () => {
   it('sets timeline density independently and bounds gestures to the available pitch and time history', () => {
     expect(defaultTimeSpan).toBe(3)
-    expect([clampTimeSpan(0.1), clampTimeSpan(7.7), clampTimeSpan(45)]).toEqual([1, 7.7, 30])
+    expect([clampTimeSpan(0.1), clampTimeSpan(7.7), clampTimeSpan(200)]).toEqual([1, 7.7, 120])
     expect(clampPitchView(-100, 44)).toEqual({ min: 24, max: 68 })
     expect(clampPitchView(132, 44)).toEqual({ min: 88, max: 132 })
     expect(zoomPitchView(fullPitchView, 0.05, 0)).toEqual({ min: 35.5, max: 38.5 })

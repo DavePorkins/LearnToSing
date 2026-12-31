@@ -977,8 +977,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 @container (max-width: 440px) {
   .canvas-controls { gap: 0; inset: 3px 5px auto; }
   .canvas-controls .capture-controls { gap: 0; }
-  .canvas-controls .piano-toggle { width: 31px; min-width: 30px; padding-inline: 0; }
-  .canvas-controls .piano-toggle-caret { display: none; }
+  .canvas-controls .piano-toggle { width: 30px; min-width: 29px; padding-inline: 0; }
   .canvas-controls .trainer-pill { width: 28px; min-width: 28px; padding-inline: 0; }
   .canvas-controls .hold-tool-pill { width: 28px; min-width: 28px; padding-inline: 0; }
   .canvas-controls .snap-toggle-pill,

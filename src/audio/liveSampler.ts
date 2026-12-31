@@ -120,7 +120,7 @@ export class LiveSampler {
     limiter.release.value = 0.12
     this.scrubFilter = context.createBiquadFilter()
     this.scrubFilter.type = 'lowpass'
-    this.scrubFilter.frequency.value = 4200
+    this.scrubFilter.frequency.value = 8000
     this.scrubFilter.Q.value = 0.65
     this.scrubFilter.connect(this.master)
     this.master.connect(limiter).connect(destination)
@@ -271,7 +271,8 @@ export class LiveSampler {
     const grainSamples = Math.min(timeline.samples.length, Math.max(128, Math.round(scrubGrainSec * timeline.sampleRate)))
     const centerIdx = this.sampleIndexAt(timeMs, timeline)
     const startIdx = Math.max(0, Math.min(timeline.samples.length - grainSamples, centerIdx - Math.floor(grainSamples / 2)))
-    const gainLevel = computeSampleGain(timeline.samples, startIdx, startIdx + grainSamples) * 0.8
+    // Compensate for the Hann window's 0.5 average amplitude so scrubbing matches tap/replay loudness seamlessly!
+    const gainLevel = Math.min(maxMakeupGain, computeSampleGain(timeline.samples, startIdx, startIdx + grainSamples) * 1.25)
 
     const buffer = this.context.createBuffer(1, grainSamples, timeline.sampleRate)
     const out = buffer.getChannelData(0)
@@ -286,7 +287,7 @@ export class LiveSampler {
     if (band) {
       const gain = this.context.createGain()
       const { filters, makeup } = this.connectThroughBand(source, gain, band)
-      gain.gain.value = Math.min(2.2, makeup)
+      gain.gain.value = Math.min(2.6, makeup)
       gain.connect(this.master)
       source.onended = () => {
         source.disconnect()

@@ -37,6 +37,6 @@ describe('direct time zoom', () => {
     expect(timeDrag(3, -140)).toBeLessThan(2)
     expect(timeDrag(3, -500)).toBe(1)
     expect(timeDrag(3, 140)).toBeGreaterThan(3)
-    expect(timeDrag(3, 1000)).toBe(30)
+    expect(timeDrag(3, 1000)).toBe(120)
   })
 })
