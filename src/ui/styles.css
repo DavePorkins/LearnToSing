@@ -837,7 +837,32 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .app-shell.app-fullscreen .app-header .tabs > button,
 .app-shell.app-fullscreen-fallback .app-header .tabs > button { min-height: 32px; padding-block: 0; font-size: .78rem; }
 .app-shell.app-fullscreen .studio-view { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
-.fullscreen-button { flex: 0 0 44px; }
+.app-shell.app-zen { grid-template-rows: minmax(0, 1fr); }
+.app-shell.app-zen .app-header { display: none; }
+.app-shell.app-zen .studio-view {
+  max-width: none; padding: 0; gap: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app-shell.app-zen .pitch-canvas { border: 0; border-radius: 0; }
+.app-shell.app-zen .piano-controls, .app-shell.app-zen .chord-strip { display: none; }
+.app-shell.app-zen .keyboard { border-radius: 0; }
+.zen-corner-controls {
+  position: absolute; z-index: 4; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  display: flex; align-items: center; gap: 6px;
+}
+.zen-pill {
+  width: 44px; height: 44px; padding: 0; border-radius: 999px;
+  display: grid; place-items: center;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) 44%, transparent);
+  color: var(--text); backdrop-filter: blur(8px);
+  opacity: .52; transition: opacity .18s ease, background .18s ease;
+}
+.zen-pill:hover, .zen-pill:focus-visible, .zen-pill[aria-pressed="true"] {
+  opacity: .94; border-color: var(--accent);
+}
+.zen-pill[aria-pressed="true"] { background: color-mix(in srgb, var(--lilac) 80%, transparent); color: var(--accent); }
+.fullscreen-button, .zen-button { flex: 0 0 44px; }
 .fullscreen-button[aria-pressed="true"] {
   border-color: transparent; background: transparent; color: var(--accent);
 }
@@ -852,7 +877,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 @media (max-width: 520px) {
   .header-inner { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
   .header-inner .header-options { gap: 0; flex-wrap: nowrap; }
-  .header-inner .header-options .icon-button { width: clamp(32px, 9.2vw, 42px); min-width: 32px; }
+  .header-inner .header-options .icon-button { width: clamp(30px, 8.2vw, 40px); min-width: 30px; }
   .header-inner .header-language { padding: 0; font-size: .72rem; min-width: 34px; }
   .header-inner .brand { min-width: 0; gap: .22rem; font-size: .88rem; }
   .header-inner .brand-mark { width: 22px; height: 22px; }

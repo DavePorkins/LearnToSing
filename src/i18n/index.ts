@@ -26,7 +26,7 @@ const en = {
   clipPianoSnap: 'Piano-Snap', clipPianoSnapHint: 'Piano-Snap: tap to snap onto the nearest detected note and play it on the Grand Piano.',
   analysisModeHelp: 'Multiple notes for songs and chords; single voice retains the singing feedback.',
 
-  synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
+  synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', zenMode: 'Pure Spectrum (Zen)', zenModeOn: 'Enter Pure Spectrum fullscreen (no UI or grid lines)', zenModeOff: 'Exit Pure Spectrum mode', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
   studio: 'Studio', progress: 'Routine', palette: 'Color palette', light: 'Light mode', dark: 'Dark mode',
   palettes: { bi: 'Twilight', berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint', rainbow: 'Prism', trans: 'Cloud', lesbian: 'Sunset' },
   audioSettings: 'Settings', tapMic: 'Tap to start mic', muteMic: 'Mute microphone', unmuteMic: 'Unmute microphone',
@@ -193,7 +193,7 @@ const de: Copy = {
   clipPianoSnap: 'Klavier-Snap', clipPianoSnapHint: 'Klavier-Snap: Rastet auf den nächsten erkannten Tonblock ein und spielt ihn sauber als Flügelton.',
   analysisModeHelp: 'Mehrere Töne für Musik und Akkorde; Einzelstimme behält das Gesangsfeedback.',
 
-  synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',
+  synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', zenMode: 'Reines Spektrum (Zen)', zenModeOn: 'Reines Spektrum im Vollbild (ohne UI & Linien)', zenModeOff: 'Zen-Modus beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',
   studio: 'Studio', progress: 'Routine', palette: 'Farbpalette', light: 'Heller Modus', dark: 'Dunkler Modus',
   palettes: { bi: 'Twilight', berry: 'Berry', sky: 'Sky', peach: 'Peach', mint: 'Mint', rainbow: 'Prism', trans: 'Cloud', lesbian: 'Sunset' },
   audioSettings: 'Einstellungen', tapMic: 'Tippen zum Starten', muteMic: 'Mikrofon stummschalten', unmuteMic: 'Mikrofon einschalten',

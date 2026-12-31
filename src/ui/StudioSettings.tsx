@@ -11,8 +11,8 @@ const zoomModes: ZoomMode[] = ['auto', 'full', 'manual']
 const palettes = Object.keys(themes) as Palette[]
 const colorModes: ColorMode[] = ['auto', 'light', 'dark']
 
-export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh }: {
-  studio: Studio; onClose: () => void; onAdvanced: () => void; onInfo: () => void; onRefresh: () => void
+export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh, onEnterZen }: {
+  studio: Studio; onClose: () => void; onAdvanced: () => void; onInfo: () => void; onRefresh: () => void; onEnterZen?: () => void
 }) {
   const { t } = studio.copy
   const { settings, mic, layers } = studio
@@ -100,6 +100,7 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh 
             onChange={event => studio.setManualPitchView(clampPitchView(event.currentTarget.valueAsNumber-span/2,span))} /></label>
       </>}
       <div className="settings-segment"><button type="button" onClick={() => pitchZoom(.8)}>{t.pitchZoomIn}</button><button type="button" onClick={() => pitchZoom(1.25)}>{t.pitchZoomOut}</button></div>
+      {onEnterZen && <button type="button" onClick={onEnterZen}>{t.zenMode}</button>}
       <label className="compact-toggle"><input type="checkbox" checked={settings.twoOctaves}
         onChange={event => studio.updateSettings({ twoOctaves: event.currentTarget.checked })} />{t.twoOctaves}</label>
       <details className="settings-detail"><summary>{t.beatGrid}</summary>

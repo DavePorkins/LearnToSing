@@ -281,7 +281,7 @@ export function PianoBar({
 
   useEffect(() => { if (blocked) release() }, [blocked])
   const releaseHeld = useEffectEvent(stopHeld)
-  useEffect(() => { if (trainerActive) releaseHeld() }, [trainerActive])
+  useEffect(() => { if (trainerActive || !hold) releaseHeld() }, [trainerActive, hold])
 
   function slideKey(pointerId: number, clientX: number, clientY: number) {
     if (blocked || custom || (hold && !trainerActive)) return

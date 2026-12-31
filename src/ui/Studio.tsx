@@ -10,12 +10,13 @@ import { Trainer } from './Trainer'
 import type { useTrainer } from './Trainer'
 import type { Studio as StudioState } from './useStudio'
 
-export function Studio({ studio, blocked, visible, trainer, clip, onLive, importStatus, onImport }: {
+export function Studio({ studio, blocked, visible, trainer, clip, onLive, importStatus, onImport, zenMode = false, onExitZen }: {
   clip?: ClipSession; onLive: () => void
   studio: StudioState; blocked: boolean; visible: boolean
   trainer: ReturnType<typeof useTrainer>
   importStatus?: 'loading' | 'failed'
   onImport: (file: File) => void
+  zenMode?: boolean; onExitZen?: () => void
 }) {
   const { target, starting } = trainer
   const { t } = studio.copy
@@ -27,27 +28,37 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   useEffect(() => {
     if (studio.musicMode && (target !== undefined || starting)) trainer.stop()
   }, [studio.musicMode, target, starting, trainer])
+  useEffect(() => {
+    if (!zenMode) return
+    setPianoOpen(false)
+    if (studio.trainerOpen) studio.setTrainerOpen(false)
+    if (target !== undefined || starting) trainer.stop()
+  }, [zenMode])
   if (clip) return <ClipStudio studio={studio} blocked={blocked} session={clip} onLive={onLive} />
   let trainerStatus: string | undefined
-  if (studio.musicMode) trainerStatus = undefined
+  if (zenMode || studio.musicMode) trainerStatus = undefined
   else if (studio.trainerOpen && mode === 'tonleiter' && !trainer.hasNotes) trainerStatus = t.noScaleNotes
   else if (studio.trainerOpen && mode === 'custom' && target === undefined) {
     trainerStatus = customNotes.length ? t.customNoteCount(customNotes.length) : t.pickTrainingNotes
   }
   const rootMidi = studio.referenceMidi ?? studio.settings.targetMidi
   const pianoScale = { rootMidi, kind: studio.settings.pianoScale }
-  const scale = studio.trainerOpen ? studioScale(trainer.config, pianoScale) : pianoScale
-  const activeTarget = studio.trainerOpen ? target : undefined
-  return <div className={'view studio-view' + (!pianoOpen && !studio.trainerOpen ? ' piano-collapsed' : '')}>
-    <PitchCanvas onOctave={octave => { setPianoOpen(true); requestOctave({ octave }) }} studio={studio} reference={studio.musicMode ? undefined : (activeTarget ?? rootMidi)} scale={scale}
+  const scale = studio.trainerOpen && !zenMode ? studioScale(trainer.config, pianoScale) : pianoScale
+  const activeTarget = studio.trainerOpen && !zenMode ? target : undefined
+  const deckOpen = zenMode ? pianoOpen : (pianoOpen || studio.trainerOpen)
+  return <div className={'view studio-view' + (!deckOpen ? ' piano-collapsed' : '') + (zenMode ? ' studio-zen' : '')}>
+    <PitchCanvas onOctave={octave => { setPianoOpen(true); requestOctave({ octave }) }} studio={studio}
+      reference={zenMode || studio.musicMode ? undefined : (activeTarget ?? rootMidi)} scale={scale}
       octaveAware={studio.settings.vocalRange.octaveAware} visible={visible}
-      trainer={studio.musicMode || !studio.trainerOpen ? undefined : trainer} trainerStatus={trainerStatus}
+      trainer={zenMode || studio.musicMode || !studio.trainerOpen ? undefined : trainer} trainerStatus={trainerStatus}
       onDetectedMidis={setDetectedMidis} importStatus={importStatus} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={() => setPianoOpen(!pianoOpen)} padBlocked={blocked}
-      padHold={trainer.config.sustain && activeTarget === undefined} chordHighlights={chordHighlights} />
-    {(pianoOpen || studio.trainerOpen) && <div className="studio-deck">
-      {studio.trainerOpen && <Trainer studio={studio} trainer={trainer} />}
-      {pianoOpen && (studio.settings.tuning !== '12-edo'
+      padHold={!zenMode && trainer.config.sustain && activeTarget === undefined}
+      chordHighlights={zenMode ? undefined : chordHighlights}
+      zenMode={zenMode} onExitZen={onExitZen} />
+    {deckOpen && <div className="studio-deck">
+      {!zenMode && studio.trainerOpen && <Trainer studio={studio} trainer={trainer} />}
+      {pianoOpen && (!zenMode && studio.settings.tuning !== '12-edo'
         ? <MicrotonalKeyboard octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
           detectedMidis={visible ? detectedMidis : undefined}
           scaleRoot={studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
@@ -57,13 +68,13 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
         : <PianoBar octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
-          detectedMidis={visible ? detectedMidis : undefined}
-          scaleRoot={studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
-          hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
+          detectedMidis={visible && !zenMode ? detectedMidis : undefined}
+          scaleRoot={!zenMode && studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
+          hold={zenMode ? false : trainer.config.sustain} onToggleHold={trainer.toggleSustain}
           trainerActive={activeTarget !== undefined}
           onRootChange={trainer.setRoot}
-          onChordHighlights={setChordHighlights}
-          custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
+          onChordHighlights={zenMode ? undefined : setChordHighlights}
+          custom={!zenMode && studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />)}
     </div>}
   </div>

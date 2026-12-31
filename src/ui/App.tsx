@@ -36,6 +36,8 @@ function HeaderIcon({ children, className }: { children: ReactNode; className?: 
 
 export function App() {
   const fullscreen = useFullscreen()
+  const [zenMode, setZenMode] = useState(false)
+  const zenEnteredFullscreen = useRef(false)
   const [tab, setTab] = useState<Tab>('studio')
   const [clip, setClip] = useState<ClipSession>()
   const [clipOpenStatus, setClipOpenStatus] = useState<'loading' | 'failed'>()
@@ -47,8 +49,9 @@ export function App() {
   const [updateReady, setUpdateReady] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const studio = useStudio(tab, checkOpen)
+  const activeZen = zenMode && tab === 'studio' && !clip
   const blocked = settingsOpen || checkOpen || paletteOpen || dialog !== undefined
-  const trainer = useTrainer(studio, studio.trainerOpen && tab === 'studio' && !blocked && !clip)
+  const trainer = useTrainer(studio, studio.trainerOpen && tab === 'studio' && !blocked && !clip && !activeZen)
   const { settings, copy } = studio
   const { t } = copy
   const palettePicker = useRef<HTMLDivElement>(null)
@@ -79,6 +82,45 @@ export function App() {
   }
 
   useEffect(() => subscribePwaUpdate(setUpdateReady), [])
+
+  useEffect(() => {
+    if (!zenMode) {
+      zenEnteredFullscreen.current = false
+      return
+    }
+    if (fullscreen.active) zenEnteredFullscreen.current = true
+    else if (zenEnteredFullscreen.current) setZenMode(false)
+  }, [zenMode, fullscreen.active])
+
+  useEffect(() => {
+    if (!zenMode) return
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setZenMode(false)
+        void fullscreen.exit()
+      }
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [zenMode, fullscreen])
+
+  function enterZen() {
+    studio.silence()
+    setSettingsOpen(false)
+    setCheckOpen(false)
+    setDialog(undefined)
+    setPaletteOpen(false)
+    setClip(undefined)
+    setTab('studio')
+    setZenMode(true)
+    void fullscreen.enter()
+  }
+
+  function exitZen() {
+    studio.silence()
+    setZenMode(false)
+    void fullscreen.exit()
+  }
 
   useEffect(() => {
     if (!paletteOpen) return
@@ -124,7 +166,7 @@ export function App() {
       <span data-active={settings.language === 'en'}>{t.en}</span>
     </button>
   }
-  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.active ? ' app-fullscreen' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '')}>
+  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.active ? ' app-fullscreen' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '') + (activeZen ? ' app-zen' : '')}>
     <header className="app-header">
       <div className="header-inner">
         <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
@@ -158,6 +200,15 @@ export function App() {
               <circle cx="12" cy="11.5" r="3" />
             </HeaderIcon>
           </button>
+          <button type="button" className="icon-button zen-button" aria-pressed={activeZen}
+            aria-label={activeZen ? t.zenModeOff : t.zenModeOn}
+            title={activeZen ? t.zenModeOff : t.zenModeOn}
+            onClick={() => activeZen ? exitZen() : enterZen()}>
+            <HeaderIcon>
+              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+              <path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z" />
+            </HeaderIcon>
+          </button>
           <button type="button" className="icon-button fullscreen-button" aria-pressed={fullscreen.active}
             aria-label={fullscreen.active ? t.fullscreenOff : t.fullscreenOn}
             title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={() => void fullscreen.toggle()}>
@@ -189,7 +240,8 @@ export function App() {
       <div className="studio-area" hidden={tab !== 'studio'}>
         <Studio studio={studio} blocked={blocked} visible={tab === 'studio'} trainer={trainer}
           clip={clip} onLive={() => { studio.silence(); setClip(undefined) }}
-          importStatus={clipOpenStatus} onImport={file => void openClip(file)} />
+          importStatus={clipOpenStatus} onImport={file => void openClip(file)}
+          zenMode={activeZen} onExitZen={exitZen} />
       </div>
       {tab === 'progress' && <Progress studio={studio} />}
       {tab === 'journal' && <Journal studio={studio} openStatus={clipOpenStatus} onOpen={source => void openClip(source)} />}
@@ -197,6 +249,7 @@ export function App() {
     {dialog === 'share' && <ShareModal copy={copy} onClose={() => setDialog(undefined)} />}
     {dialog === 'info' && <InfoModal studio={studio} onClose={() => setDialog(undefined)} />}
     {settingsOpen && <StudioSettings studio={studio} onClose={() => setSettingsOpen(false)}
+      onEnterZen={enterZen}
       onAdvanced={() => { setSettingsOpen(false); setCheckOpen(true) }}
       onInfo={() => { setSettingsOpen(false); setDialog('info') }}
       onRefresh={() => {

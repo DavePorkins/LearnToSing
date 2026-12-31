@@ -57,7 +57,7 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, padHold = false, chordHighlights,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, padHold = false, chordHighlights, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
@@ -65,6 +65,8 @@ export function PitchCanvas({
   padBlocked?: boolean
   padHold?: boolean
   chordHighlights?: readonly DiatonicChord[]
+  zenMode?: boolean
+  onExitZen?: () => void
   reference?: number
   scale: { rootMidi: number; kind: ScaleKind }
   octaveAware: boolean
@@ -77,7 +79,7 @@ export function PitchCanvas({
   onImport: (file: File) => void
 }) {
   const { t } = studio.copy
-  const status = importStatus === 'loading' ? t.clipLoading : importStatus === 'failed' ? t.clipFailed : trainerStatus
+  const status = zenMode ? undefined : importStatus === 'loading' ? t.clipLoading : importStatus === 'failed' ? t.clipFailed : trainerStatus
   const { zoom } = studio
   const { layers } = studio
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -92,8 +94,8 @@ export function PitchCanvas({
   const musicHistory = useRef<MusicHistory>(null)
   const { engine, musicMode } = studio
   const polyphonic = (musicMode || studio.settings.analysisMode === 'polyphonic') && !trainer
-  const showSpectrogram = layers.spectrogram
-  const showPitchTrace = layers.pitchTrace || Boolean(trainer)
+  const showSpectrogram = zenMode || layers.spectrogram
+  const showPitchTrace = !zenMode && (layers.pitchTrace || Boolean(trainer))
   useEffect(() => {
     if (!visible) return
     spectrogram.current = new LiveSpectrogram(engine)
@@ -192,9 +194,16 @@ export function PitchCanvas({
     }
     return bestMidi ?? Math.round(rawMidi)
   }
-  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, pianoSnap ? snapToTrace : undefined)
-  const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
+  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, !zenMode && pianoSnap ? snapToTrace : undefined)
+  const sampler = useLiveSampler(enabled && sampleMode && !zenMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
     studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef)
+  useEffect(() => {
+    if (!zenMode) return
+    setSampleMode(false)
+    setPianoSnap(false)
+    pad.clearPinned()
+    sampler.stopAll()
+  }, [zenMode])
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
   // Bottom timeline bar is ALWAYS scrollable through actual recorded history (never into empty void!).
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
@@ -222,11 +231,12 @@ export function PitchCanvas({
       musicHistory.current.push(musicTracker.current.analyze(spec.binsDb, spec.sampleRate, micFftSize, spec.time))
     }
 
-    const left = 6
+    const left = zenMode ? 0 : 6
     const tip = width - 38
-    const top = plotTop.current
+    const top = zenMode ? 0 : plotTop.current
     const bottom = height - (status ? 40 : 28)
     if (tip <= left || bottom <= top) return
+    // Keep right-edge pitch zoom & bottom-edge time zoom zones active even in Zen Mode!
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
     const frozen = frozenEndRef.current
@@ -334,6 +344,29 @@ export function PitchCanvas({
     }
     const range = pitchView.current
     motion.last = now
+    if (zenMode) {
+      // Pure Spectrum Zen / Kids Mode: 100% edge-to-edge HD live spectrogram with ZERO grid lines,
+      // ZERO note labels, ZERO tracking clutter — while right/bottom edge-zoom & free touch play stay alive!
+      spectrogram.current?.draw(context, { left: 0, tip: width, top: 0, bottom: height }, range, viewEnd, duration)
+      for (const held of pad.voices.current.values()) {
+        const hy = Math.max(0, Math.min(height, held.y))
+        const hx = Math.max(0, Math.min(width, held.x))
+        context.save()
+        const padColor = colors[Math.round(Math.max(0, Math.min(1, held.morph)) * (colors.length - 1))]
+        drawHead(context, hx, hy, 6.5 + held.motion * 4, Math.min(1, 0.78 + held.motion * 0.35), padColor)
+        context.restore()
+      }
+      // Whisper-subtle edge-zoom grip indicators on right & bottom edges.
+      context.save()
+      context.fillStyle = theme.muted
+      context.globalAlpha = 0.22
+      context.beginPath()
+      context.roundRect(width - 6, height / 2 - 22, 3, 44, 1.5)
+      context.roundRect(width / 2 - 24, height - 6, 48, 3, 1.5)
+      context.fill()
+      context.restore()
+      return
+    }
     const step = (bottom - top) / (range.max - range.min)
     const yFor = (midi: number) => bottom - (midi - range.min) * step
 
@@ -1034,14 +1067,28 @@ export function PitchCanvas({
       onPointerCancel={e => { timeRail.up(e); rail.up(e); sampler.handlers.onPointerCancel(e); pad.handlers.onPointerCancel(e) }}
       onLostPointerCapture={e => { timeRail.up(e); rail.up(e); sampler.handlers.onLostPointerCapture(e); pad.handlers.onLostPointerCapture(e) }}
       onContextMenu={pad.handlers.onContextMenu} />
-    <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />
+    {!zenMode && <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />}
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
-    <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
+    {!zenMode && <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
       sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)}
       pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
       clearCount={sampleMode ? sampler.activeCount : pad.pinnedCount}
-      onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />
+      onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />}
+    {zenMode && <div className="zen-corner-controls">
+      <button type="button" className="zen-pill" aria-pressed={pianoOpen}
+        aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}
+        onClick={onTogglePiano}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
+        </svg>
+      </button>
+      {onExitZen && <button type="button" className="zen-pill" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>}
+    </div>}
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}
     {trainer?.target !== undefined && <div className="sr-only">

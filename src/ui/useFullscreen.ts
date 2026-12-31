@@ -15,17 +15,23 @@ export function useFullscreen() {
       document.removeEventListener('keydown', escape)
     }
   }, [])
-  const toggle = async () => {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen().catch(() => undefined)
-      return
-    }
-    if (fallback) { setFallback(false); return }
+  const enter = async () => {
+    if (document.fullscreenElement || fallback) return
     // Must run in this button's user gesture, without awaiting anything first.
     if (document.documentElement.requestFullscreen) {
       try { await document.documentElement.requestFullscreen(); return } catch { /* browser denied */ }
     }
     setFallback(true)
   }
-  return { active: native || fallback, fallback, toggle }
+  const exit = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined)
+    }
+    setFallback(false)
+  }
+  const toggle = async () => {
+    if (document.fullscreenElement || fallback) await exit()
+    else await enter()
+  }
+  return { active: native || fallback, fallback, toggle, enter, exit }
 }
