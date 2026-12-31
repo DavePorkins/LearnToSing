@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeClipPcm, isClipNoteSounding, reverseSamples } from '../src/audio/clipAnalysis'
+import { analyzeClipPcm, clipRowsPerSemitone, isClipNoteSounding, reverseSamples } from '../src/audio/clipAnalysis'
 import { midiToHz } from '../src/audio/pitchMath'
 
 const melody = [60, 64, 67, 69]
@@ -45,11 +45,12 @@ describe('offline clip analysis', () => {
       expect(note.track).toBe('lead')
       expect(Math.abs(note.startSec - i / 2)).toBeLessThan(0.06)
       expect(Math.abs(note.endSec - (i + 1) / 2)).toBeLessThan(0.06)
-      expect(result.spectrogram[(i * 25 + 12) * 217 + (132 - note.midi) * 2]).toBeGreaterThan(200)
+      expect(result.spectrogram[(i * 25 + 12) * result.rows + (132 - note.midi) * clipRowsPerSemitone]).toBeGreaterThan(200)
     })
     expect(result.keys.some(key => key.rootMidi % 12 === 0 && key.kind === 'major')).toBe(true)
     expect(result.columns).toBe(100)
-    expect(result.spectrogram.length).toBe(21700)
+    expect(result.rows).toBe(433)
+    expect(result.spectrogram.length).toBe(100 * 433)
   })
 
   it.each([48, 53, 55])('keeps harmony %i across the changing lead', harmony => {

@@ -133,6 +133,7 @@ export function PitchCanvas({
   const pitchView = useRef(zoom === 'manual' ? studio.manualPitchView : fullPitchView)
   const trace = useRef(new SynthTrace())
   const stableBadge = useRef<{ text: string; until: number }>({ text: '', until: 0 })
+  const smoothBrightness = useRef(0.5)
   const padLabelY = useRef(new Map<number, number>())
   const padTuneGlow = useRef(new Map<number, number>())
 
@@ -144,12 +145,54 @@ export function PitchCanvas({
   }
 
   const [sampleMode, setSampleMode] = useState(false)
+  const [pianoSnap, setPianoSnap] = useState(false)
   const [frozenEndMs, setFrozenEndMs] = useState<number | undefined>(undefined)
   const frozenEndRef = useRef<number | undefined>(undefined)
   const earliestMsRef = useRef<number | undefined>(undefined)
   frozenEndRef.current = frozenEndMs
   const enabled = visible && !padBlocked
-  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold)
+  const snapToTrace = (x: number, rawMidi: number) => {
+    const bounds = plot.current
+    if (!bounds) return Math.round(rawMidi)
+    const nowMs = performance.now()
+    const durationMs = studio.timeSpanSec * 1000
+    const viewEnd = frozenEndRef.current ?? nowMs
+    const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / Math.max(1, bounds.tip - bounds.left)))
+    const touchTimeMs = viewEnd - ratio * durationMs
+    let bestMidi: number | undefined
+    let bestDist = 3.5
+    if (polyphonic && musicHistory.current) {
+      const mHist = musicHistory.current
+      for (let i = mHist.length - 1; i >= 0; i--) {
+        const frame = mHist.at(i)
+        if (!frame) continue
+        if (frame.time < touchTimeMs - 180) break
+        if (Math.abs(frame.time - touchTimeMs) > 180) continue
+        for (const tone of frame.tracks) {
+          const dist = Math.abs(tone.midi - rawMidi)
+          if (dist < bestDist) {
+            bestDist = dist
+            bestMidi = Math.round(tone.midi)
+          }
+        }
+      }
+    } else {
+      const h = studio.history
+      for (let i = h.length - 1; i >= 0; i--) {
+        const frame = h.at(i)
+        if (!frame) continue
+        if (frame.time < touchTimeMs - 180) break
+        if (Math.abs(frame.time - touchTimeMs) > 180 || frame.breakTrace || frame.frequency <= 0) continue
+        const dist = Math.abs(frame.midi - rawMidi)
+        if (dist < bestDist) {
+          bestDist = dist
+          bestMidi = Math.round(frame.midi)
+        }
+      }
+    }
+    return bestMidi ?? Math.round(rawMidi)
+  }
+  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, pianoSnap ? snapToTrace : undefined)
   const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
     studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef)
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
@@ -471,19 +514,30 @@ export function PitchCanvas({
     context.lineJoin = 'round'
     if (isMusic && musicHistory.current) {
       const mHist = musicHistory.current
-      // Each supported fundamental has a stable, rank-independent track ID.
-      // A gap or a discrete pitch jump starts a new line, never a fake bridge.
+      // Calm, clear visual hierarchy: lead melody sits crisply in `theme.trace`,
+      // while harmony/accompaniment tracks stay serene in `theme.reference` — zero
+      // random pink ↔ dark-blue color roulette when track IDs recycle!
       const previousTones = new Map<number, { time: number; midi: number }>()
-      const voiceColors = [theme.trace, theme.reference, theme.accent, theme.glow]
       for (let i = firstMusic; i < mHist.length; i++) {
         const frame = mHist.at(i)
         if (!frame) continue
+        // Pick the single dominant lead track per frame (closest to tracked lead melody, else highest confidence).
+        let leadId = -1
+        let bestDist = Infinity
+        for (const tone of frame.tracks) {
+          const dist = frame.frequency > 0 ? Math.abs(tone.midi - frame.midi) : 1 - tone.confidence
+          if (dist < bestDist) {
+            bestDist = dist
+            leadId = tone.id
+          }
+        }
         for (const tone of frame.tracks) {
           const prev = previousTones.get(tone.id)
           const x = xFor(tone.time), y = yFor(tone.visualMidi)
-          context.strokeStyle = context.fillStyle = voiceColors[(tone.id - 1) % voiceColors.length]
-          context.globalAlpha = 0.45 + tone.confidence * .5
-          context.lineWidth = 2.2
+          const isLead = tone.id === leadId
+          context.strokeStyle = context.fillStyle = isLead ? theme.trace : theme.reference
+          context.globalAlpha = isLead ? (0.58 + tone.confidence * 0.38) : (0.34 + tone.confidence * 0.32)
+          context.lineWidth = isLead ? 2.5 : 1.65
           if (prev && tone.time - prev.time <= maxObservedGapMs) {
             context.beginPath()
             context.moveTo(xFor(prev.time), yFor(prev.midi))
@@ -491,7 +545,7 @@ export function PitchCanvas({
             context.stroke()
           } else {
             context.beginPath()
-            context.arc(x, y, 1.4, 0, Math.PI * 2)
+            context.arc(x, y, isLead ? 1.5 : 1.15, 0, Math.PI * 2)
             context.fill()
           }
           previousTones.set(tone.id, { time: tone.time, midi: tone.visualMidi })
@@ -500,13 +554,23 @@ export function PitchCanvas({
       context.globalAlpha = 1
       const current = mHist.latest
       if (current && now - current.time < maxObservedGapMs) {
+        let leadId = -1
+        let bestDist = Infinity
+        for (const tone of current.tracks) {
+          const dist = current.frequency > 0 ? Math.abs(tone.midi - current.midi) : 1 - tone.confidence
+          if (dist < bestDist) {
+            bestDist = dist
+            leadId = tone.id
+          }
+        }
         for (const tone of current.tracks) {
           const y = yFor(tone.visualMidi)
           if (y < top || y > bottom) continue
-          const color = voiceColors[(tone.id - 1) % voiceColors.length]
-          context.globalAlpha = 0.55 + tone.confidence * .4
-          drawHead(context, xFor(tone.time), y, 3.2, tone.confidence, color)
-          if (pitch === undefined || Math.abs(y - yFor(pitch)) >= 24) {
+          const isLead = tone.id === leadId
+          const color = isLead ? theme.trace : theme.reference
+          context.globalAlpha = isLead ? (0.72 + tone.confidence * 0.25) : (0.45 + tone.confidence * 0.32)
+          drawHead(context, xFor(tone.time), y, isLead ? 3.2 : 2.4, tone.confidence, color)
+          if (!isLead && tone.confidence >= 0.45 && (pitch === undefined || Math.abs(y - yFor(pitch)) >= 26)) {
             const label = copy.note(Math.round(tone.midi))
             const badgeW = context.measureText(label).width + 12
             const x = Math.max(left, xFor(tone.time) - badgeW - 8)
@@ -522,6 +586,8 @@ export function PitchCanvas({
       let previousFry: ReturnType<typeof history.at>
       let fryPath: Path2D | undefined
       let stroke = ''
+      // Smooth timbre brightness along the single-voice trace so color never strobes pink ↔ dark-blue!
+      let smoothedTraceBrightness: number | undefined
       for (let i = first; i < history.length; i++) {
         const frame = history.at(i)
         if (!frame) continue
@@ -543,7 +609,10 @@ export function PitchCanvas({
           previous = undefined
           continue
         }
-        const color = colorFor(frame.brightness)
+        smoothedTraceBrightness = smoothedTraceBrightness === undefined
+          ? frame.brightness
+          : smoothedTraceBrightness + (frame.brightness - smoothedTraceBrightness) * 0.08
+        const color = colorFor(smoothedTraceBrightness)
         if (previous && frame.time - previous.time <= maxObservedGapMs && Math.abs(frame.visualMidi - previous.visualMidi) < 2.5) {
           if (stroke !== color) {
             if (stroke) context.stroke()
@@ -595,6 +664,7 @@ export function PitchCanvas({
 
     if (showPitchTrace && live && pitch !== undefined) {
       const y = yFor(pitch)
+      smoothBrightness.current += (live.brightness - smoothBrightness.current) * (1 - Math.exp(-elapsed / 260))
       if (isMusic && musicHistory.current?.latest) {
         const latest = musicHistory.current.latest
         if (latest.time > latest.lastObservedMs) {
@@ -604,7 +674,7 @@ export function PitchCanvas({
       if (y >= top - 3 && y <= bottom + 3) {
         const energy = Math.min(1, Math.sqrt(live.rms * 11))
         const intensity = Math.max(locked ? 1 : 0, live.stability)
-        drawHead(context, tip, y, 2.8 + 1.4 * energy, intensity, locked ? theme.glow : colorFor(live.brightness))
+        drawHead(context, tip, y, 2.8 + 1.4 * energy, intensity, locked ? theme.glow : colorFor(smoothBrightness.current))
       }
       const arrow = y < top - 3 ? '▲ ' : y > bottom + 3 ? '▼ ' : ''
       const noteText = settings.tuning !== '12-edo'
@@ -854,6 +924,38 @@ export function PitchCanvas({
         context.lineTo(px, bottom)
         context.stroke()
       }
+      if (sampleState.brushSpot) {
+        const bx = rawXFor(sampleState.brushSpot.timeMs)
+        const by = yFor(sampleState.brushSpot.midi)
+        const ry = Math.max(12, sampleState.brushSpot.radiusSemitones * step)
+        if (bx >= left && bx <= tip && by >= top && by <= bottom) {
+          const halo = context.createRadialGradient(bx, by, 2, bx, by, ry)
+          halo.addColorStop(0, theme.highlight + '66')
+          halo.addColorStop(0.65, theme.accent + '28')
+          halo.addColorStop(1, theme.accent + '00')
+          context.globalAlpha = 1
+          context.fillStyle = halo
+          context.beginPath()
+          context.arc(bx, by, ry, 0, Math.PI * 2)
+          context.fill()
+          context.strokeStyle = theme.accent
+          context.globalAlpha = 0.85
+          context.lineWidth = 1.6
+          context.beginPath()
+          context.arc(bx, by, ry, 0, Math.PI * 2)
+          context.stroke()
+          const noteLabel = copy.note(Math.round(sampleState.brushSpot.midi))
+          const lw = context.measureText(noteLabel).width + 14
+          const lx = Math.max(left + 2, Math.min(tip - lw - 2, bx - lw / 2))
+          const ly = by - top > ry + 26 ? by - ry - 24 : Math.min(bottom - 22, by + ry + 6)
+          pill(context, lx, ly, lw, 19, theme.accent)
+          context.fillStyle = theme.accentText
+          context.font = '700 10.5px system-ui, sans-serif'
+          context.textAlign = 'center'
+          context.textBaseline = 'middle'
+          context.fillText(noteLabel, lx + lw / 2, ly + 9.5)
+        }
+      }
       context.restore()
     }
     context.save()
@@ -937,6 +1039,7 @@ export function PitchCanvas({
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
       sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)}
+      pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
       clearCount={sampleMode ? sampler.activeCount : pad.pinnedCount}
       onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"

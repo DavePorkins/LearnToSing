@@ -1,5 +1,6 @@
 import { reverseSamples } from './clipAnalysis'
 import { crossfadeLoop, stretchPcm } from './clipStretch'
+import { midiToHz } from './pitchMath'
 
 export interface PlaybackSettings {
   speed: number
@@ -27,6 +28,7 @@ const ramp = 0.008
 interface Envelope {
   source: AudioBufferSourceNode
   gain: GainNode
+  filters?: BiquadFilterNode[]
   started: number
   attack: number
   remaining: number
@@ -51,6 +53,7 @@ export class ClipPlayer {
   private readonly grains = new Set<Envelope>()
   private scrubFilter?: BiquadFilterNode
   private readonly makeupGain: number
+  private mixScale = 1
   private stoppedAt = 0
 
   constructor(private context: AudioContext, private buffer: AudioBuffer) {
@@ -132,6 +135,18 @@ export class ClipPlayer {
     return reverse ? b - time : a + time
   }
 
+  /** Smoothly adjust original-audio mix level (0 = Piano-only A/B check, 0.48 = Mix, 1 = Original). */
+  setMixGain(scale: number) {
+    const next = Math.max(0, Math.min(1, scale))
+    if (next === this.mixScale) return
+    this.mixScale = next
+    if (!this.voice) return
+    const now = this.context.currentTime
+    const target = this.makeupGain * this.mixScale
+    this.voice.gain.gain.cancelScheduledValues(now)
+    this.voice.gain.gain.linearRampToValueAtTime(target, now + 0.025)
+  }
+
   play(position: number, settings: PlaybackSettings) {
     const { speed, reverse } = settings
     const duration = this.buffer.duration
@@ -146,11 +161,65 @@ export class ClipPlayer {
     const distance = reverse ? b - position : position - a
     const offset = distance < 0 || distance >= b - a ? 0 : distance * rendered.duration / (b - a)
     this.pause()
-    const voice = this.start(rendered, loop, offset, 1)
+    const voice = this.start(rendered, loop, offset, 1, this.context.destination, this.mixScale)
     this.voice = { ...voice, offset, length: rendered.duration, speed, reverse, a, b }
   }
 
-  private start(rendered: AudioBuffer, loop: boolean, offset: number, rate: number, destination: AudioNode = this.context.destination): Envelope {
+  private buildSpotlightChain(bandMidi: number, semitoneRadius: number, target: AudioNode) {
+    if (typeof this.context.createBiquadFilter !== 'function') return { entry: target, filters: [] as BiquadFilterNode[], boost: 1 }
+    const nyquist = (this.context.sampleRate || this.buffer.sampleRate) * 0.46
+    const loHz = Math.max(35, Math.min(nyquist * 0.85, midiToHz(bandMidi - semitoneRadius)))
+    const hiHz = Math.max(loHz * 1.15, Math.min(nyquist, midiToHz(bandMidi + semitoneRadius)))
+    const hp1 = this.context.createBiquadFilter()
+    const hp2 = this.context.createBiquadFilter()
+    const lp1 = this.context.createBiquadFilter()
+    const lp2 = this.context.createBiquadFilter()
+    hp1.type = hp2.type = 'highpass'
+    lp1.type = lp2.type = 'lowpass'
+    hp1.frequency.value = hp2.frequency.value = loHz
+    lp1.frequency.value = lp2.frequency.value = hiHz
+    hp1.Q.value = hp2.Q.value = lp1.Q.value = lp2.Q.value = 0.7071
+    hp1.connect(hp2)
+    hp2.connect(lp1)
+    lp1.connect(lp2)
+    lp2.connect(target)
+    return { entry: hp1 as AudioNode, filters: [hp1, hp2, lp1, lp2], boost: 1.55 }
+  }
+
+  /**
+   * "Spektrum-Pinsel" selective audition: plays a focused time slice of the original recording,
+   * optionally isolated around `bandMidi ± semitoneRadius` so you hear ONLY that melody/note line!
+   */
+  auditionSegment(startSec: number, endSec: number, bandMidi?: number, semitoneRadius = 2.0) {
+    const duration = this.buffer.duration
+    const from = Math.max(0, Math.min(duration - 0.02, startSec))
+    const to = Math.max(from + 0.08, Math.min(duration, endSec))
+    const { sampleRate, numberOfChannels, length } = this.buffer
+    const i0 = Math.max(0, Math.min(length - 2, Math.round(from * sampleRate)))
+    const i1 = Math.max(i0 + 2, Math.min(length, Math.round(to * sampleRate)))
+    const count = i1 - i0
+    const slice = this.context.createBuffer(numberOfChannels, count, sampleRate)
+    const fadeSamples = Math.min(Math.floor(count / 4), Math.round(0.015 * sampleRate))
+    for (let ch = 0; ch < numberOfChannels; ch++) {
+      const dst = slice.getChannelData(ch)
+      this.buffer.copyFromChannel(dst, ch, i0)
+      for (let i = 0; i < fadeSamples; i++) {
+        const w = 0.5 * (1 - Math.cos(Math.PI * i / Math.max(1, fadeSamples)))
+        dst[i] *= w
+        dst[count - 1 - i] *= w
+      }
+    }
+    for (const grain of this.grains) this.fade(grain)
+    this.grains.clear()
+    const chain = bandMidi !== undefined
+      ? this.buildSpotlightChain(bandMidi, semitoneRadius, this.context.destination)
+      : { entry: this.context.destination as AudioNode, filters: [] as BiquadFilterNode[], boost: 1 }
+    const env = this.start(slice, false, 0, 1, chain.entry, chain.boost, chain.filters)
+    this.grains.add(env)
+  }
+
+  private start(rendered: AudioBuffer, loop: boolean, offset: number, rate: number,
+    destination: AudioNode = this.context.destination, levelScale = 1, filters?: BiquadFilterNode[]): Envelope {
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
     source.buffer = rendered
@@ -161,17 +230,18 @@ export class ClipPlayer {
     const started = this.context.currentTime
     const remaining = loop ? Infinity : (rendered.duration - offset) / rate
     const attack = Math.min(ramp, remaining / 2)
-    const level = this.makeupGain
+    const level = this.makeupGain * levelScale
     gain.gain.setValueAtTime(0, started)
     gain.gain.linearRampToValueAtTime(level, started + attack)
     if (!loop) {
       gain.gain.setValueAtTime(level, started + remaining - attack)
       gain.gain.linearRampToValueAtTime(0, started + remaining)
     }
-    const envelope: Envelope = { source, gain, started, attack, remaining }
+    const envelope: Envelope = { source, gain, filters, started, attack, remaining }
     source.onended = () => {
       source.disconnect()
       gain.disconnect()
+      filters?.forEach(f => f.disconnect())
       this.grains.delete(envelope)
       if (this.voice?.source === source) {
         this.stoppedAt = this.voice.reverse ? this.voice.a : this.voice.b
@@ -195,10 +265,8 @@ export class ClipPlayer {
     }
   }
 
-  /** Silky 50% overlap-add Hann vocal-freeze scrub preview with a warm soft-blur
-   * low-pass filter (3.2 kHz). Letting consecutive 160 ms Hann bells overlap at
-   * 80 ms gives constant energy (no rhythmic flutter or harsh cuts). */
-  scrub(position: number, velocity: number) {
+  /** Silky 50% overlap-add Hann vocal-freeze scrub preview with optional bandpass Brush spotlight (`bandMidi`). */
+  scrub(position: number, velocity: number, bandMidi?: number) {
     if (!this.drag) {
       const resume = this.playing
       this.pause()
@@ -222,6 +290,12 @@ export class ClipPlayer {
         // Raised-cosine Hann bell sums to constant amplitude at 50% overlap.
         samples[i] *= 0.55 * 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom))
       }
+    }
+    if (bandMidi !== undefined) {
+      const chain = this.buildSpotlightChain(bandMidi, 2.2, this.context.destination)
+      const grain = this.start(buffer, false, 0, 1, chain.entry, chain.boost, chain.filters)
+      this.grains.add(grain)
+      return
     }
     if (!this.scrubFilter && typeof this.context.createBiquadFilter === 'function') {
       const filter = this.context.createBiquadFilter()

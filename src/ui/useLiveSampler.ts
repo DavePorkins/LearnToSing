@@ -38,9 +38,13 @@ interface TwoFingerGesture {
 export interface SamplerDrawState {
   replayTimesMs: number[]
   scrubTimesMs: number[]
+  brushSpot?: { timeMs: number; midi: number; radiusSemitones: number }
   selections: Array<{ startMs: number; endMs: number; band?: FrequencyBand }>
   loops: Array<{ id: number; startMs: number; endMs: number; playheadMs: number; band?: FrequencyBand }>
 }
+
+const brushRadiusSemitones = 2.0
+const brushBandFor = (midi: number): FrequencyBand => ({ lowMidi: midi - brushRadiusSemitones, highMidi: midi + brushRadiusSemitones })
 
 export function useLiveSampler(
   active: boolean,
@@ -124,15 +128,14 @@ export function useLiveSampler(
     return range.min + frac * (range.max - range.min)
   }
 
-  function bandForDrag(drag: DragState): FrequencyBand | undefined {
-    // Dragging vertically >= 18 px creates a 2D frequency-isolated bandpass region!
-    if (Math.abs(drag.currentY - drag.downY) < 18) return undefined
+  function bandForDrag(drag: DragState): FrequencyBand {
+    // Even a quick tap or horizontal stroke isolates a crisp ±2 st "brush" spotlight around the touched pitch!
+    if (Math.abs(drag.currentY - drag.downY) < 18) {
+      return brushBandFor((drag.downMidi + drag.currentMidi) / 2)
+    }
     const lo = Math.min(drag.downMidi, drag.currentMidi)
     const hi = Math.max(drag.downMidi, drag.currentMidi)
-    if (hi - lo < 1.2) {
-      const mid = (lo + hi) / 2
-      return { lowMidi: mid - 0.75, highMidi: mid + 0.75 }
-    }
+    if (hi - lo < 1.5) return brushBandFor((lo + hi) / 2)
     return { lowMidi: lo, highMidi: hi }
   }
 
@@ -295,10 +298,12 @@ export function useLiveSampler(
       if (!sampler.currentTimeline) return
       if (gestureRef.current) return
       const stillDown = dragRef.current === drag
+      const spotBand = brushBandFor(drag.downMidi)
       if (!hold && stillDown && !drag.scrubbing) {
-        sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
+        // Immediate "Spektrum-Pinsel" spotlight replay centered right under the finger!
+        sampler.playReplay(Math.max(0, drag.downTimeMs - 90), performance.now(), drag.voiceId, 2.2, spotBand)
       } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 240) {
-        sampler.playReplay(drag.downTimeMs, performance.now(), drag.voiceId)
+        sampler.playReplay(Math.max(0, drag.downTimeMs - 90), performance.now(), drag.voiceId, 1.4, spotBand)
       }
     })()
   }
@@ -359,7 +364,8 @@ export function useLiveSampler(
           drag.scrubbing = true
           sampler.stopReplay(drag.voiceId)
         }
-        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, drag.voiceId)
+        // Live "Spektrum-Pinsel": sweep both time and bandpass pitch right under the finger!
+        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, drag.voiceId, brushBandFor(drag.currentMidi))
       }
     }
   }
@@ -384,7 +390,8 @@ export function useLiveSampler(
       } else if (drag.moved) {
         sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs, bandForDrag(drag))
       } else {
-        sampler.addLoop(drag.downTimeMs, drag.downTimeMs, nowMs)
+        // Single tap with Hold ON pins an instant brush-isolated spotlight loop right on that spot!
+        sampler.addLoop(drag.downTimeMs - 200, drag.downTimeMs + 220, nowMs, brushBandFor(drag.downMidi))
       }
       return
     }
@@ -395,9 +402,13 @@ export function useLiveSampler(
   function drawState(nowMs: number): SamplerDrawState {
     const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], activeReplays: [], loops: [] }
     const drag = dragRef.current
+    const activeBrush = drag && !hold
+      ? { timeMs: drag.currentTimeMs, midi: drag.currentMidi, radiusSemitones: brushRadiusSemitones }
+      : undefined
     return {
       replayTimesMs: state.replayTimesMs,
       scrubTimesMs: drag?.scrubbing ? [drag.currentTimeMs] : [],
+      brushSpot: activeBrush,
       selections: drag && hold && drag.moved
         ? [{
           startMs: Math.min(drag.downTimeMs, drag.currentTimeMs),

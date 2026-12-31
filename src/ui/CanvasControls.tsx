@@ -6,10 +6,12 @@ import type { Studio } from './useStudio'
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
 export function CanvasControls({
-  studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode, clearCount = 0, onClearPinned,
+  studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode,
+  pianoSnap = false, onTogglePianoSnap, clearCount = 0, onClearPinned,
 }: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
   sampleMode: boolean; onToggleSampleMode: () => void
+  pianoSnap?: boolean; onTogglePianoSnap?: () => void
   clearCount?: number; onClearPinned?: () => void
   toolbar: RefObject<HTMLDivElement | null>; importBusy: boolean; onImport: (file: File) => void
 }) {
@@ -43,6 +45,15 @@ export function CanvasControls({
         </svg>
       </button>
     </div>
+    {!sampleMode && onTogglePianoSnap && <button type="button" className="studio-pill snap-toggle-pill"
+      aria-pressed={pianoSnap}
+      aria-label={t.livePianoSnapToggle(pianoSnap)}
+      title={t.livePianoSnapToggle(pianoSnap)}
+      onClick={onTogglePianoSnap}>
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 4v7a6 6 0 0 0 12 0V4" /><path d="M6 8h3M15 8h3" />
+      </svg>
+    </button>}
     <button type="button" className="studio-pill trace-toggle-pill"
       aria-pressed={studio.layers.pitchTrace}
       aria-label={t.pitchTraceToggle(studio.layers.pitchTrace)}

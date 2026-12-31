@@ -8,6 +8,8 @@ export interface ClipNote {
   endSec: number
   midi: number
   confidence: number
+  /** Estimated musical dynamics [0.25..1.0] for expressive A/B piano playback. */
+  velocity?: number
   track: 'lead' | 'side'
 }
 
@@ -33,8 +35,10 @@ export interface ClipAnalysisResult {
 export const clipHopSec = 0.02
 export const clipLowMidi = 24
 export const clipHighMidi = 132
-const rows = (clipHighMidi - clipLowMidi) * 2 + 1
+export const clipRowsPerSemitone = 4
+const rows = (clipHighMidi - clipLowMidi) * clipRowsPerSemitone + 1
 const fftSize = 4096
+const bassFftSize = 8192
 const low = 36
 const high = 84
 const pitches = high - low + 1
@@ -320,14 +324,46 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
   const scores = new Float32Array(columns * pitches)
   const tuning = new Float32Array(scores.length)
   const fft = new WindowedFft(fftSize)
+  const bassFft = new WindowedFft(bassFftSize)
   const scale = fftSize / sampleRate
+  const bassScale = bassFftSize / sampleRate
   const blackman = Float64Array.from({ length: fftSize }, (_, i) => {
     const angle = 2 * Math.PI * i / fftSize
     return 0.42 - 0.5 * Math.cos(angle) + 0.08 * Math.cos(2 * angle)
   })
+  const bassWindow = Float64Array.from({ length: bassFftSize }, (_, i) => {
+    const angle = 2 * Math.PI * i / bassFftSize
+    return 0.42 - 0.5 * Math.cos(angle) + 0.08 * Math.cos(2 * angle)
+  })
   const bins = fft.magnitudes
+  const bassBins = bassFft.magnitudes
   const previous = new Float32Array(columns ? Math.min(bins.length, Math.ceil(5000 * scale)) : 0)
-  const positions = Float64Array.from({ length: rows }, (_, i) => midiToHz(clipHighMidi - i / 2) * scale)
+  const rowFreqs = Float64Array.from({ length: rows }, (_, i) => midiToHz(clipHighMidi - i / clipRowsPerSemitone))
+  const positions = Float64Array.from({ length: rows }, (_, i) => rowFreqs[i] * scale)
+  const bassPositions = Float64Array.from({ length: rows }, (_, i) => rowFreqs[i] * bassScale)
+  const sampleMag = (mag: Float64Array, bin: number) => {
+    const k = Math.floor(bin)
+    if (k + 1 >= mag.length) return 0
+    const frac = bin - k
+    const y0 = mag[Math.max(0, k - 1)]
+    const y1 = mag[k]
+    const y2 = mag[k + 1]
+    const y3 = mag[Math.min(mag.length - 1, k + 2)]
+    const f2 = frac * frac
+    const f3 = f2 * frac
+    const interp = 0.5 * (
+      (2 * y1)
+      + (-y0 + y2) * frac
+      + (2 * y0 - 5 * y1 + 4 * y2 - y3) * f2
+      + (-y0 + 3 * y1 - 3 * y2 + y3) * f3
+    )
+    let level = Math.max(Math.min(y1, y2), Math.min(Math.max(y1, y2), interp))
+    // Keep narrow upper harmonics that fall between quarter-tone rows.
+    const lo = Math.max(0, Math.ceil(bin * 0.9928))
+    const hi = Math.min(mag.length - 1, Math.floor(bin * 1.0072))
+    for (let j = lo; j <= hi; j++) if (mag[j] > level) level = mag[j]
+    return level
+  }
   let peakFlux = 0
   for (let col = 0; col < columns; col++) {
     // Window tails and smoothing must not turn a short attack into a held
@@ -339,6 +375,7 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
     if (energy > (end - start) * 1e-8) rms[col] = Math.sqrt(energy / (end - start))
     const center = Math.round((col + 0.5) * hop)
     fft.transform(samples, center - fftSize / 2, blackman)
+    bassFft.transform(samples, center - bassFftSize / 2, bassWindow)
     if (rms[col]) scorePitches(bins, scale, scores, tuning, col * pitches)
     let rise = 0, power = 0
     for (let k = 1; k < previous.length; k++) {
@@ -353,15 +390,22 @@ export function analyzeClipPcm(samples: Float32Array, sampleRate: number): ClipA
     onsetFlux[col] = Math.sqrt(rise)
     peakFlux = Math.max(peakFlux, onsetFlux[col])
     for (let row = 0; row < rows; row++) {
-      const bin = positions[row]
-      const k = Math.floor(bin)
-      if (k + 1 >= bins.length) continue
-      let level = bins[k] + (bins[k + 1] - bins[k]) * (bin - k)
-      // Keep high harmonics that fall between the increasingly wide MIDI rows.
-      for (let j = Math.ceil(bin * 0.98566); j <= bin * 1.01455 && j < bins.length; j++) level = Math.max(level, bins[j])
-      const db = 20 * Math.log10(level / (fftSize * 0.42))
-      // Match Live Spectrogram scaling (-86..-22 dBFS, gamma 0.80) so live and recorded views look identical.
-      spectrogram[col * rows + row] = Math.round(255 * Math.max(0, Math.min(1, (db + 86) / 64)) ** 0.80)
+      const hz = rowFreqs[row]
+      let norm: number
+      if (hz <= 480) {
+        norm = sampleMag(bassBins, bassPositions[row]) / (bassFftSize * 0.42)
+      } else if (hz >= 720) {
+        norm = sampleMag(bins, positions[row]) / (fftSize * 0.42)
+      } else {
+        // Smooth pseudo-CQT blend between 8192-pt bass precision and 4096-pt upper transient sharpness.
+        const t = (hz - 480) / 240
+        const lowNorm = sampleMag(bassBins, bassPositions[row]) / (bassFftSize * 0.42)
+        const highNorm = sampleMag(bins, positions[row]) / (fftSize * 0.42)
+        norm = lowNorm * (1 - t) + highNorm * t
+      }
+      const db = norm > 0 ? 20 * Math.log10(norm) : -120
+      // Match Live Spectrogram scaling (-86..-22 dBFS, gamma 0.78) so live and recorded views look crisp & identical.
+      spectrogram[col * rows + row] = Math.round(255 * Math.max(0, Math.min(1, (db + 86) / 64)) ** 0.78)
     }
   }
   const { frames, notes } = segment(scores, tuning, rms, flux, durationSec)

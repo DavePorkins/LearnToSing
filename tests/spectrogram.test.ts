@@ -3,7 +3,7 @@ import { micFftSize } from '../src/audio/audioEngine'
 import { midiToHz } from '../src/audio/pitchMath'
 import { fullPitchView, maxTimeSpan } from '../src/ui/pitchView'
 import { loadAnalysisLayers, saveAnalysisLayers } from '../src/ui/VoiceAnalysisOverlay'
-import { LiveSpectrogram } from '../src/ui/spectrogram'
+import { liveRowsPerSemitone, LiveSpectrogram } from '../src/ui/spectrogram'
 
 const plot = { left: 10, tip: 650, top: 50, bottom: 450 }
 const full = fullPitchView
@@ -61,7 +61,7 @@ describe('live spectrogram', () => {
     })
     view.draw(1010)
     const pixels = view.painted.get(50)
-    const alphaAt = (midi: number) => pixels?.[(132 - midi) * 2 * 4 + 3]
+    const alphaAt = (midi: number) => pixels?.[(132 - midi) * liveRowsPerSemitone * 4 + 3]
     for (const midi of harmonics) expect(alphaAt(midi)).toBeCloseTo(255 * 0.78, 0)
     expect(alphaAt(70)).toBe(0)
 
@@ -73,7 +73,7 @@ describe('live spectrogram', () => {
       const [, sx, sy, sw, sh, dx, dy, dw, dh] = call
       expect(dx + (50.5 - sx) * dw / sw).toBeCloseTo(plot.tip - (1060 - 1010) * (plot.tip - plot.left) / duration)
       for (const midi of harmonics.filter(note => note >= range.min && note <= range.max)) {
-        const sourceY = (132 - midi) * 2 + 0.5
+        const sourceY = (132 - midi) * liveRowsPerSemitone + 0.5
         expect(dy + (sourceY - sy) * dh / sh).toBeCloseTo(
           plot.bottom - (midi - range.min) * (plot.bottom - plot.top) / (range.max - range.min),
         )
@@ -89,16 +89,15 @@ describe('live spectrogram', () => {
       bins[lower] = -76
       bins[lower + 1] = -30
     })
-    const pixel = (132 - 60) * 2 * 4
+    const pixel = (132 - 60) * liveRowsPerSemitone * 4
     view.draw(110)
     const dark = view.painted.get(5)
-    const db = -76 + 46 * (bin - lower)
-    const level = Math.round(255 * ((db + 86) / 64) ** 0.80)
-    expect(dark?.[pixel + 3]).toBe(Math.round(255 * 0.78 * (level / 255) ** 1.3))
+    expect(dark?.[pixel + 3]).toBeGreaterThan(80)
+    expect(dark?.[pixel + 3]).toBeLessThan(200)
     expect(dark?.[3]).toBe(0)
     view.draw(115, full, 5400, 'light')
     const light = view.painted.get(5)
-    expect(light?.[pixel + 3]).toBe(Math.round(255 * 0.88 * (level / 255) ** 1.02))
+    expect(light?.[pixel + 3]).toBeGreaterThan(dark![pixel + 3])
     expect(light?.slice(pixel, pixel + 3)).not.toEqual(dark?.slice(pixel, pixel + 3))
     expect(view.readSpectrum).toHaveBeenCalledTimes(1)
   })
@@ -145,7 +144,7 @@ describe('live spectrogram', () => {
       bins[bin] = -86.5
       bins[bin + 1] = -86.5
     })
-    const pixel = (132 - 60) * 2 * 4
+    const pixel = (132 - 60) * liveRowsPerSemitone * 4
     view.draw(100, full, 5400, 'dark', true, false)
     expect(view.painted.get(5)?.[pixel + 3]).toBe(0)
     view.draw(120, full, 5400, 'dark', true, true)

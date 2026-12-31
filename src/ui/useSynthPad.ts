@@ -50,7 +50,8 @@ export interface PadTouch {
 }
 
 export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefined>,
-  range: RefObject<PitchView>, getSynth: () => Promise<ReferenceSynth | undefined>, hold = false) {
+  range: RefObject<PitchView>, getSynth: () => Promise<ReferenceSynth | undefined>, hold = false,
+  snapMidi?: (x: number, rawMidi: number) => number) {
   const voices = useRef(new Map<number, PadTouch>())
   const [pinnedCount, setPinnedCount] = useState(0)
   const nextTraceId = useRef(0)
@@ -110,7 +111,9 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     const bounds = plot.current
     if (!bounds) return
     const rect = event.currentTarget.getBoundingClientRect()
-    return { point: padPoint(event.clientX - rect.left, event.clientY - rect.top, bounds, range.current), bounds }
+    const point = padPoint(event.clientX - rect.left, event.clientY - rect.top, bounds, range.current)
+    if (snapMidi) point.midi = snapMidi(point.x, point.midi)
+    return { point, bounds }
   }
   function findPinnedNear(x: number, y: number, bounds: LivePlot) {
     const span = range.current.max - range.current.min

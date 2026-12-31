@@ -66,7 +66,10 @@ function frameTime(frame: number) {
 function decodeNotes(frames: Float32Array, onsets: Float32Array, duration: number) {
   const notes: Candidate[] = []
   const frameCount = frames.length / pitchCount
-  for (let midi = clipLowMidi; midi <= clipHighMidi; midi++) {
+  // Strictly clamp to the 88-key Basic Pitch range (A0=21..C8=108) so spectrogram headroom up to C10 never overflows!
+  const minModelMidi = Math.max(clipLowMidi, midiOffset)
+  const maxModelMidi = Math.min(clipHighMidi, midiOffset + pitchCount - 1)
+  for (let midi = minModelMidi; midi <= maxModelMidi; midi++) {
     const pitch = midi - midiOffset
     let start = -1
     let last = -1
@@ -94,9 +97,10 @@ function decodeNotes(frames: Float32Array, onsets: Float32Array, duration: numbe
         const length = end - start
         const confidence = strength / length
         if (length >= 7 && confidence >= 0.30 && (attack >= 0.5 ? peak >= 0.38 : length >= 11 && peak >= 0.53)) {
+          const velocity = Math.min(1, Math.max(0.28, 0.34 + peak * 0.46 + attack * 0.22))
           notes.push({
             id: 0, midi, startSec: frameTime(start), endSec: Math.min(duration, frameTime(end)),
-            confidence, attack, track: 'side',
+            confidence, velocity, attack, track: 'side',
           })
         }
         start = -1

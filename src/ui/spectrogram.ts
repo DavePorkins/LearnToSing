@@ -10,7 +10,8 @@ export const maxHistorySec = 75
 const columns = Math.ceil(1000 * maxHistorySec / columnMs) + 1
 const minMidi = pitchMinMidi
 const maxMidi = pitchMaxMidi
-const rowsPerSemitone = 2
+export const liveRowsPerSemitone = 4
+const rowsPerSemitone = liveRowsPerSemitone
 const rows = (maxMidi - minMidi) * rowsPerSemitone + 1
 const floorDb = -86
 const peakDb = -22
@@ -56,12 +57,36 @@ function finiteDb(db: number) {
 function spectrumLevel(bins: Float32Array, bin: number, sensitive = false) {
   const lower = Math.floor(bin)
   if (lower + 1 >= bins.length) return 0
-  const low = finiteDb(bins[lower])
-  const db = low + (finiteDb(bins[lower + 1]) - low) * (bin - lower)
+  const frac = bin - lower
+  const y0 = finiteDb(bins[Math.max(0, lower - 1)])
+  const y1 = finiteDb(bins[lower])
+  const y2 = finiteDb(bins[lower + 1])
+  const y3 = finiteDb(bins[Math.min(bins.length - 1, lower + 2)])
+  // Catmull-Rom cubic interpolation clamped to [min(y1,y2), max(y1,y2)] prevents ringing
+  // halos next to steep noise floors while staying sharper and smoother than linear!
+  const f2 = frac * frac
+  const f3 = f2 * frac
+  let db = 0.5 * (
+    (2 * y1)
+    + (-y0 + y2) * frac
+    + (2 * y0 - 5 * y1 + 4 * y2 - y3) * f2
+    + (-y0 + 3 * y1 - 3 * y2 + y3) * f3
+  )
+  db = Math.max(Math.min(y1, y2), Math.min(Math.max(y1, y2), db))
+  // Keep narrow upper harmonics that span multiple FFT bins per quarter-tone row.
+  const spanHalf = bin * 0.0072
+  if (spanHalf >= 0.75) {
+    const lo = Math.max(0, Math.ceil(bin - spanHalf))
+    const hi = Math.min(bins.length - 1, Math.floor(bin + spanHalf))
+    for (let k = lo; k <= hi; k++) {
+      const v = finiteDb(bins[k])
+      if (v > db) db = v
+    }
+  }
   const floor = sensitive ? sensitiveFloorDb : floorDb
   const peak = sensitive ? sensitivePeakDb : peakDb
   const level = Math.max(0, Math.min(1, (db - floor) / (peak - floor)))
-  return Math.round(255 * level ** (sensitive ? 0.78 : 0.80))
+  return Math.round(255 * level ** (sensitive ? 0.76 : 0.78))
 }
 
 interface PlotBounds {

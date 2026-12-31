@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent, ReactNode } from 'react'
-import { clipHighMidi, clipHopSec, clipLowMidi, isClipNoteSounding } from '../audio/clipAnalysis'
+import { clipHighMidi, clipHopSec, clipLowMidi, clipRowsPerSemitone, isClipNoteSounding } from '../audio/clipAnalysis'
 import type { ClipNote } from '../audio/clipAnalysis'
 import { midiToHz } from '../audio/pitchMath'
 import type { PlaybackSettings } from '../audio/clipPlayer'
@@ -36,18 +36,22 @@ function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode
   return tiles
 }
 
+export type ClipTouchMode = 'brush' | 'pianoSnap'
+
 interface Props {
   studio: Studio
   result: ClipDisplayAnalysis
   notes: ClipNote[]
   settings: PlaybackSettings
+  touchMode: ClipTouchMode
   position: number
   span: number
   zoom: (seconds: number) => void
-  scrub: (time: number, velocity: number) => void
+  scrub: (time: number, velocity: number, bandMidi?: number) => void
   endScrub: (time: number) => void
   seek: (time: number) => void
   auditionPitch: (midi: number) => void
+  auditionBrush: (startSec: number, endSec: number, bandMidi: number) => void
   children?: ReactNode
 }
 
@@ -99,8 +103,8 @@ export function clipRange(notes: ClipNote[]) {
   return { low: clamp(low, clipLowMidi, ceiling - 18), high: clamp(high, clipLowMidi + 18, ceiling) }
 }
 
-export function ClipCanvas({ studio, result, notes, position, span, settings, zoom, scrub, endScrub,
-  seek, auditionPitch, children }: Props) {
+export function ClipCanvas({ studio, result, notes, position, span, settings, touchMode, zoom, scrub, endScrub,
+  seek, auditionPitch, auditionBrush, children }: Props) {
   const { copy, resolvedMode } = studio
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -108,7 +112,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, zo
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture>(undefined)
   const [manualRange, setManualRange] = useState<PitchRange>()
-  const [ping, setPing] = useState<{ x: number; y: number; midi: number }>()
+  const [ping, setPing] = useState<{ x: number; y: number; midi: number; noteId?: number; brush?: boolean }>()
   const pingTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => { if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current) }, [])
   const autoRange = useMemo(() => clipRange(notes), [notes])
@@ -188,7 +192,9 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, zo
     tiles.forEach((tile, i) => {
       const x = xAt(i * tileWidth * clipHopSec)
       const w = tile.width * clipHopSec * scale
-      if (x + w > left && x < width) ctx.drawImage(tile, x, yAt(clipHighMidi + 0.25), w, tile.height * step / 2)
+      if (x + w > left && x < width) {
+        ctx.drawImage(tile, x, yAt(clipHighMidi + 0.5 / clipRowsPerSemitone), w, tile.height * step / clipRowsPerSemitone)
+      }
     })
     const { a, b } = settings
     if (a !== undefined && b !== undefined && b > a) {
@@ -205,7 +211,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, zo
       const w = Math.max(2, Math.min(width, xAt(note.endSec)) - x - 1)
       const y = yAt(note.midi)
       const lead = note.track === 'lead'
-      const sounding = isClipNoteSounding(note, position, settings.reverse)
+      const sounding = isClipNoteSounding(note, position, settings.reverse) || ping?.noteId === note.id
       if (sounding && lead && (!current || note.startSec > current.startSec)) current = note
       const h = lead || sounding ? clamp(step, 2, 17) : clamp(step * 0.6, 2, 8)
       if (sounding) {
@@ -247,10 +253,17 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, zo
       const pw = ctx.measureText(label).width + 16
       const px = clamp(ping.x - pw / 2, left + 4, width - pw - 4)
       const pillY = py > 62 ? py - 48 : py + 24
+      const ringR = ping.brush ? Math.max(12, step * 1.8) : 7
+      if (ping.brush) {
+        ctx.fillStyle = colors.accent + '28'
+        ctx.beginPath()
+        ctx.arc(ping.x, py, ringR, 0, Math.PI * 2)
+        ctx.fill()
+      }
       ctx.strokeStyle = colors.accent
       ctx.lineWidth = 1.6
       ctx.beginPath()
-      ctx.arc(ping.x, py, 7, 0, Math.PI * 2)
+      ctx.arc(ping.x, py, ringR, 0, Math.PI * 2)
       ctx.stroke()
       ctx.fillStyle = colors.accent
       ctx.beginPath()
@@ -305,8 +318,30 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, zo
       const velocity = (time - drag.lastPosition) * 1000 / Math.max(1, event.timeStamp - drag.lastTime)
       drag.lastTime = event.timeStamp
       drag.lastPosition = time
-      scrub(time, velocity)
+      const rect = event.currentTarget.getBoundingClientRect()
+      const brushMidi = touchMode === 'brush'
+        ? clamp(range.high - (point.y - rect.top - 12) / step, clipLowMidi, clipHighMidi)
+        : undefined
+      scrub(time, velocity, brushMidi)
     }
+  }
+
+  function findNearestNote(timeSec: number, rawMidi: number, maxTimePad: number, maxSemiPad: number) {
+    let best: ClipNote | undefined
+    let bestScore = Infinity
+    for (const note of notes) {
+      if (note.endSec < timeSec - maxTimePad) continue
+      if (note.startSec > timeSec + maxTimePad) break
+      const timeDist = timeSec < note.startSec ? note.startSec - timeSec : timeSec > note.endSec ? timeSec - note.endSec : 0
+      const pitchDist = Math.abs(note.midi - rawMidi)
+      if (pitchDist > maxSemiPad) continue
+      const score = pitchDist + timeDist * 8
+      if (score < bestScore) {
+        bestScore = score
+        best = note
+      }
+    }
+    return best
   }
 
   function release(event: PointerEvent<HTMLCanvasElement>) {
@@ -320,16 +355,32 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, zo
       return
     }
     if (!released || drag.axis) return
-    if (Math.max(Math.abs(drag.origin.x - event.clientX), Math.abs(drag.origin.y - event.clientY)) > 4) return
+    if (Math.max(Math.abs(drag.origin.x - event.clientX), Math.abs(drag.origin.y - event.clientY)) > 6) return
     const rect = event.currentTarget.getBoundingClientRect()
     const tapX = event.clientX - rect.left
     const tapY = event.clientY - rect.top
-    // Tapping anywhere in the spectrogram auditions that exact pitch without jumping the playhead.
-    const tappedMidi = Math.round(clamp(range.high - (tapY - 12) / step, clipLowMidi, clipHighMidi))
-    auditionPitch(tappedMidi)
-    setPing({ x: tapX, y: tapY, midi: tappedMidi })
+    const tapTime = clamp(position + (tapX - head) / scale, 0, duration)
+    const rawMidi = clamp(range.high - (tapY - 12) / step, clipLowMidi, clipHighMidi)
+
+    if (touchMode === 'pianoSnap') {
+      const snapped = findNearestNote(tapTime, rawMidi, 0.16, 3.5)
+      const targetMidi = snapped ? snapped.midi : Math.round(rawMidi)
+      auditionPitch(targetMidi)
+      setPing({ x: tapX, y: tapY, midi: targetMidi, noteId: snapped?.id, brush: false })
+    } else {
+      // "Spektrum-Pinsel": tap a glowing spot or note block to immediately hear THAT band-isolated original slice!
+      const hitBlock = findNearestNote(tapTime, rawMidi, 0.10, 1.8)
+      if (hitBlock) {
+        auditionBrush(Math.max(0, hitBlock.startSec - 0.04), Math.min(duration, Math.max(hitBlock.endSec + 0.06, hitBlock.startSec + 0.28)), hitBlock.midi)
+        setPing({ x: tapX, y: tapY, midi: hitBlock.midi, noteId: hitBlock.id, brush: true })
+      } else {
+        const targetMidi = Math.round(rawMidi)
+        auditionBrush(Math.max(0, tapTime - 0.16), Math.min(duration, tapTime + 0.34), rawMidi)
+        setPing({ x: tapX, y: tapY, midi: targetMidi, brush: true })
+      }
+    }
     if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current)
-    pingTimer.current = window.setTimeout(() => { pingTimer.current = undefined; setPing(undefined) }, 750)
+    pingTimer.current = window.setTimeout(() => { pingTimer.current = undefined; setPing(undefined) }, 950)
   }
 
   return <div className="pitch-canvas clip-canvas">

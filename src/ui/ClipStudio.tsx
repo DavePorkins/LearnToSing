@@ -3,7 +3,11 @@ import { estimateClipKeys, isClipNoteSounding } from '../audio/clipAnalysis'
 import type { ClipKey, ClipNote } from '../audio/clipAnalysis'
 import { ClipPlayer, monoPcm, setLoopPoint } from '../audio/clipPlayer'
 import type { PlaybackSettings } from '../audio/clipPlayer'
+import { ClipTranscriptionPlayer } from '../audio/clipTranscriptionPlayer'
+import type { ClipAudioSource } from '../audio/clipTranscriptionPlayer'
+import type { ReferenceSynth } from '../audio/synth'
 import { ClipCanvas } from './ClipCanvas'
+import type { ClipTouchMode } from './ClipCanvas'
 import { MicrotonalKeyboard } from './MicrotonalKeyboard'
 import { PianoBar } from './PianoBar'
 import type { ClipDisplayAnalysis, ClipWorkerResponse } from './clipWorker'
@@ -74,7 +78,7 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
   function auditionPitch(midi: number) {
     const request = ++audition.current
     void studio.getSynth().then(synth => {
-      if (request === audition.current) synth?.playNote(midi, 0.55)
+      if (request === audition.current) synth?.playNote(midi, 1.35)
     })
   }
 
@@ -123,6 +127,15 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
   const speeds = useMemo(() => [0.5, 0.75, 1].map(value =>
     <option key={value} value={value}>{copy.number(value, 2)}×</option>), [copy])
   const [player] = useState(() => new ClipPlayer(session.context, session.buffer))
+  const [transcription] = useState(() => new ClipTranscriptionPlayer())
+  const synthRef = useRef<ReferenceSynth | undefined>(undefined)
+  const [audioSource, setAudioSource] = useState<ClipAudioSource>('original')
+  const [touchMode, setTouchMode] = useState<ClipTouchMode>('brush')
+  const audioSourceRef = useRef<ClipAudioSource>('original')
+  const notesRef = useRef(notes)
+  const reverseRef = useRef(false)
+  audioSourceRef.current = audioSource
+  notesRef.current = notes
   const [position, setPosition] = useState(0)
   const [hold, setHold] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -130,6 +143,7 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
   const [requestedSpeed, requestSpeed] = useState<number>()
   const [settings, setSettings] = useState<PlaybackSettings>({ speed: 1, reverse: false })
   const { speed, reverse, a, b } = settings
+  reverseRef.current = reverse
   const soundingMidis = useMemo(() => {
     const sounding = new Set<number>()
     for (const note of notes) {
@@ -144,8 +158,18 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
   const pause = useCallback(() => {
     if (player.playing) setPosition(player.position)
     player.pause()
+    transcription.stop(synthRef.current)
     setPlaying(false)
-  }, [player])
+  }, [player, transcription])
+
+  useEffect(() => {
+    player.setMixGain(audioSource === 'original' ? 1 : audioSource === 'mix' ? 0.48 : 0)
+    if (audioSource === 'original') {
+      transcription.stop(synthRef.current)
+    } else if (playing && !synthRef.current) {
+      void studio.getSynth().then(s => { synthRef.current = s })
+    }
+  }, [audioSource, player, transcription, playing, studio])
 
   useEffect(() => {
     if (blocked) pause()
@@ -157,31 +181,59 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
     document.addEventListener('visibilitychange', hide)
     return () => {
       document.removeEventListener('visibilitychange', hide)
+      transcription.stop(synthRef.current)
       player.dispose()
     }
-  }, [player, pause])
+  }, [player, transcription, pause])
 
   useEffect(() => {
-    if (!playing) return
+    if (!playing) {
+      transcription.stop(synthRef.current)
+      return
+    }
     let frame: number
     function tick() {
-      setPosition(player.position)
+      const pos = player.position
+      setPosition(pos)
+      const source = audioSourceRef.current
+      const gain = source === 'piano' ? 1.0 : source === 'mix' ? 0.85 : 0
+      transcription.sync(pos, player.playing, reverseRef.current, notesRef.current, synthRef.current, gain)
       if (player.playing) frame = requestAnimationFrame(tick)
-      else setPlaying(false)
+      else {
+        transcription.stop(synthRef.current)
+        setPlaying(false)
+      }
     }
     tick()
-    return () => cancelAnimationFrame(frame)
-  }, [playing, player])
+    return () => {
+      cancelAnimationFrame(frame)
+      transcription.stop(synthRef.current)
+    }
+  }, [playing, player, transcription])
 
   async function play(time: number, options = settings) {
     setFailed(false)
     try {
       if (studio.mic !== 'off') engine.stopMic()
       if (session.context.state !== 'running') await engine.resumeFromGesture()
+      if (audioSourceRef.current !== 'original' && !synthRef.current) {
+        synthRef.current = await studio.getSynth()
+      }
+      player.setMixGain(audioSourceRef.current === 'original' ? 1 : audioSourceRef.current === 'mix' ? 0.48 : 0)
       player.play(time, options)
       setPlaying(true)
     } catch {
       pause()
+      setFailed(true)
+    }
+  }
+
+  function auditionBrush(startSec: number, endSec: number, bandMidi: number) {
+    if (blocked || document.hidden) return
+    try {
+      if (session.context.state === 'suspended') void engine.resumeFromGesture().catch(() => setFailed(true))
+      player.auditionSegment(startSec, endSec, bandMidi, 2.0)
+    } catch {
       setFailed(true)
     }
   }
@@ -191,11 +243,12 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
     if (player.playing) play(time)
   }
 
-  function scrub(time: number, velocity: number) {
+  function scrub(time: number, velocity: number, bandMidi?: number) {
     if (blocked || document.hidden) return
     try {
       if (session.context.state === 'suspended') void engine.resumeFromGesture().catch(() => setFailed(true))
-      player.scrub(time, velocity)
+      transcription.stop(synthRef.current)
+      player.scrub(time, velocity, bandMidi)
       setPlaying(false)
       setPosition(time)
     } catch {
@@ -256,8 +309,28 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
   const clearLoop = a !== undefined && <button type="button" className="studio-pill clip-clear" aria-label={t.clearLoop}
     title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>
   return <>
-    <ClipCanvas studio={studio} result={result} notes={notes} auditionPitch={auditionPitch}
-      settings={settings} position={position} span={span} zoom={zoom} scrub={scrub} endScrub={endScrub} seek={seek}>
+    <div className="clip-ab-bar">
+      <div className="segmented-control clip-ab-control" role="group" aria-label={t.clipPlaybackSource}>
+        {(['original', 'piano', 'mix'] as const).map(src => (
+          <button key={src} type="button" aria-pressed={audioSource === src}
+            title={t.clipSourceHint}
+            onClick={() => {
+              setAudioSource(src)
+              if (src !== 'original' && !synthRef.current) void studio.getSynth().then(s => { synthRef.current = s })
+            }}>
+            {t.clipSources[src]}
+          </button>
+        ))}
+      </div>
+      <div className="segmented-control clip-touch-control" role="group" aria-label={t.clipTouchLabel}>
+        <button type="button" aria-pressed={touchMode === 'brush'} title={t.clipBrushHint}
+          onClick={() => setTouchMode('brush')}>{t.clipBrush}</button>
+        <button type="button" aria-pressed={touchMode === 'pianoSnap'} title={t.clipPianoSnapHint}
+          onClick={() => setTouchMode('pianoSnap')}>{t.clipPianoSnap}</button>
+      </div>
+    </div>
+    <ClipCanvas studio={studio} result={result} notes={notes} auditionPitch={auditionPitch} auditionBrush={auditionBrush}
+      touchMode={touchMode} settings={settings} position={position} span={span} zoom={zoom} scrub={scrub} endScrub={endScrub} seek={seek}>
       {clearLoop}
     </ClipCanvas>
     <div className="clip-tools">

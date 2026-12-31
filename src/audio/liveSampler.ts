@@ -257,8 +257,8 @@ export class LiveSampler {
     return meta
   }
 
-  /** Play a velvety Hann-windowed scrub grain at `timeMs`. */
-  scrubAt(timeMs: number, direction: number, nowMs: number, id = 0) {
+  /** Play a velvety Hann-windowed scrub grain at `timeMs`, optionally band-isolated under the Brush (`band`). */
+  scrubAt(timeMs: number, direction: number, nowMs: number, id = 0, band?: FrequencyBand) {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 128) return
     const lastAt = this.lastScrubByPointer.get(id) ?? 0
@@ -280,8 +280,20 @@ export class LiveSampler {
     }
     const source = this.context.createBufferSource()
     source.buffer = buffer
-    source.connect(this.scrubFilter)
-    source.onended = () => source.disconnect()
+    if (band) {
+      const gain = this.context.createGain()
+      const { filters, makeup } = this.connectThroughBand(source, gain, band)
+      gain.gain.value = Math.min(2.2, makeup)
+      gain.connect(this.master)
+      source.onended = () => {
+        source.disconnect()
+        for (const f of filters) f.disconnect()
+        gain.disconnect()
+      }
+    } else {
+      source.connect(this.scrubFilter)
+      source.onended = () => source.disconnect()
+    }
     source.start(this.context.currentTime)
   }
 

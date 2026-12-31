@@ -14,7 +14,16 @@ const en = {
   beatGrid: 'Tempo grid', versionPreview: 'Test v4', sensitivityMode: 'Music sensitivity',
   twoOctaves: '2 octaves (portrait)', twoOctavesShort: '2 oct.',
   chords: 'Chords', chordKey: 'Key', pickChordKey: 'Tap key…',
-  liveSample: 'Sample', liveSampleHint: 'Live retro-replay & looping: tap spectrogram to replay, drag to scrub, or turn on Hold to pin loops.',
+  liveSample: 'Brush / Sample', liveSampleHint: 'Spectrum Brush: tap or glide over any glowing spot to hear that isolated sound, or turn on Hold to pin spotlight loops.',
+  livePianoSnapToggle: (active: boolean): string => active
+    ? 'Piano-Snap on · Snaps touch to detected Pitch Trace notes'
+    : 'Piano-Snap off (free painting) · Tap to snap touch to detected notes',
+  clipPlaybackSource: 'Playback audio source',
+  clipSources: { original: 'Original', piano: 'Piano (AI)', mix: 'Mix' },
+  clipSourceHint: 'A/B check: switch live between Original audio, transcribed Grand Piano, or Mix.',
+  clipTouchLabel: 'Spectrogram touch mode',
+  clipBrush: 'Brush', clipBrushHint: 'Spectrum Brush: tap any block or glowing line to hear that isolated original audio.',
+  clipPianoSnap: 'Piano-Snap', clipPianoSnapHint: 'Piano-Snap: tap to snap onto the nearest detected note and play it on the Grand Piano.',
   analysisModeHelp: 'Multiple notes for songs and chords; single voice retains the singing feedback.',
 
   synthPad: 'Synth Pad', padHint: 'Up/down: pitch · left/right: timbre', padControls: 'More controls', padRange: 'Pitch span', padCenter: 'Pitch center', padFull: 'Full canvas', padPiano: 'Show piano', padHidePiano: 'Hide piano', fullscreenOn: 'Enter fullscreen', fullscreenOff: 'Exit fullscreen', timeZoomHint: 'Drag to zoom time; tap to reset', padExit: 'Back to studio',
@@ -172,7 +181,16 @@ const de: Copy = {
   beatGrid: 'Takt-Raster', versionPreview: 'Test v4', sensitivityMode: 'Musik-Empfindlichkeit',
   twoOctaves: '2 Oktaven (Hochkant)', twoOctavesShort: '2 Okt.',
   chords: 'Akkorde', chordKey: 'Tonart', pickChordKey: 'Taste tippen…',
-  liveSample: 'Sample', liveSampleHint: 'Live-Replay & Looper: Spektrogramm antippen zum Nachhören, ziehen zum Scrubben, mit Halten Loops pinnen.',
+  liveSample: 'Pinsel / Sample', liveSampleHint: 'Spektrum-Pinsel: Tippe oder fahre über leuchtende Stellen für selektives Original-Audio, oder pinne Loops mit Halten.',
+  livePianoSnapToggle: active => active
+    ? 'Klavier-Snap an · Tippen rastet auf erkannte Ton-Spur-Noten ein'
+    : 'Klavier-Snap aus (freies Malen) · Tippen zum Einrasten auf erkannte Töne',
+  clipPlaybackSource: 'Wiedergabequelle (A/B-Check)',
+  clipSources: { original: 'Original', piano: 'Klavier (KI)', mix: 'Mix' },
+  clipSourceHint: 'A/B-Vergleich: Wechsle live zwischen Original-Audio, transkribiertem Flügel oder Mix.',
+  clipTouchLabel: 'Spektrogramm-Tippmodus',
+  clipBrush: 'Pinsel', clipBrushHint: 'Spektrum-Pinsel: Tippe auf einen Block oder eine leuchtende Spur für selektives Original-Audio.',
+  clipPianoSnap: 'Klavier-Snap', clipPianoSnapHint: 'Klavier-Snap: Rastet auf den nächsten erkannten Tonblock ein und spielt ihn sauber als Flügelton.',
   analysisModeHelp: 'Mehrere Töne für Musik und Akkorde; Einzelstimme behält das Gesangsfeedback.',
 
   synthPad: 'Synth-Pad', padHint: 'Hoch/runter: Tonhöhe · links/rechts: Klangfarbe', padControls: 'Weitere Regler', padRange: 'Tonumfang', padCenter: 'Tonlage', padFull: 'Vollbild', padPiano: 'Klavier zeigen', padHidePiano: 'Klavier einklappen', fullscreenOn: 'Vollbild öffnen', fullscreenOff: 'Vollbild beenden', timeZoomHint: 'Ziehen: Zeitbereich zoomen; Tippen: zurücksetzen', padExit: 'Zurück zum Studio',
