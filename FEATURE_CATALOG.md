@@ -233,4 +233,4 @@
 - Markenzeile auch mobil sichtbar, Oud mit 18 ms Anschlag und reduziertem Pegel. Handy-Lautsprecher und echte Mikrofone noch gegenprüfen.
 
 ### Mobile Bedienung und Klang
-Studio startet mit MIDI 24–132. Globale Schalter und vier Tabs sind getrennt. Vollbild blendet Tabs und untere Studio-Leiste aus. Aufnahme-Werkzeuge mit Symbolen sitzen in der horizontal verschiebbaren Klangzeile. Akkordpunkte stehen über der Beschriftung. Die Oud erhält ab C6 bis C7 stufenlos mehr Grundton.
+Studio startet mit MIDI 24–132. Globale Schalter und vier Tabs sind getrennt. Globale Schalter stehen neben dem Logo. Im Vollbild bleiben die vier Tabs sichtbar, die untere Studio-Leiste wird ausgeblendet. Aufnahme-Werkzeuge mit Symbolen sitzen in der horizontal verschiebbaren Klangzeile. Akkordpunkte stehen über der Beschriftung. Die Oud erhält ab C6 bis C7 stufenlos mehr Grundton.
