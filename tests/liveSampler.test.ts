@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { audioFrameAt, audioFrameTimeMs, LivePcmRing } from '../src/audio/livePcm'
-import { sampleTimeAtX } from '../src/ui/useLiveSampler'
+import { heldSliceTime, sampleTimeAtX } from '../src/ui/useLiveSampler'
 import { historyViewport } from '../src/ui/spectrogram'
 import { computeSampleGain, extractCrossfadedLoop, LiveSampler } from '../src/audio/liveSampler'
 import { fakeContext } from './fakeContext'
@@ -66,6 +66,13 @@ describe('live retro-sampler math', () => {
 })
 
 describe('absolute live PCM frames', () => {
+  it('follows the same column as live audio advances and stays put in history', () => {
+    const bounds = { left: 0, tip: 300, top: 0, bottom: 400, durationMs: 3000, viewEndMs: 70000, live: true }
+    expect(heldSliceTime(270, 0, bounds)).toBe(69700)
+    expect(heldSliceTime(270, 69700, { ...bounds, viewEndMs: 70900 })).toBe(70600)
+    expect(heldSliceTime(270, 69700, { ...bounds, viewEndMs: 70900, live: false })).toBe(69700)
+    expect(heldSliceTime(300, 0, bounds)).toBe(69952)
+  })
   it('reads across the storage wrap and rejects requests for overwritten or future frames', () => {
     const ring = new LivePcmRing(8)
     const frame = 300 * 48000
@@ -90,7 +97,7 @@ describe('absolute live PCM frames', () => {
     const edge = 330000
     const durationMs = 120000
     const viewEndMs = historyViewport(edge, 5000, durationMs, frozen).end
-    const touched = sampleTimeAtX(150, { left: 0, tip: 300, top: 0, bottom: 400, durationMs, viewEndMs })
+    const touched = sampleTimeAtX(150, { left: 0, tip: 300, top: 0, bottom: 400, durationMs, viewEndMs, live: frozen === undefined })
     expect(touched).toBe((frozen ?? edge) - 60000)
 
     const clock = { audioTime: 320, performanceMs: edge, sampleRate: 16000 }

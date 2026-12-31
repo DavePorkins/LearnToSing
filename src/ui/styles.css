@@ -96,7 +96,7 @@ input, textarea, .share-link {
   font-size: .56rem; font-weight: 600; letter-spacing: .01em; color: var(--muted); opacity: .72; margin-top: 1px;
 }
 .brand-mark { display: block; flex-shrink: 0; }
-.header-options { display: flex; align-items: center; gap: 2px; }
+.header-options { display: flex; align-items: center; gap: 0; }
 .icon-button {
   width: 44px; height: 44px; display: grid; place-items: center; padding: 0;
   background: transparent; border-color: transparent; position: relative; font-size: 1.3rem;
@@ -682,19 +682,12 @@ main > .notice {
   .trainer-scale-select select { padding-inline: 5px 14px; }
 }
 @media (orientation: portrait) and (max-height: 620px) and (max-width: 365px) {
-  .studio-active .app-header { display: flex; padding-inline: max(var(--gutter), env(safe-area-inset-left)); }
-  .studio-active .header-inner, .studio-active .tabs { width: auto; margin: 0; padding: 0; }
-  .studio-active .header-inner { flex: 1; min-width: 0; }
-  .studio-active .header-inner :is(.header-preference, .refresh-button) { display: none; }
-  .studio-active .tabs { display: flex; gap: 0; }
-  .studio-active .tabs > button { width: 44px; padding: 0; display: grid; place-items: center; }
+  .studio-active .tabs > button { padding: 0; display: grid; place-items: center; }
   .studio-active .tab-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   .studio-active .tab-icon { display: block; }
   .studio-active .compact-preferences, .compact-palettes { display: flex; flex-wrap: wrap; align-items: center; }
-  .studio-active .brand { min-width: 0; overflow: hidden; }
-  .studio-active .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (660px <= width < 720px) {
   .studio-view { grid-template-columns: minmax(0, 1fr) minmax(360px, 40%); grid-template-rows: minmax(0, 1fr); }
@@ -853,14 +846,11 @@ main > .notice {
 .pad-timbre-picker { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .pad-timbre-picker select { min-height: 44px; }
 
-html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidden; }
-.app-shell.app-fullscreen, .app-shell.app-fullscreen-fallback {
-  position: fixed; inset: 0; z-index: 20; width: 100%; height: 100%; min-height: 100dvh;
+.app-shell.app-fullscreen {
+  position: fixed; inset: 0; z-index: 20; width: 100%; height: 100dvh;
 }
-.app-shell.app-fullscreen .app-header .tabs,
-.app-shell.app-fullscreen-fallback .app-header .tabs { --tabbar: 32px; }
-.app-shell.app-fullscreen .app-header .tabs > button,
-.app-shell.app-fullscreen-fallback .app-header .tabs > button { min-height: 32px; padding-block: 0; font-size: .78rem; }
+.app-shell.app-fullscreen .app-header .tabs { --tabbar: 44px; }
+.app-shell.app-fullscreen .app-header .tabs > button { min-height: 44px; padding-block: 0; font-size: .78rem; }
 .app-shell.app-fullscreen .studio-view { padding-bottom: max(22px, calc(env(safe-area-inset-bottom) + 14px)); }
 .app-shell.app-zen { grid-template-rows: minmax(0, 1fr); }
 .app-shell.app-zen .app-header { display: none; }
@@ -901,7 +891,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   content: ''; position: absolute; inset: 7px 6px; border-radius: 999px; background: var(--lilac); z-index: -1;
 }
 .header-language {
-  min-width: 40px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+  min-width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 1px;
   font-size: .72rem;
 }
 .header-refresh { display: contents; }
@@ -913,8 +903,30 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   .header-inner .brand { min-width: 0; gap: .22rem; font-size: .88rem; }
   .header-inner .brand-mark { width: 22px; height: 22px; }
 }
-@media (max-width: 450px) {
-  .header-options .header-style-option { display: none; }
+@media (max-width: 460px) {
+  .header-inner .brand { flex: 0 0 44px; height: 44px; padding: 0; justify-content: center; }
+  .header-inner .brand-copy { display: none; }
+}
+@media (max-width: 418px) {
+  .app-header {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    padding-left: max(2px, env(safe-area-inset-left));
+    padding-right: max(2px, env(safe-area-inset-right));
+    justify-items: center;
+    align-items: center;
+  }
+  .header-inner, .header-inner .header-options { display: contents; }
+  .header-inner .brand { grid-area: 1 / 1; width: 44px; }
+  .palette-picker { grid-area: 1 / 2; }
+  .theme-mode-button { grid-area: 1 / 3; }
+  .header-language { grid-area: 1 / 4; }
+  .header-options .settings-button { grid-area: 1 / 5; }
+  .header-options .zen-button { grid-area: 1 / 6; }
+  .header-options .fullscreen-button { grid-area: 1 / 7; }
+  .header-info { grid-area: 2 / 1; }
+  .app-header .tabs { grid-area: 2 / 2 / 3 / 7; padding-inline: 0; --tabbar: 44px; }
+  .header-refresh { display: block; grid-area: 2 / 7; }
 }
 @media (max-width: 380px) {
   .header-inner { padding-left: max(2px, env(safe-area-inset-left)); padding-right: max(2px, env(safe-area-inset-right)); }
@@ -967,7 +979,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   inset-inline: max(1px, env(safe-area-inset-left)) max(1px, env(safe-area-inset-right));
 }
 .studio-zen:not(.piano-collapsed) .spectrum-footer-zen { --footer-bottom: 4px; }
-.app-shell:is(.app-fullscreen, .app-fullscreen-fallback) .spectrum-footer:not(.spectrum-footer-zen) { --footer-bottom: 6px; }
+.app-shell.app-fullscreen .spectrum-footer:not(.spectrum-footer-zen) { --footer-bottom: 6px; }
 .instrument-tools {
   grid-area: instruments; justify-self: start; pointer-events: auto;
 }
@@ -1040,3 +1052,6 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   .analysis-overlay { top: 96px; }
 }
 .palette-popover { left: auto; right: -40px; max-height: 72dvh; overflow: auto; }
+@media (max-width: 418px) {
+  .palette-popover { left: 0; right: auto; }
+}

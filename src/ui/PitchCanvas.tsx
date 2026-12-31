@@ -293,7 +293,7 @@ export function PitchCanvas({
     const earliest = earliestMsRef.current
     const liveEdge = studio.mic === 'on' ? now : latestMsRef.current ?? now
     const viewEnd = historyViewport(liveEdge, earliest, duration, frozen).end
-    plot.current = { left, tip, top, bottom, viewEndMs: viewEnd, durationMs: duration }
+    plot.current = { left, tip, top, bottom, viewEndMs: viewEnd, durationMs: duration, live: studio.mic === 'on' && frozen === undefined }
     const xFor = (time: number) => tip + (time - viewEnd) * (tip - left) / duration
     let first = history.length
     let firstMusic = musicHistory.current?.length ?? 0
@@ -1079,7 +1079,6 @@ export function PitchCanvas({
     }
     const observer = new ResizeObserver(measureCanvas)
     measureCanvas()
-    document.addEventListener('fullscreenchange', measureCanvas)
     observer.observe(element)
     if (toolbar.current) observer.observe(toolbar.current)
     if (footer.current) observer.observe(footer.current)
@@ -1098,7 +1097,6 @@ export function PitchCanvas({
     }
     id = requestAnimationFrame(draw)
     return () => {
-      document.removeEventListener('fullscreenchange', measureCanvas)
       observer.disconnect()
       cancelAnimationFrame(id)
       plot.current = undefined

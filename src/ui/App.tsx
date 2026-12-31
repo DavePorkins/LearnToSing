@@ -37,7 +37,6 @@ function HeaderIcon({ children, className }: { children: ReactNode; className?: 
 export function App() {
   const fullscreen = useFullscreen()
   const [zenMode, setZenMode] = useState(false)
-  const zenEnteredFullscreen = useRef(false)
   const [tab, setTab] = useState<Tab>('studio')
   const [clip, setClip] = useState<ClipSession>()
   const [clipOpenStatus, setClipOpenStatus] = useState<'loading' | 'failed'>()
@@ -86,25 +85,8 @@ export function App() {
   useEffect(() => subscribePwaUpdate(setUpdateReady), [])
 
   useEffect(() => {
-    if (!zenMode) {
-      zenEnteredFullscreen.current = false
-      return
-    }
-    if (fullscreen.active) zenEnteredFullscreen.current = true
-    else if (zenEnteredFullscreen.current) setZenMode(false)
-  }, [zenMode, fullscreen.active])
-
-  useEffect(() => {
-    if (!zenMode) return
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setZenMode(false)
-        void fullscreen.exit()
-      }
-    }
-    document.addEventListener('keydown', onEscape)
-    return () => document.removeEventListener('keydown', onEscape)
-  }, [zenMode, fullscreen])
+    if (!fullscreen.active) setZenMode(false)
+  }, [fullscreen.active])
 
   function enterZen() {
     studio.silence()
@@ -115,7 +97,7 @@ export function App() {
     setClip(undefined)
     setTab('studio')
     setZenMode(true)
-    void fullscreen.enter()
+    fullscreen.enter()
   }
 
   function returnToLive() {
@@ -128,7 +110,7 @@ export function App() {
   }
 
   function exitZen() {
-    // Exiting Sparkle/Zen Mode intentionally keeps browser Fullscreen active!
+    // Keep the studio in its fullscreen layout when leaving Zen.
     studio.silence()
     setZenMode(false)
   }
@@ -177,13 +159,13 @@ export function App() {
       <span data-active={settings.language === 'en'}>{t.en}</span>
     </button>
   }
-  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.active ? ' app-fullscreen' : '') + (fullscreen.fallback ? ' app-fullscreen-fallback' : '') + (activeZen ? ' app-zen' : '')}>
+  return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.active ? ' app-fullscreen' : '') + (activeZen ? ' app-zen' : '')}>
     <header className="app-header">
       <div className="header-inner">
-        <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
+        <button type="button" className="brand" aria-label={copy.about.share} title={copy.about.share} aria-haspopup="dialog"
           onClick={() => setDialog('share')}><Logo /><span className="brand-copy"><span className="brand-title">{t.app}{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v5</small>}</span><small className="brand-sub">Made with AI</small></span></button>
         <div className="header-options">
-          <div className="palette-picker header-preference header-style-option" ref={palettePicker}>
+          <div className="palette-picker" ref={palettePicker}>
             <button type="button" ref={paletteToggle} className="icon-button" aria-label={t.palette}
               title={t.palette} aria-expanded={paletteOpen} onClick={() => setPaletteOpen(!paletteOpen)}>
               <Swatch palette={settings.palette} mode={studio.resolvedMode} />
@@ -195,12 +177,12 @@ export function App() {
               </button>)}
             </div>}
           </div>
-          <button type="button" className="icon-button header-preference header-style-option" aria-label={modeLabel} title={modeLabel}
+          <button type="button" className="icon-button theme-mode-button" aria-label={modeLabel} title={modeLabel}
             onClick={() => studio.updateSettings({ colorMode: nextMode })}>
             <HeaderIcon>{modeIcons[settings.colorMode]}</HeaderIcon>
           </button>
-          {languageToggle('header-language header-preference')}
-          <button type="button" className="icon-button header-preference" aria-label={copy.about.info}
+          {languageToggle('header-language')}
+          <button type="button" className="icon-button header-info" aria-label={copy.about.info}
             title={copy.about.info} aria-haspopup="dialog" onClick={() => setDialog('info')}>
             <HeaderIcon><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></HeaderIcon>
           </button>
@@ -222,12 +204,12 @@ export function App() {
           </button>
           <button type="button" className="icon-button fullscreen-button" aria-pressed={fullscreen.active}
             aria-label={fullscreen.active ? t.fullscreenOff : t.fullscreenOn}
-            title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={() => void fullscreen.toggle()}>
+            title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={fullscreen.toggle}>
             <HeaderIcon>{fullscreen.active
               ? <path d="M3 9h6V3m12 6h-6V3M3 15h6v6M21 15h-6v6" />
               : <path d="M9 3H3v6m12-6h6v6M3 15v6h6M15 21h6v-6" />}</HeaderIcon>
           </button>
-          <span className={'header-refresh' + (updateReady ? ' is-ready' : '')}>{refresh}</span>
+          <span className="header-refresh">{refresh}</span>
         </div>
       </div>
       <nav className="tabs" aria-label={t.nav}>

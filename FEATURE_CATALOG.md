@@ -214,3 +214,8 @@
 
 - Schlitz, Selektionspinsel und Box-Loops nutzen dieselbe effektive Pegelmessung mit Spitzenbegrenzung. Leises Grundrauschen bleibt leise. Der Frequenzpinsel und die Boxen laufen durch steile Hoch- und Tiefpässe mit sauberem Übergang zum gewählten Band.
 - Beim Ziehen folgen überlappende Ausschnitte im 24-ms-Takt. Ähnliche Wellenformen werden vor der Überblendung ausgerichtet. Die Loop-Naht gleicht bei ähnlichen Wellenformen den zusätzlichen Pegel im Überlappungsbereich aus.
+
+### Gehaltener Schlitz und kompakte Kopfzeile (v2.61)
+
+- Ein kurzer Schlitz-Tipp spielt einen Ausschnitt. Gedrückthalten hört die Spalte unter dem Finger ab und folgt der laufenden Aufnahme. Im eingefrorenen Verlauf bleibt der Ausschnitt an der gewählten Stelle. Mit Loslassen endet das Abhören.
+- Vollbild und Zen nutzen den verfügbaren App-Viewport. Auf schmalen Displays bleiben Farbpalette und Hell/Dunkel direkt erreichbar. Die Kopfzeile rückt enger zusammen und die Touch-Flächen bleiben mindestens 44 px groß.

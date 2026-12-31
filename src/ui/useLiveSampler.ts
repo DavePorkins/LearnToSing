@@ -14,11 +14,18 @@ export function loopChipPosition(left: number, top: number, index: number, zen: 
 export interface LiveSamplePlot extends LivePlot {
   viewEndMs: number
   durationMs: number
+  live: boolean
 }
 
 export function sampleTimeAtX(x: number, bounds: LiveSamplePlot) {
   const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / Math.max(1, bounds.tip - bounds.left)))
   return bounds.viewEndMs - ratio * bounds.durationMs
+}
+
+export function heldSliceTime(x: number, previous: number, bounds: LiveSamplePlot | undefined) {
+  if (!bounds?.live) return previous
+  // Leave enough headroom to read a complete grain from the worklet at the live edge.
+  return Math.min(sampleTimeAtX(x, bounds), bounds.viewEndMs - 2 * liveScrubRadiusMs)
 }
 
 export type SampleTool = 'slice' | 'brush' | 'box'
@@ -61,7 +68,7 @@ export interface SamplerDrawState {
 
 const brushRadiusSemitones = 2.0
 const brushBandFor = (midi: number): FrequencyBand => ({ lowMidi: midi - brushRadiusSemitones, highMidi: midi + brushRadiusSemitones })
-const sliceHold = { delayMs: 250, tailMs: 240 }
+const sliceHoldDelayMs = 100
 const brushHold = { delayMs: 185, tailMs: 160 }
 const dragSlop = 12
 const previewLeadMs = 55
@@ -217,15 +224,19 @@ export function useLiveSampler(
     drag.holdTimer = window.setTimeout(async () => {
       drag.holdTimer = undefined
       if (dragRef.current !== drag) return
+      if (drag.tool === 'slice') {
+        scrub(drag)
+        return
+      }
       const time = drag.currentTimeMs
       const revision = drag.motionRevision
       const start = time - previewLeadMs
-      const end = time + (drag.tool === 'brush' ? brushHold.tailMs : sliceHold.tailMs)
+      const end = time + brushHold.tailMs
       drag.holdPending = true
       const sampler = await loadSamplerFor(start, end, gestureEpoch.current)
       drag.holdPending = false
       if (!sampler || dragRef.current !== drag || revision !== drag.motionRevision) return
-      const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
+      const band = brushBandFor(drag.currentMidi)
       if (!sampler.startHoldLoop(start, end, performance.now(), drag.voiceId, band, time)) return
       window.clearInterval(drag.scrubTimer)
       drag.scrubTimer = undefined
@@ -238,14 +249,20 @@ export function useLiveSampler(
 
   function pumpScrub(drag: DragState) {
     if (dragRef.current !== drag || !drag.scrubbing) return
+    const timeForGrain = () => drag.tool === 'slice'
+      ? heldSliceTime(drag.auditionX, drag.currentTimeMs, plot.current) : drag.currentTimeMs
     const play = (sampler: LiveSampler) => {
       if (dragRef.current !== drag || !drag.scrubbing) return
       const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
-      // Moving left auditions earlier material without reversing the waveform.
-      if (sampler.scrubAt(drag.currentTimeMs, 1, drag.voiceId, band)) drag.soundingBand = band
+      const time = timeForGrain()
+      if (sampler.scrubAt(time, 1, drag.voiceId, band)) {
+        drag.soundingBand = band
+        if (drag.tool === 'slice') drag.currentTimeMs = time
+      }
     }
-    const start = drag.currentTimeMs - liveScrubRadiusMs
-    const end = drag.currentTimeMs + liveScrubRadiusMs
+    const time = timeForGrain()
+    const start = time - liveScrubRadiusMs
+    const end = time + liveScrubRadiusMs
     const sampler = samplerRef.current
     const now = performance.now()
     if (sampler) play(sampler)
@@ -269,7 +286,7 @@ export function useLiveSampler(
       drag.scrubTimer = window.setInterval(() => pumpScrub(drag), liveScrubPumpMs)
     }
     pumpScrub(drag)
-    armHold(drag, (drag.tool === 'brush' ? brushHold : sliceHold).delayMs)
+    if (drag.tool === 'brush') armHold(drag, brushHold.delayMs)
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
@@ -333,7 +350,7 @@ export function useLiveSampler(
       }
       if (!stillDown && drag.tool === 'brush') return
       const now = performance.now()
-      const delay = (band ? brushHold : sliceHold).delayMs
+      const delay = band ? brushHold.delayMs : sliceHoldDelayMs
       const elapsed = now - drag.downAtMs
       if (stillDown && elapsed >= delay) {
         armHold(drag, 0)
@@ -414,7 +431,7 @@ export function useLiveSampler(
       return
     }
 
-    if (drag.tool === 'slice' && !drag.moved && !drag.holdLooping) return
+    if (drag.tool === 'slice' && !drag.moved && !drag.scrubbing) return
     cancelDragAudio(drag)
   }
 
