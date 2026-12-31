@@ -1,7 +1,7 @@
 import { renderOudString } from './oud'
 import { midiToHz } from './pitchMath'
 import { normalizeMorph, padFilterProfile, padHarmonicLevels, padPartialMultipliers } from './padTimbre'
-import { PianoSampleBank } from './pianoSampler'
+import { PianoSampleBank, pianoSustainLoop } from './pianoSampler'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
 export const timbres = ['warmPiano', 'softPad', 'organ', 'oud', 'sine'] as const
@@ -126,6 +126,7 @@ export class ReferenceSynth {
   private readonly reverbSend?: GainNode
   private readonly hallSend?: GainNode
   private readonly pianoBank: PianoSampleBank
+  private readonly pianoLoops = new WeakMap<AudioBuffer, ReturnType<typeof pianoSustainLoop>>()
   private readonly bassHarmonics: PeriodicWave
   private readonly oudBuffers = new Map<number, AudioBuffer>()
   private readonly padWave: PeriodicWave
@@ -396,16 +397,25 @@ export class ReferenceSynth {
   }
 
   private createSampledPianoVoice(
-    midi: number, level: number, morph?: number, attackSec = 0.009,
+    midi: number, level: number, sustained: boolean, morph?: number, attackSec = 0.009,
   ): Voice | undefined {
     if (typeof this.context.createBufferSource !== 'function') return undefined
     const sample = this.pianoBank.pick(midi)
     if (!sample) return undefined
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
-    const buffer = sample.buffer
+    if (sustained && !this.pianoLoops.has(sample.buffer)) {
+      this.pianoLoops.set(sample.buffer, pianoSustainLoop(this.context, sample))
+    }
+    const loop = sustained ? this.pianoLoops.get(sample.buffer) : undefined
+    const buffer = loop?.buffer ?? sample.buffer
     const source = this.context.createBufferSource()
     source.buffer = buffer
+    if (loop) {
+      source.loop = true
+      source.loopStart = loop.start
+      source.loopEnd = loop.end
+    }
     const baseRate = 2 ** ((midi - sample.rootMidi) / 12)
     source.playbackRate.value = baseRate
     const envelope = this.context.createGain()
@@ -425,7 +435,7 @@ export class ReferenceSynth {
     if (this.reverbSend) expression.connect(this.reverbSend)
     source.start(now)
 
-    let stopAt = now + buffer.duration / baseRate
+    let stopAt = loop ? Infinity : now + buffer.duration / baseRate
     let releaseAt = Infinity
     let releaseLevel = 1
     const voice: Voice = {
@@ -504,7 +514,7 @@ export class ReferenceSynth {
     const oud = timbre === 'oud' && !activeSustain && typeof this.context.createBufferSource === 'function'
     // Use real Yamaha C5 Salamander Grand Piano recordings whenever loaded & not in active speaker probe mode!
     if (timbre === 'warmPiano' && !activeSustain) {
-      const sampled = this.createSampledPianoVoice(midi, level, morph, attack)
+      const sampled = this.createSampledPianoVoice(midi, level, sustained, morph, attack)
       if (sampled) return sampled
     }
     const now = this.context.currentTime

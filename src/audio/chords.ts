@@ -83,6 +83,15 @@ export function formatChordLabel(chord: Pick<DiatonicChord, 'rootPc' | 'quality'
   return root + (chord.quality === 'diminished' ? '°' : chord.quality === 'minor' ? 'm' : '')
 }
 
+/** Use root position when it fits, then fold notes into the visible octave. */
+export function chordVoicing(chord: DiatonicChord, firstMidi: number, lastMidi: number) {
+  return chord.pitchClasses.map(pitchClass => {
+    const lowest = firstMidi + pc(pitchClass - firstMidi)
+    const root = firstMidi + pc(chord.rootPc - firstMidi)
+    return lowest < root && lowest + 12 <= lastMidi ? lowest + 12 : lowest
+  })
+}
+
 /** Identify a live interval (2 notes) or chord (3+ notes), including inversions. */
 export function identifyChord(midis: readonly number[], notation: Notation, language: 'de' | 'en'): IdentifiedChord | undefined {
   if (midis.length < 2) return undefined

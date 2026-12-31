@@ -3,7 +3,7 @@ import type { DiatonicChord } from '../audio/chords'
 import { ClipStudio } from './ClipStudio'
 import type { ClipSession } from './ClipStudio'
 import { MicrotonalKeyboard } from './MicrotonalKeyboard'
-import { PianoBar } from './PianoBar'
+import { allChordDegrees, PianoBar } from './PianoBar'
 import { PitchCanvas } from './PitchCanvas'
 import { studioScale } from './pitchView'
 import { Trainer } from './Trainer'
@@ -30,6 +30,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   const [pianoRange, setPianoRange] = useState<{ minMidi: number; maxMidi: number }>({ minMidi: 48, maxMidi: 59 })
   const [detectedMidis, setDetectedMidis] = useState<readonly number[]>([])
   const [chordHighlights, setChordHighlights] = useState<readonly DiatonicChord[]>([])
+  const [chordDegrees, setChordDegrees] = useState<readonly number[]>(allChordDegrees)
   useEffect(() => {
     if (studio.musicMode && (target !== undefined || starting)) trainer.stop()
   }, [studio.musicMode, target, starting, trainer])
@@ -72,7 +73,10 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
         setPianoOpen(!pianoOpen)
         if (pianoOpen) setKeyboardControlsOpen(false)
       }}
-      keyboardControlsOpen={keyboardControlsOpen} onToggleKeyboardControls={() => setKeyboardControlsOpen(open => !open)}
+      keyboardControlsOpen={keyboardControlsOpen} onToggleKeyboardControls={() => {
+        if (!keyboardControlsOpen && !blocked && (zenMode || studio.settings.tuning === '12-edo')) void studio.getSynth()
+        setKeyboardControlsOpen(!keyboardControlsOpen)
+      }}
       padBlocked={blocked}
       sampleTool={sampleTool} onSampleToolChange={setSampleTool}
       padPin={padPin} onTogglePadPin={() => setPadPin(value => !value)}
@@ -93,6 +97,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
         : <PianoBar controlsOpen={keyboardControlsOpen} octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
+          chordSet={{ degrees: chordDegrees, setDegrees: setChordDegrees }}
           detectedMidis={visible && !zenMode ? detectedMidis : undefined}
           scaleRoot={!zenMode && studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}

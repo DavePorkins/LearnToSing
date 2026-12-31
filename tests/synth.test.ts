@@ -403,18 +403,33 @@ describe('pad expression', () => {
     expect(synth.soundingMidi(60, 0.3)).toBe(67)
   })
 
-  it('lets a held sampled piano note play through its original tail without looping', () => {
-    const { context, nodes } = fakeContext()
+  it('keeps the sampled attack, loops the body of held notes and releases them on cue', () => {
+    const { context, nodes, time } = fakeContext()
     const buffer = context.createBuffer(1, 4 * nodes.sampleRate, nodes.sampleRate)
+    const pcm = buffer.getChannelData(0)
+    for (let i = 0; i < pcm.length; i++) {
+      const seconds = i / nodes.sampleRate
+      pcm[i] = Math.sin(2 * Math.PI * midiToHz(60) * seconds) * Math.exp(-3 * seconds)
+    }
     const pick = vi.spyOn(PianoSampleBank.prototype, 'pick').mockReturnValue({ rootMidi: 60, buffer })
     try {
       const synth = new ReferenceSynth(context)
       synth.noteOn(60, 'held-piano', true)
       const voice = nodes.createBufferSource.mock.results[0].value
-      expect(voice.buffer).toBe(buffer)
-      expect(voice.loop).toBe(false)
-      expect(synth.soundingMidi(60, 3.9)).toBe(60)
-      expect(synth.soundingMidi(60, 4)).toBeUndefined()
+      expect(voice.loop).toBe(true)
+      const body = voice.buffer!.getChannelData(0)
+      const loopFrame = Math.round(voice.loopStart * nodes.sampleRate)
+      expect(body.slice(0, loopFrame)).toEqual(pcm.slice(0, loopFrame))
+      expect(body.at(-1)).toBe(pcm[loopFrame - 1])
+      expect(synth.soundingMidi(60, 8)).toBe(60)
+      time.currentTime = 8
+      synth.noteOff(60, 'held-piano')
+      expect(voice.stop).toHaveBeenCalled()
+      expect(synth.soundingMidi(60, 8.3)).toBeUndefined()
+      synth.playNote(60, 2.4)
+      const tap = nodes.createBufferSource.mock.results[1].value
+      expect(tap.buffer).toBe(buffer)
+      expect(tap.loop).toBe(false)
     } finally {
       pick.mockRestore()
     }

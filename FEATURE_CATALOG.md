@@ -219,3 +219,9 @@
 
 - Ein kurzer Schlitz-Tipp spielt einen Ausschnitt. Gedrückthalten hört die Spalte unter dem Finger ab und folgt der laufenden Aufnahme. Im eingefrorenen Verlauf bleibt der Ausschnitt an der gewählten Stelle. Mit Loslassen endet das Abhören.
 - Vollbild und Zen nutzen den verfügbaren App-Viewport. Auf schmalen Displays bleiben Farbpalette und Hell/Dunkel direkt erreichbar. Die Kopfzeile rückt enger zusammen und die Touch-Flächen bleiben mindestens 44 px groß.
+
+### Akkordauswahl und Klaviersustain (v2.62)
+
+- „Akkorde“ an der Timeline öffnet Dreiklänge, Tonart, Halten und die direkte Oktavauswahl in einer kompakten Leiste. Über „Auswahl“ lassen sich die sichtbaren und spielbaren Dreiklänge eingrenzen.
+- Die gespielten Akkordtöne leuchten auf der Klaviatur. Ein Strich markiert gehaltene Tasten. Dur/Moll schlägt alle Töne der gehaltenen Dreiklänge erneut an.
+- Der Konzertflügel behält seinen gesampelten Anschlag und überblendet beim Halten einen wiederholbaren Abschnitt aus dem Klangkörper bis zum Loslassen.

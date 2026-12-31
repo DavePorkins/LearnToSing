@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { diatonicChords, formatChordLabel, identifyChord } from '../src/audio/chords'
+import { chordVoicing, diatonicChords, formatChordLabel, identifyChord } from '../src/audio/chords'
 
 describe('chords and music theory helpers', () => {
+  it('keeps every chord tone on a visible key and uses root position when it fits', () => {
+    const gMajor = diatonicChords(60, 'major')[4]
+    expect(chordVoicing(gMajor, 60, 71)).toEqual([67, 71, 62])
+    expect(chordVoicing(gMajor, 60, 83)).toEqual([67, 71, 74])
+    const cMinor = diatonicChords(60, 'minor')[0]
+    expect(chordVoicing(cMinor, 60, 71)).toEqual([60, 63, 67])
+  })
   it('returns all seven diatonic degrees and labels diminished chords using the selected notation', () => {
     const cMajor = diatonicChords(60, 'major')
     expect(cMajor.map(c => c.roman)).toEqual(['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'])

@@ -404,6 +404,11 @@ button.studio-pill.stop-pill::before {
 .speaker-pill { flex: none; width: 44px; padding: 0; }
 .octave-island .step-pill { width: 44px; min-width: 44px; }
 .octave-island .current-octave { width: auto; min-width: 44px; padding-inline: 7px; }
+.octave-island .compact-octave {
+  appearance: none; width: 44px; height: 44px; padding: 0; border: 0;
+  background: transparent; color: var(--accent); text-align: center; font-size: .75rem; cursor: pointer;
+}
+.octave-island .compact-octave option { background: var(--surface); color: var(--text); }
 .keyboard {
   position: relative; width: 100%; height: clamp(64px, 11.5dvh, 122px);
   isolation: isolate; border-top: 2px solid color-mix(in srgb, var(--accent) 54%, var(--border)); border-radius: 4px 4px 10px 10px;
@@ -429,13 +434,14 @@ button.studio-pill.stop-pill::before {
   .keyboard[data-octaves="2"] .black-key { width: calc(62% / var(--white-keys)); height: 52%; font-size: .54rem; }
 }
 .key-controls > button { width: auto; min-width: 44px; padding-inline: 5px; }
+.key-controls > .chord-set-toggle { font-size: .64rem; padding-inline: 2px; }
 .chord-popover {
   position: absolute; z-index: 4; bottom: 100%; inset-inline-start: 50%; transform: translateX(-50%);
   width: max-content; max-width: calc(100vw - 8px); padding-inline: 1px; border: 1px solid var(--border);
   border-radius: 12px; background: var(--surface); box-shadow: 0 5px 16px #211a3022;
 }
 .chord-strip {
-  display: grid; grid-template-columns: repeat(7, 44px);
+  display: grid; grid-template-columns: repeat(var(--chord-count, 7), 44px);
   touch-action: none; user-select: none; -webkit-touch-callout: none;
 }
 .chord-pill { gap: 2px; min-width: 44px; font-size: .73rem; padding-inline: 1px; }
@@ -471,6 +477,10 @@ button.studio-pill.stop-pill::before {
   background: linear-gradient(color-mix(in srgb, var(--accent) 86%, var(--blackKeyTop)), var(--accent));
   border-color: color-mix(in srgb, var(--bg) 36%, transparent);
   box-shadow: 0 2px 6px #0004;
+}
+.piano-key[data-held="true"]::after {
+  content: ''; position: absolute; inset: auto 25% 7px; height: 3px; border: 0;
+  border-radius: 999px; background: var(--accentText); pointer-events: none;
 }
 .piano-key::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
@@ -1019,9 +1029,24 @@ main > .notice {
   position: absolute; z-index: 7; grid-area: auto;
   inset-block-end: calc(100% + 90px); inset-inline-start: 50%;
   transform: translateX(-50%); width: max-content; max-width: 100%; padding-inline: 0; margin: 0;
-  border: 0; border-radius: 999px;
+  border: 0; gap: 0; isolation: isolate;
+}
+.live-piano-controls::before, .live-piano-controls .chord-popover::before {
+  content: ''; position: absolute; inset: 7px 0; z-index: -1; border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 91%, transparent);
-  box-shadow: 0 2px 12px #0002;
+  box-shadow: 0 2px 9px #0002; pointer-events: none;
+}
+.live-piano-controls .chord-popover {
+  bottom: calc(100% - 5px); padding: 0; border: 0;
+  background: transparent; box-shadow: none; isolation: isolate;
+}
+.live-piano-controls .key-pick-hint { padding-inline: 11px; text-align: center; }
+.timeline-chord-label { font-size: .63rem; }
+.keyboard-options-toggle:has(.timeline-chord-label) svg { display: none; }
+@container (min-width: 480px) {
+  .live-timeline .keyboard-options-toggle:has(.timeline-chord-label) { gap: 3px; padding-inline: 8px; }
+  .keyboard-options-toggle:has(.timeline-chord-label) svg { display: block; }
+  .timeline-chord-label { font-size: .72rem; }
 }
 .live-piano-controls[hidden] { display: none; }
 @media (min-width: 850px) {

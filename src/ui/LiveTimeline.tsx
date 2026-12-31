@@ -14,6 +14,7 @@ export function LiveTimeline({ studio, earliest, latest, frozenEnd, onSeek, clea
   onSeek: (end?: number) => void; clearCount: number; onClear: () => void
 }) {
   const { t } = studio.copy
+  const usesChords = zen || studio.settings.tuning === '12-edo'
   const [now, setNow] = useState(() => performance.now())
   useEffect(() => {
     if (!visible) return
@@ -30,9 +31,15 @@ export function LiveTimeline({ studio, earliest, latest, frozenEnd, onSeek, clea
   return <div className="live-timeline">
     {!zen && <SpectrumDisplayButtons studio={studio} />}
     {onToggleKeyboardControls && <button type="button" className="studio-pill keyboard-options-toggle"
-      aria-label={t.keyboardOptions} aria-expanded={keyboardControlsOpen} aria-controls="live-keyboard-controls" title={t.keyboardOptions} onClick={onToggleKeyboardControls}>
+      aria-label={usesChords ? t.chords : t.keyboardOptions} aria-expanded={keyboardControlsOpen}
+      aria-controls="live-keyboard-controls" title={usesChords ? t.chords : t.keyboardOptions} onClick={onToggleKeyboardControls}>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-        strokeLinecap="round"><path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 3v6m4 0v6M6 15v6" /></svg>
+        strokeLinecap="round">{usesChords ? <>
+          <path d="M3 7h18M3 12h18M3 17h18" />
+          <circle cx="8" cy="17" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" />
+          <circle cx="16" cy="7" r="2" fill="currentColor" />
+        </> : <path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 3v6m4 0v6M6 15v6" />}</svg>
+      {usesChords && <span className="timeline-chord-label">{t.chords}</span>}
     </button>}
     {clearCount > 0 && <button type="button" className="studio-pill clear-active-pill"
       aria-label={t.clearAllLoops} title={t.clearAllLoops} onClick={onClear}>× {clearCount}</button>}

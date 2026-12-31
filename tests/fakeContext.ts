@@ -21,10 +21,10 @@ export function fakeContext(nativeHold = true) {
     sampleRate: 24000,
     createBuffer: vi.fn((channels: number, length: number, rate: number) => {
       const pcm = Array.from({ length: channels }, () => new Float32Array(length))
-      return { duration: length / rate, getChannelData: (channel: number) => pcm[channel] }
+      return { length, sampleRate: rate, numberOfChannels: channels, duration: length / rate, getChannelData: (channel: number) => pcm[channel] }
     }),
     createBufferSource: vi.fn(() => ({
-      ...node(), buffer: undefined as AudioBuffer | undefined, loop: false,
+      ...node(), buffer: undefined as AudioBuffer | undefined, loop: false, loopStart: 0, loopEnd: 0,
       playbackRate: param(), detune: param(), start: vi.fn(), stop: vi.fn(),
     })),
     createOscillator: vi.fn(() => ({
