@@ -159,20 +159,28 @@ export function PitchCanvas({
   const snapToTrace = (x: number, rawMidi: number) => {
     const bounds = plot.current
     if (!bounds) return Math.round(rawMidi)
+    const range = pitchView.current
     const nowMs = performance.now()
     const durationMs = studio.timeSpanSec * 1000
     const viewEnd = frozenEndRef.current ?? nowMs
-    const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / Math.max(1, bounds.tip - bounds.left)))
+    const plotW = Math.max(1, bounds.tip - bounds.left)
+    const plotH = Math.max(1, bounds.bottom - bounds.top)
+    const pxPerSemitone = plotH / Math.max(0.5, range.max - range.min)
+    const pxPerMs = plotW / Math.max(100, durationMs)
+    // Scale snap capture strictly to ~30 CSS px around the fingertip (never jumps across screen when zoomed in!).
+    const maxSemiDist = Math.min(2.2, Math.max(0.35, 30 / pxPerSemitone))
+    const maxTimeMs = Math.min(180, Math.max(45, 34 / pxPerMs))
+    const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / plotW))
     const touchTimeMs = viewEnd - ratio * durationMs
     let bestMidi: number | undefined
-    let bestDist = 3.5
+    let bestDist = maxSemiDist
     if (polyphonic && musicHistory.current) {
       const mHist = musicHistory.current
       for (let i = mHist.length - 1; i >= 0; i--) {
         const frame = mHist.at(i)
         if (!frame) continue
-        if (frame.time < touchTimeMs - 180) break
-        if (Math.abs(frame.time - touchTimeMs) > 180) continue
+        if (frame.time < touchTimeMs - maxTimeMs) break
+        if (Math.abs(frame.time - touchTimeMs) > maxTimeMs) continue
         for (const tone of frame.tracks) {
           const dist = Math.abs(tone.midi - rawMidi)
           if (dist < bestDist) {
@@ -186,8 +194,8 @@ export function PitchCanvas({
       for (let i = h.length - 1; i >= 0; i--) {
         const frame = h.at(i)
         if (!frame) continue
-        if (frame.time < touchTimeMs - 180) break
-        if (Math.abs(frame.time - touchTimeMs) > 180 || frame.breakTrace || frame.frequency <= 0) continue
+        if (frame.time < touchTimeMs - maxTimeMs) break
+        if (Math.abs(frame.time - touchTimeMs) > maxTimeMs || frame.breakTrace || frame.frequency <= 0) continue
         const dist = Math.abs(frame.midi - rawMidi)
         if (dist < bestDist) {
           bestDist = dist
@@ -195,7 +203,7 @@ export function PitchCanvas({
         }
       }
     }
-    return bestMidi ?? Math.round(rawMidi)
+    return bestMidi ?? rawMidi
   }
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, !zenMode && pianoSnap ? snapToTrace : undefined)
   const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,

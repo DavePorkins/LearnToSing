@@ -54,12 +54,12 @@ export function CanvasControls({
       aria-label={t.livePianoSnapToggle(pianoSnap)}
       title={t.livePianoSnapToggle(pianoSnap)}
       onClick={onTogglePianoSnap}>
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <g transform="rotate(-45 12 12)">
-          <path d="M7 5v7a5 5 0 0 0 10 0V5" />
-          <path d="M7 5h3v3.5H7zM14 5h3v3.5h-3z" fill="currentColor" />
-        </g>
-        <circle cx="18.5" cy="6" r="1.4" fill="currentColor" stroke="none" />
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        {/* Classic bold horseshoe magnet with distinct pole tips + magnetic attraction dot */}
+        <path d="M5 14V8a7 7 0 0 1 14 0v6h-3.8V8.2a3.2 3.2 0 0 0-6.4 0V14H5Z" />
+        <path d="M5 14h3.8v3H5zM15.2 14H19v3h-3.8z" fill="currentColor" />
+        <path d="M9.5 19.5c1.5 1.1 3.5 1.1 5 0" strokeWidth="1.6" />
+        <circle cx="12" cy="21.2" r="1.15" fill="currentColor" stroke="none" />
       </svg>
       <span>Snap</span>
     </button>}

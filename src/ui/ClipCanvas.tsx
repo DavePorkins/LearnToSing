@@ -365,13 +365,18 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
     const rawMidi = clamp(range.high - (tapY - 12) / step, clipLowMidi, clipHighMidi)
 
     if (touchMode === 'pianoSnap') {
-      const snapped = findNearestNote(tapTime, rawMidi, 0.16, 3.5)
+      // Scale Snap capture strictly to ~30 CSS px around the fingertip (bounded so deep zoom stays laser-accurate!).
+      const snapSemi = Math.min(2.2, Math.max(0.35, 30 / Math.max(1, step)))
+      const snapSec = Math.min(0.16, Math.max(0.035, 28 / Math.max(1, scale)))
+      const snapped = findNearestNote(tapTime, rawMidi, snapSec, snapSemi)
       const targetMidi = snapped ? snapped.midi : Math.round(rawMidi)
       auditionPitch(targetMidi)
       setPing({ x: tapX, y: tapY, midi: targetMidi, noteId: snapped?.id, brush: false })
     } else {
       // "Spektrum-Pinsel": tap a glowing spot or note block to immediately hear THAT band-isolated original slice!
-      const hitBlock = findNearestNote(tapTime, rawMidi, 0.10, 1.8)
+      const brushSemi = Math.min(1.8, Math.max(0.35, 26 / Math.max(1, step)))
+      const brushSec = Math.min(0.12, Math.max(0.03, 24 / Math.max(1, scale)))
+      const hitBlock = findNearestNote(tapTime, rawMidi, brushSec, brushSemi)
       if (hitBlock) {
         auditionBrush(Math.max(0, hitBlock.startSec - 0.04), Math.min(duration, Math.max(hitBlock.endSec + 0.06, hitBlock.startSec + 0.28)), hitBlock.midi)
         setPing({ x: tapX, y: tapY, midi: hitBlock.midi, noteId: hitBlock.id, brush: true })
