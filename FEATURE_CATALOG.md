@@ -195,3 +195,7 @@
 - Der Live-Canvas spielt mehrere Finger als unabhängige Stimmen. Pinch zum Tonhöhen-Zoom bleibt auf den rechten Rand begrenzt. Zeitfenster und Aufnahmeverlauf werden unten über getrennte, ziehbare Elemente bedient.
 - Instrumente, Pin, Magnet und Klaviatur bleiben direkt erreichbar. Die Klaviatur blendet ihre Bedienelemente bei Bedarf als Popover ein. Aufnahme und Import sind auch im Immersive-Modus in der Kopfzeile erreichbar.
 - Die Oud hat eine längere Saitendämpfungskonstante und kräftigere Korpusresonanzen. Die Auswahl der Oud blendet keine Vierteltonlinien ein.
+
+### Wischen über Akkord-Pads
+
+- Sieben Akkord-Pads lassen sich antippen oder in einer Bewegung überstreichen. Beim Wischen wechselt der Dreiklang direkt unter dem Finger und klingt nach dem Loslassen kurz aus. Halten schaltet jeden überstrichenen Akkord einmal pro Geste ein oder aus. Gemeinsam genutzte Töne erklingen nur einmal.

@@ -430,12 +430,15 @@ button.studio-pill.stop-pill::before {
 }
 .key-controls > button { width: auto; min-width: 44px; padding-inline: 5px; }
 .chord-popover {
-  position: absolute; z-index: 4; bottom: 100%; inset-inline-end: 0;
-  max-width: 100%; padding-inline: 3px; border: 1px solid var(--border);
+  position: absolute; z-index: 4; bottom: 100%; inset-inline-start: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 8px); padding-inline: 1px; border: 1px solid var(--border);
   border-radius: 12px; background: var(--surface); box-shadow: 0 5px 16px #211a3022;
 }
-.chord-strip { display: flex; overflow-x: auto; scrollbar-width: none; }
-.chord-pill { flex: none; gap: 3px; min-width: 44px; font-size: .73rem; padding-inline: 4px; }
+.chord-strip {
+  display: grid; grid-template-columns: repeat(7, 44px);
+  touch-action: none; user-select: none; -webkit-touch-callout: none;
+}
+.chord-pill { gap: 2px; min-width: 44px; font-size: .73rem; padding-inline: 1px; }
 .chord-pill[data-highlighted="true"]::before { border-color: var(--accent); background: var(--lilac); }
 .key-pick-hint { margin: 0; padding: 6px; font-size: .75rem; }
 .chord-dot {
@@ -654,7 +657,6 @@ main > .notice {
     border-inline-start: 1px solid var(--border);
   }
   .octave-popover { left: auto; right: 0; }
-  .chord-popover { max-width: calc(100vw - 24px); }
   .studio-deck .keyboard { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-width: 410px) {
@@ -1003,7 +1005,8 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   .live-timeline { padding-inline: 8px 2px; }
 }
 .live-piano-controls.piano-controls {
-  position: absolute; z-index: 7; inset-block-end: calc(100% + 90px); inset-inline-start: 50%;
+  position: absolute; z-index: 7; grid-area: auto;
+  inset-block-end: calc(100% + 90px); inset-inline-start: 50%;
   transform: translateX(-50%); width: max-content; max-width: 100%; padding-inline: 0; margin: 0;
   border: 0; border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 91%, transparent);
