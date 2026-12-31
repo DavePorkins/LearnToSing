@@ -12,7 +12,7 @@ import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
 import { timbres } from '../audio/synth'
 import { CanvasControls } from './CanvasControls'
-import { AudioBrushIcon, MagnetIcon, TimbreIcon } from './TimbreIcon'
+import { BoxToolIcon, BrushToolIcon, MagnetIcon, SliceToolIcon, TimbreIcon } from './TimbreIcon'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
 import {
@@ -24,6 +24,7 @@ import { LiveSpectrogram, maxHistorySec } from './spectrogram'
 import { usePitchRail } from './usePitchRail'
 import { SynthTrace } from './synthTrace'
 import { useLiveSampler } from './useLiveSampler'
+import type { SampleTool } from './useLiveSampler'
 import { useSynthPad } from './useSynthPad'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
@@ -59,14 +60,14 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, sampleMode = false, onSampleModeChange, padHold = false, onTogglePadHold, chordHighlights, pianoRange, zenMode = false, onExitZen,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, sampleTool, onSampleToolChange, padHold = false, onTogglePadHold, chordHighlights, pianoRange, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
   onTogglePiano: () => void
   padBlocked?: boolean
-  sampleMode?: boolean
-  onSampleModeChange?: (active: boolean) => void
+  sampleTool?: SampleTool
+  onSampleToolChange?: (tool: SampleTool | undefined) => void
   padHold?: boolean
   onTogglePadHold?: () => void
   chordHighlights?: readonly DiatonicChord[]
@@ -160,7 +161,8 @@ export function PitchCanvas({
   const earliestMsRef = useRef<number | undefined>(undefined)
   frozenEndRef.current = frozenEndMs
   const enabled = visible && !padBlocked
-  const setAudioBrush = (active: boolean) => onSampleModeChange?.(active)
+  const sampleMode = sampleTool !== undefined
+  const setSampleTool = (tool: SampleTool | undefined) => onSampleToolChange?.(tool)
   const snapToTrace = (x: number, rawMidi: number) => {
     const bounds = plot.current
     if (!bounds) return Math.round(rawMidi)
@@ -212,8 +214,13 @@ export function PitchCanvas({
   }
   const activeSnap = pianoSnap ? snapToTrace : undefined
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, activeSnap)
-  const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
+  const sampler = useLiveSampler(enabled ? sampleTool : undefined, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
     studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef, activeSnap)
+  const totalClearCount = sampler.activeCount + pad.pinnedCount
+  const clearAllActive = () => {
+    sampler.stopAll()
+    pad.clearPinned()
+  }
   useEffect(() => {
     if (!zenMode) {
       setZenBrushMenu(false)
@@ -430,12 +437,12 @@ export function PitchCanvas({
         }
         context.restore()
       }
-      // Show active Brush spotlight / loops cleanly in Zen Mode too when live-remixing!
+      // Show active Slice/Brush spotlight & Box loops cleanly in Zen Mode too when live-remixing!
       const zenSample = sampler.drawState(now)
-      if (sampleMode || zenSample.loops.length > 0 || zenSample.replayTimesMs.length > 0) {
+      if (sampleMode || zenSample.loops.length > 0 || zenSample.holdLoops.length > 0 || zenSample.replayTimesMs.length > 0) {
         const rawXFor = (time: number) => width + ((time - viewEnd) * width) / duration
         context.save()
-        for (const loop of zenSample.loops) {
+        for (const loop of [...zenSample.loops, ...zenSample.holdLoops]) {
           const x1 = Math.max(0, rawXFor(loop.startMs))
           const x2 = Math.min(width, rawXFor(loop.endMs))
           if (x2 <= x1) continue
@@ -1072,9 +1079,29 @@ export function PitchCanvas({
     }
     // Live Retro-Sampler overlay: always render active loops even while jamming in Synth mode!
     const sampleState = sampler.drawState(now)
-    if (sampleMode || sampleState.loops.length > 0 || sampleState.replayTimesMs.length > 0) {
+    if (sampleMode || sampleState.loops.length > 0 || sampleState.holdLoops.length > 0 || sampleState.replayTimesMs.length > 0) {
       const rawXFor = (time: number) => tip + ((time - viewEnd) * (tip - left)) / duration
       context.save()
+      for (const holdLoop of sampleState.holdLoops) {
+        const x1 = Math.max(left, rawXFor(holdLoop.startMs))
+        const x2 = Math.min(tip, rawXFor(holdLoop.endMs))
+        if (x2 <= x1) continue
+        const yTop = holdLoop.band ? Math.max(top, yFor(holdLoop.band.highMidi)) : top
+        const yBot = holdLoop.band ? Math.min(bottom, yFor(holdLoop.band.lowMidi)) : bottom
+        if (yBot <= yTop) continue
+        context.fillStyle = theme.highlight
+        context.globalAlpha = 0.22
+        context.fillRect(x1, yTop, x2 - x1, yBot - yTop)
+        context.strokeStyle = theme.accent
+        context.globalAlpha = 0.9
+        context.lineWidth = 1.6
+        context.strokeRect(x1 + 0.5, yTop + 0.5, Math.max(1, x2 - x1 - 1), Math.max(1, yBot - yTop - 1))
+        const px = rawXFor(holdLoop.playheadMs)
+        if (px >= left && px <= tip) {
+          context.lineWidth = 2.2
+          context.beginPath(); context.moveTo(px, yTop); context.lineTo(px, yBot); context.stroke()
+        }
+      }
       let offscreenIdx = 0
       for (const [idx, loop] of sampleState.loops.entries()) {
         const raw1 = rawXFor(loop.startMs)
@@ -1259,43 +1286,58 @@ export function PitchCanvas({
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
     {!zenMode && <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
-      sampleMode={sampleMode}
-      onSelectAudioBrush={() => setAudioBrush(true)}
-      onSelectSoundBrush={() => setAudioBrush(false)}
+      sampleTool={sampleTool}
+      onSelectSampleTool={tool => setSampleTool(tool)}
+      onSelectSoundBrush={() => setSampleTool(undefined)}
       pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
       padHold={padHold} onTogglePadHold={onTogglePadHold}
-      clearCount={sampleMode ? sampler.activeCount : pad.pinnedCount}
-      onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />}
+      clearCount={totalClearCount}
+      onClearPinned={clearAllActive} />}
     {zenMode && <>
       <div className="zen-left-controls">
         <div className="zen-capsule zen-brushes-wide segmented-control" role="group" aria-label={t.toolPalette}>
-          <button type="button" aria-pressed={sampleMode}
-            aria-label={t.liveSample} title={t.liveSampleHint}
-            onClick={() => { setZenBrushMenu(false); setAudioBrush(true) }}>
-            <AudioBrushIcon size={14} />
+          <button type="button" aria-pressed={sampleTool === 'slice'} aria-label={t.sampleSlice} title={t.sampleSliceHint}
+            onClick={() => { setZenBrushMenu(false); setSampleTool('slice') }}>
+            <SliceToolIcon size={14} />
           </button>
-          {timbres.map(value => (
-            <button key={value} type="button" aria-pressed={!sampleMode && studio.settings.timbre === value}
+          <button type="button" aria-pressed={sampleTool === 'brush'} aria-label={t.sampleBrush} title={t.sampleBrushHint}
+            onClick={() => { setZenBrushMenu(false); setSampleTool('brush') }}>
+            <BrushToolIcon size={14} />
+          </button>
+          <button type="button" aria-pressed={sampleTool === 'box'} aria-label={t.sampleBox} title={t.sampleBoxHint}
+            onClick={() => { setZenBrushMenu(false); setSampleTool('box') }}>
+            <BoxToolIcon size={14} />
+          </button>
+          {timbres.map((value, idx) => (
+            <button key={value} type="button" data-group-start={idx === 0 || undefined}
+              aria-pressed={!sampleMode && studio.settings.timbre === value}
               aria-label={t.instruments[value]} title={t.instruments[value]}
               onClick={() => {
                 setZenBrushMenu(false)
                 studio.updateSettings({ timbre: value })
-                setAudioBrush(false)
+                setSampleTool(undefined)
               }}>
               <TimbreIcon timbre={value} size={14} />
             </button>
           ))}
         </div>
         <div className="zen-capsule zen-brushes-compact segmented-control" role="group" aria-label={t.toolPalette}>
-          <button type="button" aria-pressed={sampleMode}
-            aria-label={t.liveSample} title={t.liveSampleHint}
-            onClick={() => { setZenBrushMenu(false); setAudioBrush(true) }}>
-            <AudioBrushIcon size={14} />
+          <button type="button" aria-pressed={sampleTool === 'slice'} aria-label={t.sampleSlice} title={t.sampleSliceHint}
+            onClick={() => { setZenBrushMenu(false); setSampleTool('slice') }}>
+            <SliceToolIcon size={14} />
           </button>
-          <button type="button" aria-pressed={!sampleMode} aria-expanded={zenBrushMenu}
+          <button type="button" aria-pressed={sampleTool === 'brush'} aria-label={t.sampleBrush} title={t.sampleBrushHint}
+            onClick={() => { setZenBrushMenu(false); setSampleTool('brush') }}>
+            <BrushToolIcon size={14} />
+          </button>
+          <button type="button" aria-pressed={sampleTool === 'box'} aria-label={t.sampleBox} title={t.sampleBoxHint}
+            onClick={() => { setZenBrushMenu(false); setSampleTool('box') }}>
+            <BoxToolIcon size={14} />
+          </button>
+          <button type="button" data-group-start="true" aria-pressed={!sampleMode} aria-expanded={zenBrushMenu}
             aria-label={t.instruments[studio.settings.timbre]} title={`${t.instruments[studio.settings.timbre]} · ${t.timbre}`}
             onClick={() => {
-              if (sampleMode) setAudioBrush(false)
+              if (sampleMode) setSampleTool(undefined)
               else setZenBrushMenu(v => !v)
             }}>
             <TimbreIcon timbre={studio.settings.timbre} size={14} />
@@ -1306,7 +1348,7 @@ export function PitchCanvas({
             <button key={value} type="button" aria-pressed={!sampleMode && studio.settings.timbre === value}
               onClick={() => {
                 studio.updateSettings({ timbre: value })
-                setAudioBrush(false)
+                setSampleTool(undefined)
                 setZenBrushMenu(false)
               }}>
               <TimbreIcon timbre={value} size={14} /><span>{t.instruments[value]}</span>
@@ -1315,9 +1357,9 @@ export function PitchCanvas({
         </div>}
       </div>
       <div className="zen-corner-controls">
-        {(sampleMode ? sampler.activeCount : pad.pinnedCount) > 0 && <button type="button" className="studio-pill clear-active-pill zen-clear-pill"
-          aria-label={t.clearLoop} title={t.clearLoop}
-          onClick={sampleMode ? sampler.stopAll : pad.clearPinned}>× {sampleMode ? sampler.activeCount : pad.pinnedCount}</button>}
+        {totalClearCount > 0 && <button type="button" className="studio-pill clear-active-pill zen-clear-pill"
+          aria-label={t.clearAllLoops} title={t.clearAllLoops}
+          onClick={clearAllActive}>× {totalClearCount}</button>}
         <div className="zen-capsule segmented-control">
           <button type="button" aria-pressed={pianoSnap}
             aria-label={t.livePianoSnapToggle(pianoSnap)} title={t.livePianoSnapToggle(pianoSnap)}

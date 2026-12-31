@@ -15,6 +15,13 @@ const en = {
   twoOctaves: '2 octaves (portrait)', twoOctavesShort: '2 oct.',
   chords: 'Chords', chordKey: 'Key', pickChordKey: 'Tap key…',
   toolPalette: 'Tone Brushes',
+  sampleSlice: 'Slice',
+  sampleSliceHint: 'Time Slice: quick tap plays a short excerpt; press & hold loops that slice continuously.',
+  sampleBrush: 'Brush',
+  sampleBrushHint: 'Selective Brush: hold & glide to isolate and hear only that exact frequency spot.',
+  sampleBox: 'Box',
+  sampleBoxHint: 'Box Select: drag to pin unlimited 2D loop boxes (tap any box to remove it).',
+  clearAllLoops: 'Clear all',
   liveSample: 'Audio Brush', liveSampleHint: 'Audio Brush: tap or glide over glowing spots to hear that isolated original audio, or combine with Hold to pin spotlight loops.',
   livePianoSnapToggle: (active: boolean): string => active
     ? 'Magnet on · Docks brush onto nearby detected notes'
@@ -183,6 +190,13 @@ const de: Copy = {
   twoOctaves: '2 Oktaven (Hochkant)', twoOctavesShort: '2 Okt.',
   chords: 'Akkorde', chordKey: 'Tonart', pickChordKey: 'Taste tippen…',
   toolPalette: 'Ton-Brushes',
+  sampleSlice: 'Schlitz',
+  sampleSliceHint: 'Stelle abspielen: Kurz tippen spielt kurz ab; Gedrückthalten loopt diesen Zeitschlitz.',
+  sampleBrush: 'Pinsel',
+  sampleBrushHint: 'Selektiver Pinsel: Beim Gedrückthalten & Fahren hörst du isoliert nur diese Frequenzstelle.',
+  sampleBox: 'Box',
+  sampleBoxHint: 'Box-Select: Ziehe beliebig viele 2D-Loop-Boxen auf (Tippen löscht eine Box).',
+  clearAllLoops: 'Alle löschen',
   liveSample: 'Audio-Pinsel', liveSampleHint: 'Audio-Pinsel: Tippe oder fahre über leuchtende Stellen für selektives Original-Audio; mit Halten Loops pinnen.',
   livePianoSnapToggle: active => active
     ? 'Magnet an · Dockt den Pinsel an nahe erkannte Tonlinien an'

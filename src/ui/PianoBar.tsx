@@ -52,6 +52,7 @@ export function PianoBar({
   const heldRef = useRef(new Map<number, { id: string; midi: number; reference?: ReferenceSynth }>())
   const staggerTimers = useRef<number[]>([])
   const keys = useRef(new Map<string, KeyPress>())
+  const holdSwipes = useRef(new Map<number, { lastMidi: number; lastAt: Map<number, number> }>())
   const deferredTouches = useRef(new Set<number>())
   const selected = studio.referenceMidi ?? settings.targetMidi
   const baseOctave = keyboardBase(octave, octaveCount)
@@ -154,6 +155,7 @@ export function PianoBar({
 
   function releaseKeys() {
     deferredTouches.current.clear()
+    holdSwipes.current.clear()
     for (const id of keys.current.keys()) finish(id, true)
     stopHeld()
   }
@@ -241,7 +243,7 @@ export function PianoBar({
       return
     }
     if (discrete || key.ended) {
-      const tapSec = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 1.6 : settings.timbre === 'organ' ? 1.1 : 0.75
+      const tapSec = settings.timbre === 'warmPiano' ? 2.9 : settings.timbre === 'softPad' ? 1.8 : settings.timbre === 'organ' ? 1.2 : 0.8
       reference.playNote(key.midi, tapSec)
       if (keys.current.get(id) === key) finish(id, true)
     } else {
@@ -290,18 +292,71 @@ export function PianoBar({
   const releaseHeld = useEffectEvent(stopHeld)
   useEffect(() => { if (trainerActive || !hold) releaseHeld() }, [trainerActive, hold])
 
+  async function toggleHeldKey(midi: number) {
+    studio.setReference(midi)
+    onRootChange?.(midi)
+    if (heldRef.current.has(midi)) {
+      stopHeld(midi)
+      return
+    }
+    const entry = { id: 'hold-' + midi + '-' + performance.now(), midi } as { id: string; midi: number; reference?: ReferenceSynth }
+    heldRef.current.set(midi, entry)
+    setHeldMidis(Array.from(heldRef.current.values(), item => item.midi))
+    const reference = await studio.getSynth()
+    if (heldRef.current.get(midi) !== entry) return
+    if (!reference) {
+      stopHeld(midi)
+      return
+    }
+    entry.reference = reference
+    const total = Array.from(keys.current.values()).filter(value => !value.ended).length + heldRef.current.size
+    reference.noteOn(entry.midi, entry.id, true, 1 / Math.sqrt(Math.max(1, total)))
+    rebalancePressed()
+  }
+
   function slideKey(pointerId: number, clientX: number, clientY: number) {
-    if (blocked || custom || (hold && !trainerActive)) return
-    const id = 'pointer-' + pointerId
-    const key = keys.current.get(id)
-    if (!key || key.ended || key.cancel) return
+    if (blocked || custom) return
     const hit = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-midi]')
     const nextMidi = hit?.dataset.midi !== undefined ? Number(hit.dataset.midi) : NaN
-    if (!Number.isFinite(nextMidi) || nextMidi === key.midi) return
+
+    // Hold + Swipe: gliding across the keyboard flexibly toggles each crossed key ON or OFF!
+    if (hold && !trainerActive) {
+      const swipe = holdSwipes.current.get(pointerId)
+      if (!swipe || !Number.isFinite(nextMidi) || nextMidi === swipe.lastMidi) return
+      const now = performance.now()
+      const prevAt = swipe.lastAt.get(nextMidi) ?? -Infinity
+      swipe.lastMidi = nextMidi
+      if (now - prevAt < 140) return
+      if (deferredTouches.current.delete(pointerId)) {
+        // First touch started while mic was off — toggle the starting key too when swiping!
+        const firstMidi = swipe.lastAt.keys().next().value
+        if (firstMidi !== undefined) void toggleHeldKey(firstMidi)
+      }
+      swipe.lastAt.set(nextMidi, now)
+      void toggleHeldKey(nextMidi)
+      return
+    }
+
+    const id = 'pointer-' + pointerId
+    const key = keys.current.get(id)
+    if (!key || key.ended || key.cancel || !hit || !Number.isFinite(nextMidi)) return
+
+    if (nextMidi === key.midi) {
+      // Expressive guitar-like string bend & warm overdrive when dragging away from the key's center!
+      if (settings.timbre === 'warmPiano') {
+        const rect = hit.getBoundingClientRect()
+        if (rect.width > 4) {
+          const norm = Math.max(-1, Math.min(1, ((clientX - rect.left) - rect.width * 0.5) / (rect.width * 0.5)))
+          key.reference?.updateVoiceTension(id, norm * 0.68)
+        }
+      }
+      return
+    }
+
     const previousMidi = key.midi
     key.midi = nextMidi
     if (settings.timbre === 'warmPiano') {
-      // Real piano glissando strikes each new key cleanly instead of stretching one key's sample!
+      key.reference?.updateVoiceTension(id, 0)
       const activeCount = Array.from(keys.current.values()).filter(value => !value.ended).length + heldRef.current.size
       key.reference?.noteOff(previousMidi, id)
       key.reference?.noteOn(nextMidi, id, true, 1 / Math.sqrt(Math.max(1, activeCount)))
@@ -346,7 +401,7 @@ export function PianoBar({
     } else {
       clearStaggerTimers()
       const chordLevel = 1 / Math.sqrt(Math.max(1, allMidis.length))
-      const chordSec = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 2.0 : settings.timbre === 'organ' ? 1.4 : 1.0
+      const chordSec = settings.timbre === 'warmPiano' ? 2.9 : settings.timbre === 'softPad' ? 2.1 : settings.timbre === 'organ' ? 1.5 : 1.05
       allMidis.forEach((midi, idx) => {
         const timer = window.setTimeout(() => reference.playNote(midi, chordSec, undefined, undefined, chordLevel), idx * 14)
         staggerTimers.current.push(timer)
@@ -393,7 +448,7 @@ export function PianoBar({
     clearStaggerTimers()
     const chordLevel = 1 / Math.sqrt(Math.max(1, chordMidis.length))
     // Gentle 14 ms piano-hand roll prevents 3× simultaneous phase-peak speaker rattle ("scheppern").
-    const chordSec = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 2.0 : settings.timbre === 'organ' ? 1.4 : 1.0
+    const chordSec = settings.timbre === 'warmPiano' ? 2.9 : settings.timbre === 'softPad' ? 2.1 : settings.timbre === 'organ' ? 1.5 : 1.05
     chordMidis.forEach((midi, idx) => {
       const timer = window.setTimeout(() => reference.playNote(midi, chordSec, undefined, undefined, chordLevel), idx * 14)
       staggerTimers.current.push(timer)
@@ -420,7 +475,10 @@ export function PianoBar({
       data-detected={detectedMidis?.includes(midi) || undefined}
       onPointerDown={event => {
         if (event.button !== 0) return
-        event.currentTarget.setPointerCapture(event.pointerId)
+        try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic or ended pointer */ }
+        if (hold && !trainerActive && !pickingKey && !custom) {
+          holdSwipes.current.set(event.pointerId, { lastMidi: midi, lastAt: new Map([[midi, performance.now()]]) })
+        }
         // On touch, the first trusted activation arrives on release.
         if (!offline && event.pointerType === 'touch' && (studio.mic === 'off' || studio.mic === 'interrupted')) {
           deferredTouches.current.add(event.pointerId)
@@ -430,6 +488,7 @@ export function PianoBar({
       }}
       onPointerMove={event => slideKey(event.pointerId, event.clientX, event.clientY)}
       onPointerUp={event => {
+        holdSwipes.current.delete(event.pointerId)
         const id = 'pointer-' + event.pointerId
         if (deferredTouches.current.delete(event.pointerId)) {
           void press(midi, id, true)
@@ -438,10 +497,12 @@ export function PianoBar({
         }
       }}
       onPointerCancel={event => {
+        holdSwipes.current.delete(event.pointerId)
         deferredTouches.current.delete(event.pointerId)
         finish('pointer-' + event.pointerId, true)
       }}
       onLostPointerCapture={event => {
+        holdSwipes.current.delete(event.pointerId)
         deferredTouches.current.delete(event.pointerId)
         const id = 'pointer-' + event.pointerId
         if (!keys.current.get(id)?.ended) finish(id, true)

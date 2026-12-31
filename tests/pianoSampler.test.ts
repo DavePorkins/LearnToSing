@@ -18,25 +18,27 @@ describe('Yamaha C5 Salamander piano sampler selection', () => {
     expect(pickNearestSample(60, [])).toBeUndefined()
   })
 
-  it('computes valid adaptive sustain loop windows for both short high notes (C6/C7) and long bass notes', () => {
+  it('computes valid adaptive sustain loop windows starting in the singing body for short high notes and long bass notes', () => {
     for (const durationSec of [1.05, 1.7, 3.0, 5.2]) {
       const win = computeSustainLoopWindow(durationSec)
       expect(win).toBeDefined()
+      expect(win!.loopStartSec).toBeLessThanOrEqual(0.62)
       expect(win!.loopStartSec + win!.loopLenSec + win!.fadeSec).toBeLessThan(durationSec)
       expect(win!.loopLenSec).toBeGreaterThanOrEqual(0.22)
     }
     expect(computeSustainLoopWindow(0.4)).toBeUndefined()
   })
 
-  it('keeps dead-center piano notes pure and smoothly ramps elastic bend + warm drive near semitone boundaries', () => {
-    expect(pianoTensionForOffset(0)).toEqual({ detuneCents: 0, driveMix: 0 })
-    expect(pianoTensionForOffset(0.1)).toEqual({ detuneCents: 0, driveMix: 0 })
-    const mid = pianoTensionForOffset(0.37)
-    const edge = pianoTensionForOffset(0.62)
-    expect(mid.detuneCents).toBeGreaterThan(0)
+  it('keeps dead-center piano notes pure and ramps expressive guitar bend + warm overdrive near key boundaries', () => {
+    expect(pianoTensionForOffset(0)).toEqual({ detuneCents: 0, driveMix: 0, dryGain: 1 })
+    expect(pianoTensionForOffset(0.07)).toEqual({ detuneCents: 0, driveMix: 0, dryGain: 1 })
+    const mid = pianoTensionForOffset(0.38)
+    const edge = pianoTensionForOffset(0.68)
+    expect(mid.detuneCents).toBeGreaterThan(10)
     expect(mid.detuneCents).toBeLessThan(edge.detuneCents)
-    expect(edge.detuneCents).toBeCloseTo(14, 5)
-    expect(edge.driveMix).toBeCloseTo(0.24, 5)
-    expect(pianoTensionForOffset(-0.62).detuneCents).toBeCloseTo(-14, 5)
+    expect(edge.detuneCents).toBeCloseTo(44, 5)
+    expect(edge.driveMix).toBeCloseTo(0.92, 5)
+    expect(edge.dryGain).toBeCloseTo(0.68, 5)
+    expect(pianoTensionForOffset(-0.68).detuneCents).toBeCloseTo(-44, 5)
   })
 })

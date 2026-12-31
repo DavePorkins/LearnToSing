@@ -8,6 +8,7 @@ import { PitchCanvas } from './PitchCanvas'
 import { studioScale } from './pitchView'
 import { Trainer } from './Trainer'
 import type { useTrainer } from './Trainer'
+import type { SampleTool } from './useLiveSampler'
 import type { Studio as StudioState } from './useStudio'
 
 export function Studio({ studio, blocked, visible, trainer, clip, onLive, importStatus, onImport, zenMode = false, onExitZen }: {
@@ -23,7 +24,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   const { mode, customNotes } = trainer.config
   const [octaveRequest, requestOctave] = useState<{ octave: number }>()
   const [pianoOpen, setPianoOpen] = useState(true)
-  const [audioBrush, setAudioBrush] = useState(false)
+  const [sampleTool, setSampleTool] = useState<SampleTool | undefined>(undefined)
   const [zenHold, setZenHold] = useState(false)
   const [pianoRange, setPianoRange] = useState<{ minMidi: number; maxMidi: number }>({ minMidi: 48, maxMidi: 59 })
   const [detectedMidis, setDetectedMidis] = useState<readonly number[]>([])
@@ -34,7 +35,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   useEffect(() => {
     if (!zenMode) return
     setPianoOpen(false)
-    setAudioBrush(false)
+    setSampleTool(undefined)
     setZenHold(false)
     if (studio.trainerOpen) studio.setTrainerOpen(false)
     if (target !== undefined || starting) trainer.stop()
@@ -63,7 +64,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       trainer={zenMode || studio.musicMode || !studio.trainerOpen ? undefined : trainer} trainerStatus={trainerStatus}
       onDetectedMidis={setDetectedMidis} importStatus={importStatus} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={() => setPianoOpen(!pianoOpen)} padBlocked={blocked}
-      sampleMode={audioBrush} onSampleModeChange={setAudioBrush}
+      sampleTool={sampleTool} onSampleToolChange={setSampleTool}
       padHold={effectiveHold} onTogglePadHold={togglePadHold}
       chordHighlights={zenMode ? undefined : chordHighlights}
       pianoRange={pianoOpen ? pianoRange : undefined}
@@ -87,7 +88,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           trainerActive={activeTarget !== undefined}
           onRootChange={trainer.setRoot}
           onRangeChange={setPianoRange}
-          onSelectSoundBrush={() => setAudioBrush(false)}
+          onSelectSoundBrush={() => setSampleTool(undefined)}
           onChordHighlights={zenMode ? undefined : setChordHighlights}
           custom={!zenMode && studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />)}

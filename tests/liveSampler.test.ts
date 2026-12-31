@@ -98,4 +98,34 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     expect(sampler.replayCount).toBe(0)
     expect(sampler.loopCount).toBe(0)
   })
+
+  it('supports unlimited simultaneous Box-Select loops and temporary hold-loops (Slice & Brush) with clean clear-all', () => {
+    const { context } = samplerContext()
+    const sampler = new LiveSampler(context)
+    sampler.loadTimeline(sineBuffer(10, 16000, 0.2), 16000, 20000)
+
+    for (let i = 0; i < 12; i++) {
+      const box = sampler.addLoop(11000 + i * 500, 11400 + i * 500, 20000, { lowMidi: 55 + i, highMidi: 59 + i })
+      expect(box).toBeDefined()
+    }
+    expect(sampler.loopCount).toBe(12)
+    expect(sampler.activeState(20100).loops).toHaveLength(12)
+
+    const sliceHold = sampler.startHoldLoop(14000, 14420, 20150, 99)
+    expect(sliceHold).toBeDefined()
+    expect(sampler.activeState(20200).holdLoops).toHaveLength(1)
+    expect(sampler.activeState(20200).holdLoops[0].band).toBeUndefined()
+
+    const brushHold = sampler.startHoldLoop(15000, 15400, 20250, 100, { lowMidi: 62, highMidi: 66 })
+    expect(brushHold?.band).toEqual({ lowMidi: 62, highMidi: 66 })
+    expect(sampler.activeState(20300).holdLoops).toHaveLength(2)
+
+    sampler.stopHoldLoop(99)
+    expect(sampler.activeState(20350).holdLoops).toHaveLength(1)
+
+    sampler.clearLoops()
+    expect(sampler.loopCount).toBe(0)
+    sampler.stopAll()
+    expect(sampler.activeState(20400).holdLoops).toHaveLength(0)
+  })
 })

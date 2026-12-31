@@ -22,10 +22,29 @@ export function TimbreIcon({ timbre, size = 16 }: { timbre: Timbre; size?: numbe
   </svg>
 }
 
-export function AudioBrushIcon({ size = 15 }: { size?: number }) {
+export function SliceToolIcon({ size = 15 }: { size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 12h2m14 0h2M6.5 9v6M10 6.5v11M13.5 9.5v5M17 8v8" />
+    <path d="M7 4v16" />
+    <path d="M11 7.5 19 12l-8 4.5V7.5Z" fill="currentColor" />
   </svg>
+}
+
+export function BrushToolIcon({ size = 15 }: { size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="7.5" strokeDasharray="3.2 2.4" />
+    <circle cx="12" cy="12" r="3" fill="currentColor" />
+  </svg>
+}
+
+export function BoxToolIcon({ size = 15 }: { size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4.5" y="5.5" width="15" height="13" rx="2" strokeDasharray="3.5 2.5" />
+    <path d="M9.5 12h5M12 9.5v5" />
+  </svg>
+}
+
+export function AudioBrushIcon({ size = 15 }: { size?: number }) {
+  return <BrushToolIcon size={size} />
 }
 
 export function MagnetIcon({ size = 14 }: { size?: number }) {

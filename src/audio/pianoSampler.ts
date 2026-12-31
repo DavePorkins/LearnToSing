@@ -39,19 +39,19 @@ export function pickNearestSample<T extends { rootMidi: number }>(midi: number, 
   return best
 }
 
-export const pianoSustainLoopStartSec = 1.25
+export const pianoSustainLoopStartSec = 0.62
 
 /**
- * Compute an adaptive seamless sustain loop window for ANY piano sample length
- * (including shorter upper-register samples like Fs5, C6, and C7!).
+ * Compute an adaptive seamless sustain loop window starting right in the rich singing body
+ * of each piano sample (so held keys stay full, resonant, and singing instead of fading out).
  */
 export function computeSustainLoopWindow(durationSec: number) {
   if (!Number.isFinite(durationSec) || durationSec < 0.65) return undefined
-  const loopStartSec = Math.min(pianoSustainLoopStartSec, Math.max(0.24, durationSec * 0.28))
-  const fadeSec = Math.min(0.42, Math.max(0.14, durationSec * 0.16))
+  const loopStartSec = Math.min(pianoSustainLoopStartSec, Math.max(0.22, durationSec * 0.22))
+  const fadeSec = Math.min(0.40, Math.max(0.16, durationSec * 0.16))
   const remaining = durationSec - loopStartSec - fadeSec - 0.03
   if (remaining < 0.22) return undefined
-  const loopLenSec = Math.min(1.65, remaining)
+  const loopLenSec = Math.min(1.55, remaining)
   return { loopStartSec, loopLenSec, fadeSec }
 }
 
@@ -83,17 +83,18 @@ function buildSustainLoop(context: AudioContext, raw: AudioBuffer): { buffer: Au
   for (let ch = 0; ch < channels; ch++) {
     const src = raw.getChannelData(ch)
     const dst = out.getChannelData(ch)
-    const bodyAt = Math.min(loopStart, Math.round(rate * 0.35))
+    const bodyAt = Math.min(loopStart, Math.round(rate * 0.18))
     const bodyRms = Math.max(1e-4, measureRms(src, bodyAt))
     const startRms = Math.max(1e-4, measureRms(src, loopStart))
     const endRms = Math.max(1e-4, measureRms(src, loopStart + loopLen))
-    // Keep held grand piano notes full & singing even on fast-decaying high strings (C5–C7).
-    const startBoost = Math.min(1.45, Math.max(1, (bodyRms * 0.62) / startRms))
-    const endBoost = Math.min(2.25, Math.max(startBoost, (startRms * startBoost) / endRms))
+    // Keep held grand piano notes full, loud & singing across the entire sustain loop (no rapid drop-off!).
+    const targetLoopRms = bodyRms * 0.84
+    const startBoost = Math.min(2.4, Math.max(1, targetLoopRms / startRms))
+    const endBoost = Math.min(3.6, Math.max(startBoost, targetLoopRms / endRms))
 
     dst.set(src.subarray(0, loopStart))
-    // Smoothly blend into startBoost over the 120 ms leading into the loop start so there is zero step.
-    const preBlend = Math.min(loopStart, Math.round(rate * 0.12))
+    // Smoothly blend into startBoost over the 140 ms leading into the loop start so there is zero step.
+    const preBlend = Math.min(loopStart, Math.round(rate * 0.14))
     for (let i = 0; i < preBlend; i++) {
       const idx = loopStart - preBlend + i
       const u = i / preBlend

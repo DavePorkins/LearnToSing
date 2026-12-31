@@ -8,9 +8,12 @@ import { maxHistorySec } from './spectrogram'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
 
+export type SampleTool = 'slice' | 'brush' | 'box'
+
 interface DragState {
   pointerId: number
   voiceId: number
+  tool: SampleTool
   downAtMs: number
   downX: number
   downY: number
@@ -22,6 +25,8 @@ interface DragState {
   currentY: number
   moved: boolean
   scrubbing: boolean
+  holdLooping: boolean
+  holdTimer?: number
   resize?: { loopId: number; anchorMs: number }
 }
 
@@ -40,14 +45,17 @@ export interface SamplerDrawState {
   scrubTimesMs: number[]
   brushSpot?: { timeMs: number; midi: number; radiusSemitones: number }
   selections: Array<{ startMs: number; endMs: number; band?: FrequencyBand }>
+  holdLoops: Array<{ id: number; startMs: number; endMs: number; playheadMs: number; band?: FrequencyBand }>
   loops: Array<{ id: number; startMs: number; endMs: number; playheadMs: number; band?: FrequencyBand }>
 }
 
 const brushRadiusSemitones = 2.0
 const brushBandFor = (midi: number): FrequencyBand => ({ lowMidi: midi - brushRadiusSemitones, highMidi: midi + brushRadiusSemitones })
+const sliceHoldDelayMs = 220
+const brushHoldDelayMs = 175
 
 export function useLiveSampler(
-  active: boolean,
+  tool: SampleTool | undefined,
   plot: RefObject<LivePlot | undefined>,
   pitchRange: RefObject<PitchView>,
   onPitch: (range: PitchView) => void,
@@ -59,6 +67,7 @@ export function useLiveSampler(
   earliestMsRef: RefObject<number | undefined>,
   snapMidi?: (x: number, rawMidi: number) => number,
 ) {
+  const active = tool !== undefined
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
   const [counts, setCounts] = useState({ replays: 0, loops: 0 })
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
@@ -66,6 +75,16 @@ export function useLiveSampler(
   const dragRef = useRef<DragState | undefined>(undefined)
   const nextVoiceId = useRef(1)
   const lastCaptureAt = useRef(0)
+
+  function cancelDragAudio(drag: DragState | undefined) {
+    if (!drag) return
+    if (drag.holdTimer !== undefined) {
+      window.clearTimeout(drag.holdTimer)
+      drag.holdTimer = undefined
+    }
+    samplerRef.current?.stopReplay(drag.voiceId)
+    samplerRef.current?.stopHoldLoop(drag.voiceId)
+  }
 
   async function ensureSampler() {
     if (samplerRef.current) return samplerRef.current
@@ -85,14 +104,12 @@ export function useLiveSampler(
   }, [studio.settings.referenceVolume])
 
   useEffect(() => {
-    // Switching from Sample -> Synth keeps pinned vocal loops playing so you can jam/harmonize over your own loops!
+    // Switching from Sample -> Synth keeps pinned Box loops playing so you can jam/harmonize over them!
     if (!active) {
       pointersRef.current.clear()
       gestureRef.current = undefined
-      if (dragRef.current) {
-        samplerRef.current?.stopReplay(dragRef.current.voiceId)
-        dragRef.current = undefined
-      }
+      cancelDragAudio(dragRef.current)
+      dragRef.current = undefined
     }
   }, [active])
 
@@ -103,6 +120,7 @@ export function useLiveSampler(
     document.addEventListener('visibilitychange', stopOnHide)
     return () => {
       document.removeEventListener('visibilitychange', stopOnHide)
+      cancelDragAudio(dragRef.current)
       samplerRef.current?.stopAll()
     }
   }, [])
@@ -131,8 +149,7 @@ export function useLiveSampler(
   }
 
   function bandForDrag(drag: DragState): FrequencyBand {
-    // Even a quick tap or horizontal stroke isolates a crisp ±2 st "brush" spotlight around the touched pitch!
-    if (Math.abs(drag.currentY - drag.downY) < 18) {
+    if (Math.abs(drag.currentY - drag.downY) < 16) {
       return brushBandFor((drag.downMidi + drag.currentMidi) / 2)
     }
     const lo = Math.min(drag.downMidi, drag.currentMidi)
@@ -193,7 +210,7 @@ export function useLiveSampler(
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
-    if (!active || event.button !== 0) return
+    if (!tool || event.button !== 0) return
     const bounds = plot.current
     if (!bounds) return
     const rect = event.currentTarget.getBoundingClientRect()
@@ -207,10 +224,8 @@ export function useLiveSampler(
 
     // Second finger on canvas: immediately switch into buttery 2-finger Timeline Zoom & Pan!
     if (pointersRef.current.size === 2) {
-      if (dragRef.current) {
-        samplerRef.current?.stopReplay(dragRef.current.voiceId)
-        dragRef.current = undefined
-      }
+      cancelDragAudio(dragRef.current)
+      dragRef.current = undefined
       const [a, b] = Array.from(pointersRef.current.values())
       const nowMs = performance.now()
       const anchorY = Math.max(0, Math.min(1, (bounds.bottom - (a.y + b.y) / 2) / Math.max(1, bounds.bottom - bounds.top)))
@@ -231,7 +246,7 @@ export function useLiveSampler(
     const downTimeMs = timeFromX(x, bounds, nowMs)
     const downMidi = midiFromY(x, y, bounds)
 
-    if (!hold) {
+    if (tool === 'slice') {
       const hitReplay = hitTestReplay(x, bounds, nowMs)
       if (hitReplay !== undefined) {
         samplerRef.current?.stopReplay(hitReplay)
@@ -239,7 +254,7 @@ export function useLiveSampler(
       }
     }
 
-    if (hold) {
+    if (tool === 'box') {
       const hit = hitTestLoop(x, y, bounds, nowMs)
       if (hit?.kind === 'delete') {
         samplerRef.current?.removeLoop(hit.loop.id)
@@ -250,6 +265,7 @@ export function useLiveSampler(
         dragRef.current = {
           pointerId: event.pointerId,
           voiceId: nextVoiceId.current++,
+          tool,
           downAtMs: nowMs,
           downX: x,
           downY: y,
@@ -261,6 +277,7 @@ export function useLiveSampler(
           currentY: y,
           moved: false,
           scrubbing: false,
+          holdLooping: false,
           resize: { loopId: hit.loop.id, anchorMs },
         }
         return
@@ -270,6 +287,7 @@ export function useLiveSampler(
     const drag: DragState = {
       pointerId: event.pointerId,
       voiceId: nextVoiceId.current++,
+      tool,
       downAtMs: nowMs,
       downX: x,
       downY: y,
@@ -281,6 +299,7 @@ export function useLiveSampler(
       currentY: y,
       moved: false,
       scrubbing: false,
+      holdLooping: false,
     }
     dragRef.current = drag
     const existing = samplerRef.current?.currentTimeline
@@ -293,7 +312,6 @@ export function useLiveSampler(
       if (!sampler) return
       if (studio.mic === 'on' && shouldRefresh) {
         lastCaptureAt.current = performance.now()
-        // Fetch only the history window needed (minimum 35 s for fast taps, scaling smoothly up to full 300 s when scrolled deep!).
         const backSec = Math.max(35, (nowMs - drag.downTimeMs) / 1000 + studio.timeSpanSec + 15)
         try {
           const snap = await studio.engine.snapshot(Math.min(maxHistorySec, Math.ceil(backSec)))
@@ -305,12 +323,41 @@ export function useLiveSampler(
       if (!sampler.currentTimeline) return
       if (gestureRef.current) return
       const stillDown = dragRef.current === drag
-      const spotBand = brushBandFor(drag.downMidi)
-      if (!hold && stillDown && !drag.scrubbing) {
-        // Immediate "Spektrum-Pinsel" spotlight replay centered right under the finger!
-        sampler.playReplay(Math.max(0, drag.downTimeMs - 90), performance.now(), drag.voiceId, 2.2, spotBand)
-      } else if (!hold && !stillDown && performance.now() - drag.downAtMs < 240) {
-        sampler.playReplay(Math.max(0, drag.downTimeMs - 90), performance.now(), drag.voiceId, 1.4, spotBand)
+
+      if (drag.tool === 'slice') {
+        // Quick tap plays a crisp full-spectrum excerpt; holding transitions seamlessly into a continuous slice loop!
+        if (stillDown && !drag.scrubbing) {
+          sampler.playReplay(Math.max(0, drag.downTimeMs - 70), performance.now(), drag.voiceId, 1.65)
+          const elapsed = performance.now() - drag.downAtMs
+          const waitMs = Math.max(0, sliceHoldDelayMs - elapsed)
+          drag.holdTimer = window.setTimeout(() => {
+            drag.holdTimer = undefined
+            if (dragRef.current !== drag || drag.moved || drag.scrubbing || !sampler.currentTimeline) return
+            drag.holdLooping = true
+            sampler.stopReplay(drag.voiceId)
+            sampler.startHoldLoop(drag.downTimeMs - 140, drag.downTimeMs + 280, performance.now(), drag.voiceId)
+          }, waitMs)
+        } else if (!stillDown && performance.now() - drag.downAtMs < 280) {
+          sampler.playReplay(Math.max(0, drag.downTimeMs - 70), performance.now(), drag.voiceId, 1.5)
+        }
+        return
+      }
+
+      if (drag.tool === 'brush') {
+        // Selective Brush: active ONLY while holding & gliding — isolates that exact (time, freq) spot!
+        if (stillDown && !drag.scrubbing) {
+          const spotBand = brushBandFor(drag.downMidi)
+          sampler.playReplay(Math.max(0, drag.downTimeMs - 80), performance.now(), drag.voiceId, 1.8, spotBand)
+          const elapsed = performance.now() - drag.downAtMs
+          const waitMs = Math.max(0, brushHoldDelayMs - elapsed)
+          drag.holdTimer = window.setTimeout(() => {
+            drag.holdTimer = undefined
+            if (dragRef.current !== drag || drag.moved || drag.scrubbing || !sampler.currentTimeline) return
+            drag.holdLooping = true
+            sampler.stopReplay(drag.voiceId)
+            sampler.startHoldLoop(drag.downTimeMs - 160, drag.downTimeMs + 240, performance.now(), drag.voiceId, spotBand)
+          }, waitMs)
+        }
       }
     })()
   }
@@ -364,15 +411,21 @@ export function useLiveSampler(
     drag.currentY = y
     drag.lastX = x
 
-    if (!hold && drag.moved) {
+    if ((drag.tool === 'slice' || drag.tool === 'brush') && drag.moved) {
       const sampler = samplerRef.current
+      if (drag.holdTimer !== undefined) {
+        window.clearTimeout(drag.holdTimer)
+        drag.holdTimer = undefined
+      }
       if (sampler?.currentTimeline) {
         if (!drag.scrubbing) {
           drag.scrubbing = true
+          drag.holdLooping = false
           sampler.stopReplay(drag.voiceId)
+          sampler.stopHoldLoop(drag.voiceId)
         }
-        // Live "Spektrum-Pinsel": sweep both time and bandpass pitch right under the finger!
-        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, drag.voiceId, brushBandFor(drag.currentMidi))
+        const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
+        sampler.scrubAt(drag.currentTimeMs, dx < 0 ? -1 : 1, nowMs, drag.voiceId, band)
       }
     }
   }
@@ -383,13 +436,19 @@ export function useLiveSampler(
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
     dragRef.current = undefined
+    if (drag.holdTimer !== undefined) {
+      window.clearTimeout(drag.holdTimer)
+      drag.holdTimer = undefined
+    }
     const sampler = samplerRef.current
     if (!sampler || cancelled) {
       sampler?.stopReplay(drag.voiceId)
+      sampler?.stopHoldLoop(drag.voiceId)
       return
     }
     const nowMs = performance.now()
-    if (hold) {
+
+    if (drag.tool === 'box') {
       if (!sampler.currentTimeline) return
       if (drag.resize) {
         if (!drag.moved) sampler.removeLoop(drag.resize.loopId)
@@ -397,32 +456,48 @@ export function useLiveSampler(
       } else if (drag.moved) {
         sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs, bandForDrag(drag))
       } else {
-        // Single tap with Hold ON pins an instant brush-isolated spotlight loop right on that spot!
         sampler.addLoop(drag.downTimeMs - 200, drag.downTimeMs + 220, nowMs, brushBandFor(drag.downMidi))
       }
       return
     }
-    const quickTap = !drag.moved && !drag.scrubbing && (nowMs - drag.downAtMs) < 220
-    if (!quickTap) sampler.stopReplay(drag.voiceId)
+
+    if (drag.tool === 'slice') {
+      const quickTap = !drag.moved && !drag.scrubbing && !drag.holdLooping && (nowMs - drag.downAtMs) < sliceHoldDelayMs
+      if (quickTap) return // Let the short excerpt finish playing cleanly!
+      sampler.stopReplay(drag.voiceId)
+      sampler.stopHoldLoop(drag.voiceId)
+      if (hold && drag.holdLooping && sampler.currentTimeline) {
+        sampler.addLoop(drag.downTimeMs - 140, drag.downTimeMs + 280, nowMs)
+      }
+      return
+    }
+
+    // Selective Brush: immediately stop when finger lifts (unless Hold is explicitly active to pin the spotlight).
+    sampler.stopReplay(drag.voiceId)
+    sampler.stopHoldLoop(drag.voiceId)
+    if (hold && !drag.scrubbing && sampler.currentTimeline) {
+      sampler.addLoop(drag.downTimeMs - 160, drag.downTimeMs + 240, nowMs, brushBandFor(drag.downMidi))
+    }
   }
 
   function drawState(nowMs: number): SamplerDrawState {
-    const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], activeReplays: [], loops: [] }
+    const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], activeReplays: [], holdLoops: [], loops: [] }
     const drag = dragRef.current
-    const activeBrush = drag && !hold
+    const activeBrush = drag && drag.tool === 'brush'
       ? { timeMs: drag.currentTimeMs, midi: drag.currentMidi, radiusSemitones: brushRadiusSemitones }
       : undefined
     return {
       replayTimesMs: state.replayTimesMs,
       scrubTimesMs: drag?.scrubbing ? [drag.currentTimeMs] : [],
       brushSpot: activeBrush,
-      selections: drag && hold && drag.moved
+      selections: drag && drag.tool === 'box' && drag.moved
         ? [{
           startMs: Math.min(drag.downTimeMs, drag.currentTimeMs),
           endMs: Math.max(drag.downTimeMs, drag.currentTimeMs),
           band: bandForDrag(drag),
         }]
         : [],
+      holdLoops: state.holdLoops,
       loops: state.loops,
     }
   }
@@ -435,6 +510,7 @@ export function useLiveSampler(
     stopAll: () => {
       pointersRef.current.clear()
       gestureRef.current = undefined
+      cancelDragAudio(dragRef.current)
       dragRef.current = undefined
       samplerRef.current?.stopAll()
     },

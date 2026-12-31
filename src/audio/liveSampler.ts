@@ -6,8 +6,7 @@ import { midiToHz } from './pitchMath'
  * 2D Time × Frequency bandpass isolation (listen to specific overtones or pitch bands!).
  */
 
-const maxLoops = 6
-const maxReplays = 6
+const maxReplays = 12
 const maxMakeupGain = 6.3 // +16 dB for quiet acoustic captures
 const targetPeak = 0.72
 const loopFadeSec = 0.028
@@ -100,6 +99,7 @@ export class LiveSampler {
   private readonly scrubFilter: BiquadFilterNode
   private timeline?: CapturedTimeline
   private readonly replays = new Map<number, PlayingReplay>()
+  private readonly holdLoops = new Map<number, PlayingLoop>()
   private readonly loops = new Map<number, PlayingLoop>()
   private readonly lastScrubByPointer = new Map<number, number>()
   private nextLoopId = 1
@@ -127,7 +127,7 @@ export class LiveSampler {
   }
 
   private notifyCounts() {
-    this.onCountChange?.({ replays: this.replays.size, loops: this.loops.size })
+    this.onCountChange?.({ replays: this.replays.size + this.holdLoops.size, loops: this.loops.size })
   }
 
   setVolume(volume: number) {
@@ -191,11 +191,14 @@ export class LiveSampler {
   }
 
   private rebalanceVoices() {
-    const total = this.replays.size + this.loops.size
+    const total = this.replays.size + this.holdLoops.size + this.loops.size
     const scale = 1 / Math.sqrt(Math.max(1, total))
     const now = this.context.currentTime
     for (const replay of this.replays.values()) {
       replay.gain.gain.setTargetAtTime(replay.baseGain * scale, now, 0.02)
+    }
+    for (const loop of this.holdLoops.values()) {
+      loop.gain.gain.setTargetAtTime(loop.baseGain * scale, now, 0.02)
     }
     for (const loop of this.loops.values()) {
       loop.gain.gain.setTargetAtTime(loop.baseGain * scale, now, 0.025)
@@ -315,10 +318,80 @@ export class LiveSampler {
     this.notifyCounts()
   }
 
-  /** Pin a seamless crossfaded live loop of `[startMs, endMs]`, optionally isolated to a 2D frequency band! */
+  /** Start a temporary continuous crossfaded loop while the user holds down (Slice or selective Brush). */
+  startHoldLoop(startMs: number, endMs: number, nowMs: number, id = 0, band?: FrequencyBand): ActiveLoop | undefined {
+    const timeline = this.timeline
+    if (!timeline || timeline.samples.length < 256) return
+    this.stopHoldLoop(id)
+    const loMs = Math.min(startMs, endMs)
+    const hiMs = Math.max(startMs, endMs)
+    const minSamples = Math.round(0.08 * timeline.sampleRate)
+    const maxSamples = Math.round(6.0 * timeline.sampleRate)
+
+    let startIdx = this.sampleIndexAt(loMs, timeline)
+    let endIdx = this.sampleIndexAt(hiMs, timeline)
+    if (endIdx - startIdx < minSamples) {
+      const half = Math.round(0.16 * timeline.sampleRate)
+      startIdx = Math.max(0, startIdx - half)
+      endIdx = Math.min(timeline.samples.length, startIdx + half * 2)
+    }
+    if (endIdx - startIdx > maxSamples) endIdx = startIdx + maxSamples
+    if (endIdx - startIdx < minSamples) return
+
+    const fadeSamples = Math.min(Math.round(loopFadeSec * timeline.sampleRate), Math.floor((endIdx - startIdx) / 4))
+    const looped = extractCrossfadedLoop(timeline.samples, startIdx, endIdx, fadeSamples)
+    const buffer = this.context.createBuffer(1, looped.length, timeline.sampleRate)
+    buffer.getChannelData(0).set(looped)
+
+    const source = this.context.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    const gain = this.context.createGain()
+    const { filters, makeup } = this.connectThroughBand(source, gain, band)
+    const baseGain = Math.min(maxMakeupGain, computeSampleGain(looped) * makeup)
+    const now = this.context.currentTime
+    gain.gain.setValueAtTime(0, now)
+    gain.connect(this.master)
+
+    const actualStartMs = timeline.capturedAtMs - ((timeline.samples.length - startIdx) / timeline.sampleRate) * 1000
+    const durationMs = (looped.length / timeline.sampleRate) * 1000
+    const actualEndMs = actualStartMs + durationMs
+    const entry: PlayingLoop = {
+      id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs: nowMs, band,
+      source, gain, filters, baseGain,
+    }
+    this.holdLoops.set(id, entry)
+    this.rebalanceVoices()
+    this.notifyCounts()
+    source.start(now)
+    return { id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs: nowMs, band }
+  }
+
+  stopHoldLoop(id?: number) {
+    if (id === undefined) {
+      for (const key of Array.from(this.holdLoops.keys())) this.stopHoldLoop(key)
+      return
+    }
+    const loop = this.holdLoops.get(id)
+    if (!loop) return
+    this.holdLoops.delete(id)
+    const now = this.context.currentTime
+    loop.gain.gain.cancelScheduledValues(now)
+    loop.gain.gain.setTargetAtTime(0, now, 0.014)
+    loop.source.onended = () => {
+      loop.source.disconnect()
+      for (const f of loop.filters) f.disconnect()
+      loop.gain.disconnect()
+    }
+    try { loop.source.stop(now + 0.055) } catch { /* already stopped */ }
+    this.rebalanceVoices()
+    this.notifyCounts()
+  }
+
+  /** Pin a seamless crossfaded live loop of `[startMs, endMs]`, optionally isolated to a 2D frequency band (unlimited count!). */
   addLoop(startMs: number, endMs: number, nowMs: number, band?: FrequencyBand): ActiveLoop | undefined {
     const timeline = this.timeline
-    if (!timeline || timeline.samples.length < 256 || this.loops.size >= maxLoops) return
+    if (!timeline || timeline.samples.length < 256) return
     const loMs = Math.min(startMs, endMs)
     const hiMs = Math.max(startMs, endMs)
     const minSamples = Math.round(0.08 * timeline.sampleRate)
@@ -396,6 +469,7 @@ export class LiveSampler {
 
   stopAll() {
     this.stopReplay()
+    this.stopHoldLoop()
     this.clearLoops()
   }
 
@@ -407,10 +481,12 @@ export class LiveSampler {
       const pos = replay.meta.startMs + elapsed
       if (pos <= replay.meta.endMs) activeReplays.push({ id: replay.meta.id, timeMs: pos, band: replay.meta.band })
     }
-    const loops = Array.from(this.loops.values()).map(loop => {
+    const mapLoop = (loop: PlayingLoop) => {
       const phase = loop.durationMs > 0 ? ((nowMs - loop.startedAtMs) % loop.durationMs + loop.durationMs) % loop.durationMs : 0
       return { id: loop.id, startMs: loop.startMs, endMs: loop.endMs, playheadMs: loop.startMs + phase, band: loop.band }
-    })
-    return { replayTimesMs: activeReplays.map(r => r.timeMs), activeReplays, loops }
+    }
+    const holdLoops = Array.from(this.holdLoops.values(), mapLoop)
+    const loops = Array.from(this.loops.values(), mapLoop)
+    return { replayTimesMs: activeReplays.map(r => r.timeMs), activeReplays, holdLoops, loops }
   }
 }
