@@ -49,8 +49,8 @@ describe('offline clip analysis', () => {
     })
     expect(result.keys.some(key => key.rootMidi % 12 === 0 && key.kind === 'major')).toBe(true)
     expect(result.columns).toBe(100)
-    expect(result.rows).toBe(433)
-    expect(result.spectrogram.length).toBe(100 * 433)
+    expect(result.rows).toBe(649)
+    expect(result.spectrogram.length).toBe(100 * 649)
   })
 
   it.each([48, 53, 55])('keeps harmony %i across the changing lead', harmony => {

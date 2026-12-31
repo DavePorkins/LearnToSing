@@ -155,3 +155,8 @@
 
 ### Reines Spektrum — Zen- / Kinder-Vollbildmodus (v2.42)
 - **`PLT-12` Zen-Modus (`Reines Spektrum`)**: 1-Tipp-Minimal-Vollbildmodus ohne Header, Tabs, horizontale Notenlinien, Achsenbeschriftung, Zielbalken oder Ton-Spur-Overlays — 100 % randloses HD-Spektrogramm zum freien Staunen & Ausprobieren (z. B. auch für Kinder). Unsichtbare Rand-Zoom-Zonen (rechter Rand = Tonhöhen-Pan/Zoom, unterer Rand = Zeitzoom/Scroll) bleiben aktiv. Optionales Klavier über dezente Eck-Taste zuschaltbar (automatisch ohne `Halten`/Akkordleiste, sodass keine Töne versehentlich hängen bleiben).
+
+### 5-Minuten-Live-Puffer, 6-Zeilen-HD-Spektrogramm & Werkzeug-Entkopplung (v2.45)
+- **`AUD-23` 5-Minuten-Ringpuffer (300 s)**: `pitchWorklet.ts` nutzt allokationsfreies `Int16Array` (28,8 MB bei 48 kHz) + `LiveSpectrogram` kachelt lazy in 2048-px-GPU-Kacheln (8 Kacheln max.) + `useLiveSampler` lädt adaptiv nur den benötigten Zeitbereich (35–300 s).
+- **`ANA-15` 6 Zeilen/Halbton (649 Zeilen) & Theme-harmonische Light-Mode-Paletten**: `spectrumPalette(mode, palette)` erzeugt für jedes der 8 Farbschemata eine eigene, nicht überbelichtete Ink-on-Paper-Palette (`alphaGamma = 1,68`) mit `imageSmoothingQuality = 'high'`.
+- **Werkzeug-UX & Bugfixes**: Zen-Ende belässt Browser-Vollbild aktiv; eigenständige Werkzeuge (`Pinsel/Synth`, `Halten`, `Klavier`) direkt in der Zen-Kapsel & bei zugeklapptem Klavier; hauchfeine rechte Rand-Klammer statt breitem Balken; Mikrofon startet nach Rückkehr aus der Aufnahme-Analyse automatisch wieder; kompaktere Clip-Studio-Kopfzeile ohne `(KI)`-Suffix (`Mehrstimmig` als Standard).

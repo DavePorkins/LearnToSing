@@ -16,8 +16,8 @@ const tileWidth = 2048
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
 
 // Tile long imports so no texture exceeds a mobile browser's canvas width.
-function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode: ResolvedMode) {
-  const palette = new Uint32Array(spectrumPalette(mode).buffer)
+function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode: ResolvedMode, palette: Studio['settings']['palette']) {
+  const ramp = new Uint32Array(spectrumPalette(mode, palette).buffer)
   const tiles: HTMLCanvasElement[] = []
   for (let start = 0; start < columns; start += tileWidth) {
     const tile = document.createElement('canvas')
@@ -28,7 +28,7 @@ function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode
     const image = context.createImageData(tile.width, rows)
     const pixels = new Uint32Array(image.data.buffer)
     for (let x = 0; x < tile.width; x++) {
-      for (let y = 0; y < rows; y++) pixels[y * tile.width + x] = palette[spectrogram[(start + x) * rows + y]]
+      for (let y = 0; y < rows; y++) pixels[y * tile.width + x] = ramp[spectrogram[(start + x) * rows + y]]
     }
     context.putImageData(image, 0, 0)
     tiles.push(tile)
@@ -117,7 +117,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
   useEffect(() => () => { if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current) }, [])
   const autoRange = useMemo(() => clipRange(notes), [notes])
   const range = manualRange ?? autoRange
-  const tiles = useMemo(() => paintSpectrum(result, resolvedMode), [result, resolvedMode])
+  const tiles = useMemo(() => paintSpectrum(result, resolvedMode, studio.settings.palette), [result, resolvedMode, studio.settings.palette])
   const { width, height } = size
   const duration = result.durationSec
   const scale = Math.max(1, width - left) / span
@@ -189,6 +189,8 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
     ctx.beginPath()
     ctx.rect(left, 0, width - left, height - 14)
     ctx.clip()
+    ctx.imageSmoothingEnabled = true
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high'
     tiles.forEach((tile, i) => {
       const x = xAt(i * tileWidth * clipHopSec)
       const w = tile.width * clipHopSec * scale

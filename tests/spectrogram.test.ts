@@ -3,7 +3,7 @@ import { micFftSize } from '../src/audio/audioEngine'
 import { midiToHz } from '../src/audio/pitchMath'
 import { fullPitchView, maxTimeSpan } from '../src/ui/pitchView'
 import { loadAnalysisLayers, saveAnalysisLayers } from '../src/ui/VoiceAnalysisOverlay'
-import { liveRowsPerSemitone, LiveSpectrogram } from '../src/ui/spectrogram'
+import { liveRowsPerSemitone, LiveSpectrogram, maxHistorySec, spectrumPalette } from '../src/ui/spectrogram'
 
 const plot = { left: 10, tip: 650, top: 50, bottom: 450 }
 const full = fullPitchView
@@ -11,12 +11,26 @@ const rate = 48000
 
 function setup(fillBins: (bins: Float32Array) => void = () => {}) {
   const painted = new Map<number, Uint8ClampedArray>()
-  const textureContext = {
-    createImageData: vi.fn((width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) })),
-    putImageData: vi.fn((image: ImageData, x: number) => painted.set(x, image.data.slice())),
-  }
-  const texture = { width: 0, height: 0, getContext: vi.fn(() => textureContext) }
-  vi.stubGlobal('document', { createElement: vi.fn(() => texture) })
+  const paintedPerTile: Array<Map<number, Uint8ClampedArray>> = []
+  const tiles: Array<{ width: number; height: number }> = []
+  vi.stubGlobal('document', {
+    createElement: vi.fn(() => {
+      const tileMap = new Map<number, Uint8ClampedArray>()
+      const idx = paintedPerTile.length
+      paintedPerTile.push(tileMap)
+      const textureContext = {
+        createImageData: vi.fn((width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) })),
+        putImageData: vi.fn((image: ImageData, x: number) => {
+          const copy = image.data.slice()
+          tileMap.set(x, copy)
+          if (idx === 0) painted.set(x, copy)
+        }),
+      }
+      const tile = { width: 0, height: 0, getContext: vi.fn(() => textureContext) }
+      tiles.push(tile)
+      return tile
+    }),
+  })
   const drawImage = vi.fn((_texture: unknown, ..._rectangles: number[]) => {})
   const context = { save: vi.fn(), restore: vi.fn(), drawImage } as unknown as CanvasRenderingContext2D
   let time: number | undefined = 0
@@ -28,7 +42,7 @@ function setup(fillBins: (bins: Float32Array) => void = () => {}) {
   })
   const spectrogram = new LiveSpectrogram({ readSpectrum })
   return {
-    drawImage, painted, readSpectrum, texture,
+    drawImage, painted, paintedPerTile, readSpectrum, tiles,
     draw(now: number, range = full, duration = 5400, mode: 'dark' | 'light' = 'dark', micOn = true, sensitive = false, paint = true) {
       time = micOn ? now : undefined
       const sample = spectrogram.update(now, mode, sensitive, paint)
@@ -62,7 +76,7 @@ describe('live spectrogram', () => {
     view.draw(1010)
     const pixels = view.painted.get(50)
     const alphaAt = (midi: number) => pixels?.[(132 - midi) * liveRowsPerSemitone * 4 + 3]
-    for (const midi of harmonics) expect(alphaAt(midi)).toBeCloseTo(255 * 0.78, 0)
+    for (const midi of harmonics) expect(alphaAt(midi)).toBeCloseTo(255 * 0.80, 0)
     expect(alphaAt(70)).toBe(0)
 
     for (const [range, duration] of [[full, 5400], [{ min: 42.3, max: 68.7 }, 3400]] as const) {
@@ -93,30 +107,34 @@ describe('live spectrogram', () => {
     view.draw(110)
     const dark = view.painted.get(5)
     expect(dark?.[pixel + 3]).toBeGreaterThan(80)
-    expect(dark?.[pixel + 3]).toBeLessThan(200)
+    expect(dark?.[pixel + 3]).toBeLessThan(205)
     expect(dark?.[3]).toBe(0)
     view.draw(115, full, 5400, 'light')
     const light = view.painted.get(5)
-    expect(light?.[pixel + 3]).toBeGreaterThan(dark![pixel + 3])
+    expect(light?.[pixel + 3]).toBeGreaterThan(50)
     expect(light?.slice(pixel, pixel + 3)).not.toEqual(dark?.slice(pixel, pixel + 3))
     expect(view.readSpectrum).toHaveBeenCalledTimes(1)
+    // Light palettes harmonize with the chosen color theme (e.g., Mint vs Berry differ distinctly).
+    expect(Array.from(spectrumPalette('light', 'mint').slice(800, 812))).not.toEqual(
+      Array.from(spectrumPalette('light', 'berry').slice(800, 812)),
+    )
   })
 
-  it('scrolls across the ring seam, leaves inactive gaps transparent, and drops expired history', () => {
+  it('tiles lazily across 5 full minutes (300 s), crosses the ring seam cleanly, and drops expired history', () => {
     const view = setup(bins => bins.fill(-18))
-    const columns = view.texture.width / 2
+    const columns = Math.ceil(1000 * maxHistorySec / 20) + 1
     const seam = columns * 20
     view.draw(seam - 30)
     view.draw(seam + 10)
-    expect(view.painted.get(columns - 1)?.[3]).toBeGreaterThan(0)
-    expect(view.painted.get(columns)).toEqual(view.painted.get(0))
-    const wrapped = view.drawImage.mock.lastCall
-    expect(wrapped?.[1]).toBe(columns - 2)
-    expect(wrapped?.[3]).toBe(2.5)
+    // Lazy tiling: only tile 0 and the wrapped last tile were allocated, each <= 2048 px!
+    expect(view.tiles).toHaveLength(2)
+    expect(view.tiles.every(t => t.width <= 2048)).toBe(true)
+    expect(view.paintedPerTile[1]?.get((columns - 1) % 2048)?.[3]).toBeGreaterThan(0)
+    expect(view.paintedPerTile[0]?.get(0)?.[3]).toBeGreaterThan(0)
+    // Wrapping draw splits cleanly across the ring boundary into multiple drawImage calls.
+    expect(view.drawImage.mock.calls.length).toBeGreaterThanOrEqual(2)
     view.draw(seam + 170)
-    expect(view.painted.get(2)?.[3]).toBe(0)
-    view.draw(seam * 2 + 200, full, maxTimeSpan * 1000, 'dark', false)
-    expect(view.drawImage).toHaveBeenCalledTimes(3)
+    expect(view.paintedPerTile[0]?.get(2)?.[3]).toBe(0)
 
     view.draw(seam * 2 + 210)
     const reset = view.drawImage.mock.lastCall

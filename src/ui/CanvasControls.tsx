@@ -7,11 +7,12 @@ export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
 export function CanvasControls({
   studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode,
-  pianoSnap = false, onTogglePianoSnap, clearCount = 0, onClearPinned,
+  pianoSnap = false, onTogglePianoSnap, padHold = false, onTogglePadHold, clearCount = 0, onClearPinned,
 }: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
   sampleMode: boolean; onToggleSampleMode: () => void
   pianoSnap?: boolean; onTogglePianoSnap?: () => void
+  padHold?: boolean; onTogglePadHold?: () => void
   clearCount?: number; onClearPinned?: () => void
   toolbar: RefObject<HTMLDivElement | null>; importBusy: boolean; onImport: (file: File) => void
 }) {
@@ -45,13 +46,20 @@ export function CanvasControls({
         </svg>
       </button>
     </div>
+    {!pianoOpen && onTogglePadHold && <button type="button" className="studio-pill hold-tool-pill"
+      aria-pressed={padHold} aria-label={t.holdNote} title={t.holdNote}
+      onClick={onTogglePadHold}>{t.holdShort}</button>}
     {!sampleMode && onTogglePianoSnap && <button type="button" className="studio-pill snap-toggle-pill"
       aria-pressed={pianoSnap}
       aria-label={t.livePianoSnapToggle(pianoSnap)}
       title={t.livePianoSnapToggle(pianoSnap)}
       onClick={onTogglePianoSnap}>
-      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="7" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" /><circle cx="12" cy="12" r="2" fill="currentColor" />
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <g transform="rotate(-45 12 12)">
+          <path d="M7 5v7a5 5 0 0 0 10 0V5" />
+          <path d="M7 5h3v3.5H7zM14 5h3v3.5h-3z" fill="currentColor" />
+        </g>
+        <circle cx="18.5" cy="6" r="1.4" fill="currentColor" stroke="none" />
       </svg>
       <span>Snap</span>
     </button>}

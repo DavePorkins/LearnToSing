@@ -281,15 +281,20 @@ export function useLiveSampler(
       scrubbing: false,
     }
     dragRef.current = drag
-    const shouldRefresh = nowMs - lastCaptureAt.current > 220
+    const existing = samplerRef.current?.currentTimeline
+    const existingStartMs = existing ? existing.capturedAtMs - (existing.samples.length / existing.sampleRate) * 1000 : Infinity
+    const needsOlder = drag.downTimeMs < existingStartMs + 250
+    const shouldRefresh = !existing || needsOlder || nowMs - lastCaptureAt.current > 900
 
     void (async () => {
       const sampler = await ensureSampler()
       if (!sampler) return
-      if (studio.mic === 'on' && (shouldRefresh || !sampler.currentTimeline)) {
+      if (studio.mic === 'on' && shouldRefresh) {
         lastCaptureAt.current = performance.now()
+        // Fetch only the history window needed (minimum 35 s for fast taps, scaling smoothly up to full 300 s when scrolled deep!).
+        const backSec = Math.max(35, (nowMs - drag.downTimeMs) / 1000 + studio.timeSpanSec + 15)
         try {
-          const snap = await studio.engine.snapshot(maxHistorySec)
+          const snap = await studio.engine.snapshot(Math.min(maxHistorySec, Math.ceil(backSec)))
           sampler.loadTimeline(snap.samples, snap.sampleRate, performance.now())
         } catch {
           // Keep existing timeline if mic paused.

@@ -701,18 +701,19 @@ main > .notice {
 
 /* Offline clip studio */
 .clip-studio {
-  display: flex; flex-direction: column; height: 100%; overflow-y: auto;
+  display: flex; flex-direction: column; height: 100%; overflow-y: auto; gap: 0;
   container: clip / inline-size;
-  padding-top: 2px; padding-bottom: max(6px, env(safe-area-inset-bottom));
+  padding-top: 0; padding-bottom: max(6px, env(safe-area-inset-bottom));
 }
 .clip-studio > * { flex-shrink: 0; min-width: 0; }
 .clip-heading, .clip-tools, .clip-group, .clip-edit {
-  display: flex; align-items: center; gap: 4px; font-size: .78rem;
+  display: flex; align-items: center; gap: 3px; font-size: .76rem;
 }
-.clip-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-heading { min-height: 36px; margin-block: -3px; }
+.clip-heading strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
 .clip-keys {
-  max-width: 65%; padding: 5px 9px; border-radius: 14px; color: var(--accent);
-  background: var(--lilac); font-weight: 650; text-align: center;
+  padding: 3px 7px; border-radius: 10px; color: var(--accent);
+  background: var(--lilac); font-weight: 650; font-size: .72rem; white-space: nowrap;
 }
 .clip-canvas { flex: 1 0 195px; }
 .clip-canvas canvas { touch-action: none; cursor: grab; }
@@ -809,16 +810,19 @@ main > .notice {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .78rem;
 }
 .clip-ab-bar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px;
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 3px;
+  overflow-x: auto; scrollbar-width: none; margin-block: -4px 0;
 }
+.clip-ab-bar::-webkit-scrollbar { display: none; }
 .clip-ab-control > button, .clip-touch-control > button {
-  width: auto; min-width: 44px; padding-inline: .6rem; font-size: .75rem; white-space: nowrap;
+  width: auto; min-width: 40px; padding-inline: .52rem; font-size: .73rem; white-space: nowrap;
 }
 .clip-metadata .clip-keys { max-width: 100%; }
 .clip-tempo {
-  padding: 5px 9px; border-radius: 14px; white-space: nowrap; color: var(--text);
-  background: var(--lilac); font-weight: 650; font-variant-numeric: tabular-nums;
+  padding: 3px 7px; border-radius: 10px; white-space: nowrap; color: var(--text);
+  background: var(--lilac); font-weight: 650; font-size: .72rem; font-variant-numeric: tabular-nums;
 }
+.clip-analysis-mode { flex: none; padding-inline: .52rem; font-size: .73rem; }
 .clip-analysis-mode, .clip-pitch-fit { min-width: 44px; min-height: 44px; }
 .clip-analysis-mode[aria-busy="true"] { border-color: var(--accent); }
 .clip-canvas .clip-pitch-fit {
@@ -856,8 +860,9 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .app-shell.app-zen .keyboard { border-radius: 0; }
 .zen-corner-controls {
   position: absolute; z-index: 4; top: max(6px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
-  display: flex; align-items: center;
+  display: flex; align-items: center; gap: 4px;
 }
+.zen-clear-pill { opacity: .82; }
 .zen-capsule { opacity: .54; transition: opacity .18s ease; }
 .zen-capsule:hover, .zen-capsule:focus-within { opacity: .94; }
 .zen-capsule::before {
@@ -866,8 +871,9 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   background: color-mix(in srgb, var(--surface) 58%, transparent);
   backdrop-filter: blur(8px);
 }
-.zen-capsule > button { width: 40px; min-width: 40px; height: 44px; }
+.zen-capsule > button { width: 38px; min-width: 38px; height: 44px; }
 .zen-capsule > button::before { inset: 10px 2px; }
+.hold-tool-pill { padding-inline: .52rem; font-size: .72rem; }
 .fullscreen-button, .zen-button { flex: 0 0 44px; }
 .fullscreen-button[aria-pressed="true"] {
   border-color: transparent; background: transparent; color: var(--accent);

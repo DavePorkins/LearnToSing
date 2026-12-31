@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { estimateClipKeys, isClipNoteSounding } from '../audio/clipAnalysis'
 import type { ClipKey, ClipNote } from '../audio/clipAnalysis'
 import { ClipPlayer, monoPcm, setLoopPoint } from '../audio/clipPlayer'
@@ -86,40 +87,41 @@ export function ClipStudio({ studio, session, blocked, onLive }: Props) {
     <div className="clip-heading">
       <button type="button" className="studio-pill" onClick={onLive}>{t.backLive}</button>
       <strong title={session.label}>{session.label}</strong>
-      {result && <button type="button" className="studio-pill" aria-label={t.fullClip} title={t.fullClip}
-        onClick={() => zoom(fullSpan)}>{span === fullSpan ? t.zooms.full : t.seconds(copy.number(span, 1))}</button>}
-    </div>
-    {result ? <>
-      <div className="clip-metadata">
-        <button type="button" className="studio-pill clip-analysis-mode" aria-pressed={useNeural && !unavailable}
-          aria-label={t.clipPolyphonic} aria-busy={analyzing} disabled={unavailable}
-          title={unavailable ? t.clipPolyphonyUnavailable : t.clipPolyphonic}
-          onClick={() => setUseNeural(value => !value)}>
-          {analyzing ? t.clipAnalyzingPolyphony : mode === 'neural' ? t.clipPolyphonic : t.clipFast}
-        </button>
-        <span role="status" className="sr-only">
-          {unavailable ? t.clipPolyphonyUnavailable : analyzing ? t.clipAnalyzingPolyphony : ''}
-        </span>
+      {result && <>
         {keys.length > 0 && <span className="clip-keys" title={t.keyEstimate}>
           <span className="sr-only">{t.keyEstimate} </span>
-          {keys.slice(0, 2).map(key => copy.pitchClass(key.rootMidi) + t.keySeparator + t.scales[key.kind]).join(' · ')}
+          {keys.slice(0, 1).map(key => copy.pitchClass(key.rootMidi) + t.keySeparator + t.scales[key.kind]).join(' · ')}
         </span>}
         {result.bpm && <span className="clip-tempo" title={t.clipTempoEstimate}>
           {t.clipBpm(copy.number(result.bpm.bpm, 0))}
         </span>}
-      </div>
+        <button type="button" className="studio-pill" aria-label={t.fullClip} title={t.fullClip}
+          onClick={() => zoom(fullSpan)}>{span === fullSpan ? t.zooms.full : t.seconds(copy.number(span, 1))}</button>
+      </>}
+    </div>
+    {result ? <>
+      <span role="status" className="sr-only">
+        {unavailable ? t.clipPolyphonyUnavailable : analyzing ? t.clipAnalyzingPolyphony : ''}
+      </span>
       <ClipTransport studio={studio} session={session} blocked={blocked} result={result}
-        notes={notes} auditionPitch={auditionPitch} span={span} zoom={zoom} />
+        notes={notes} auditionPitch={auditionPitch} span={span} zoom={zoom}
+        modeButton={<button type="button" className="studio-pill clip-analysis-mode" aria-pressed={useNeural && !unavailable}
+          aria-label={t.clipPolyphonic} aria-busy={analyzing} disabled={unavailable}
+          title={unavailable ? t.clipPolyphonyUnavailable : t.clipPolyphonicHint}
+          onClick={() => setUseNeural(value => !value)}>
+          {analyzing ? t.clipAnalyzingPolyphony : mode === 'neural' ? t.clipPolyphonic : t.clipFast}
+        </button>} />
     </> : <p role="status">{failed ? t.clipFailed : t.clipLoading}</p>}
   </section>
 }
 
-function ClipTransport({ studio, session, blocked, result, notes, auditionPitch, span, zoom }: Omit<Props, 'onLive'> & {
+function ClipTransport({ studio, session, blocked, result, notes, auditionPitch, span, zoom, modeButton }: Omit<Props, 'onLive'> & {
   span: number
   zoom: (seconds: number) => void
   result: ClipDisplayAnalysis
   notes: ClipNote[]
   auditionPitch: (midi: number) => void
+  modeButton: ReactNode
 }) {
   const { copy, engine } = studio
   const { t } = copy
@@ -310,6 +312,7 @@ function ClipTransport({ studio, session, blocked, result, notes, auditionPitch,
     title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>
   return <>
     <div className="clip-ab-bar">
+      {modeButton}
       <div className="segmented-control clip-ab-control" role="group" aria-label={t.clipPlaybackSource}>
         {(['original', 'piano', 'mix'] as const).map(src => (
           <button key={src} type="button" aria-pressed={audioSource === src}

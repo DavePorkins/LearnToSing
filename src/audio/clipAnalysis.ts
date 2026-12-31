@@ -35,7 +35,7 @@ export interface ClipAnalysisResult {
 export const clipHopSec = 0.02
 export const clipLowMidi = 24
 export const clipHighMidi = 132
-export const clipRowsPerSemitone = 4
+export const clipRowsPerSemitone = 6
 const rows = (clipHighMidi - clipLowMidi) * clipRowsPerSemitone + 1
 const fftSize = 4096
 const bassFftSize = 8192

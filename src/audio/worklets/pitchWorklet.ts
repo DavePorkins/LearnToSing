@@ -31,8 +31,8 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly discriminator = new VoiceDiscriminator(this.analysisRate, this.analysis.length, this.pitchWindow.length)
   private readonly tones: ReferenceTone[] = []
   private readonly hop = Math.round(sampleRate * 0.016)
-  // 75-second rolling PCM ring buffer matches the GPU-safe spectrogram history.
-  private readonly pcm = new Float32Array(Math.round(sampleRate * 75))
+  // 300-second (5-minute!) 16-bit rolling PCM ring buffer (~28.8 MB at 48 kHz, allocation-free in process()!).
+  private readonly pcm = new Int16Array(Math.round(sampleRate * 300))
   private readonly message: Extract<PitchMessage, { type: 'frame' }> = {
     type: 'frame',
     frame: {
@@ -62,9 +62,10 @@ class PitchWorklet extends AudioWorkletProcessor {
           : this.pcmCount
         const samples = new Float32Array(limit)
         const start = (this.pcmWrite - limit + this.pcm.length) % this.pcm.length
-        const head = Math.min(samples.length, this.pcm.length - start)
-        samples.set(this.pcm.subarray(start, start + head))
-        samples.set(this.pcm.subarray(0, samples.length - head), head)
+        const inv = 1 / 32768
+        for (let i = 0; i < limit; i++) {
+          samples[i] = this.pcm[(start + i) % this.pcm.length] * inv
+        }
         const response = { type: 'snapshot', id: data.id, samples, sampleRate } satisfies PitchMessage
         this.port.postMessage(response, [samples.buffer])
       } else if (data.type === 'reference-probe') {
@@ -100,7 +101,8 @@ class PitchWorklet extends AudioWorkletProcessor {
     const cancelReference = this.referenceFilter === 'nlms' && this.findReference(currentFrame / sampleRate, 0) !== undefined
     for (let index = 0; index < mono.length; index++) {
       const value = mono[index]
-      this.pcm[this.pcmWrite] = value
+      const clamped = value > 1 ? 1 : value < -1 ? -1 : value
+      this.pcm[this.pcmWrite] = clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767)
       this.pcmWrite = (this.pcmWrite + 1) % this.pcm.length
       if (this.pcmCount < this.pcm.length) this.pcmCount++
 

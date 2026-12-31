@@ -42,6 +42,7 @@ export function App() {
   const [clip, setClip] = useState<ClipSession>()
   const [clipOpenStatus, setClipOpenStatus] = useState<'loading' | 'failed'>()
   const openingClip = useRef(false)
+  const micBeforeClip = useRef(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [checkOpen, setCheckOpen] = useState(false)
   const [dialog, setDialog] = useState<'info' | 'share'>()
@@ -68,6 +69,7 @@ export function App() {
       const blob = importing ? source : source.blob
       const buffer = await context.decodeAudioData(await blob.arrayBuffer())
       const saved = importing ? await studio.importClip(source, buffer.duration) : source
+      micBeforeClip.current = studio.mic === 'on' || studio.mic === 'starting'
       studio.silence()
       studio.stopMic()
       main.current?.scrollTo(0, 0)
@@ -116,10 +118,19 @@ export function App() {
     void fullscreen.enter()
   }
 
+  function returnToLive() {
+    studio.silence()
+    setClip(undefined)
+    if (micBeforeClip.current) {
+      micBeforeClip.current = false
+      void studio.beginMic()
+    }
+  }
+
   function exitZen() {
+    // Exiting Sparkle/Zen Mode intentionally keeps browser Fullscreen active!
     studio.silence()
     setZenMode(false)
-    void fullscreen.exit()
   }
 
   useEffect(() => {
@@ -239,7 +250,7 @@ export function App() {
       </div>}
       <div className="studio-area" hidden={tab !== 'studio'}>
         <Studio studio={studio} blocked={blocked} visible={tab === 'studio'} trainer={trainer}
-          clip={clip} onLive={() => { studio.silence(); setClip(undefined) }}
+          clip={clip} onLive={returnToLive}
           importStatus={clipOpenStatus} onImport={file => void openClip(file)}
           zenMode={activeZen} onExitZen={exitZen} />
       </div>

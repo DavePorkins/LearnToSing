@@ -47,8 +47,8 @@ export const voiceBridgeMs = 175
 type TimedPitch = PitchFrame & { time: number; midi: number; visualMidi: number; breakTrace: boolean }
 
 export class PitchHistory {
-  // ~98 s of pitch trace history (6144 * 16 ms) so colored lines stay intact across the full scrollable timeline.
-  private readonly frames = new Array<TimedPitch | undefined>(6144)
+  // ~307 s (5+ minutes!) of pitch trace history (19200 * 16 ms) matching the full rolling spectrogram & audio buffer.
+  private readonly frames = new Array<TimedPitch | undefined>(19200)
   private cursor = 0
   private offset?: number
   private lastVoice?: TimedPitch
