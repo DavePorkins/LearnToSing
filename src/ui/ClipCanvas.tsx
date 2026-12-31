@@ -1,3 +1,4 @@
+import { BrushWidth } from './CanvasControls'
 import { SliceToolIcon, BrushToolIcon, BoxToolIcon } from './TimbreIcon'
 import { useLiveSampler } from './useLiveSampler'
 import type { LiveSamplePlot, SampleTool } from './useLiveSampler'
@@ -471,6 +472,7 @@ export function ClipCanvas({ buffer, pause, blocked, studio, result, notes, posi
         </button>)}
       {!!sampler.activeCount && <button type="button" aria-label={t.clearLoop} onClick={sampler.stopAll}>× {sampler.activeCount}</button>}
     </div>)}
+    {active === 'brush' && <BrushWidth studio={studio} brush={sampler.brush} />}
     <div className="pitch-canvas clip-canvas">
     <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} aria-describedby="clip-audition-hint" title={copy.t.clipPitchGestures}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}

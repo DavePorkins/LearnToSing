@@ -9,8 +9,9 @@ import type { Studio } from './useStudio'
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
 export function CanvasControls({
-  studio, toolbar, importBusy, onImport, sampleTool, onSelectSampleTool, onExitZen, zen = false,
+  studio, toolbar, brush, importBusy, onImport, sampleTool, onSelectSampleTool, onExitZen, zen = false,
 }: {
+  brush: BrushSettings
   studio: Studio; toolbar: RefObject<HTMLDivElement | null>
   importBusy: boolean; onImport: (file: File) => void; zen?: boolean; onExitZen?: () => void
   sampleTool?: SampleTool; onSelectSampleTool: (tool: SampleTool) => void
@@ -55,7 +56,19 @@ export function CanvasControls({
           strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
     </div>}
+    {sampleTool === 'brush' && <BrushWidth studio={studio} brush={brush} />}
   </div>
+}
+
+type BrushSettings = { width: number; change: (value: number) => void }
+
+export function BrushWidth({ studio, brush }: { studio: Studio; brush: BrushSettings }) {
+  const { t } = studio.copy
+  return <label className="brush-width">{t.brushWidth}
+    <input type="range" min={2} max={24} step={1} value={brush.width}
+      aria-valuetext={brush.width + ' ' + t.brushUnit} onChange={event => brush.change(event.currentTarget.valueAsNumber)} />
+    <span>{brush.width} {t.brushUnit}</span>
+  </label>
 }
 
 export function InstrumentPalette({ studio, onSelect, padPin, onTogglePadPin, pianoSnap, onTogglePianoSnap, sampleActive, zen }: {

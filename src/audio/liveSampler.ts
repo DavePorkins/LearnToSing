@@ -170,6 +170,7 @@ export class LiveSampler {
   private readonly scrubStreams = new Map<number, ScrubStream>()
   private nextLoopId = 1
   private volume = 0.85
+  get outputRate() { return this.context.sampleRate }
 
   constructor(
     private readonly context: AudioContext,

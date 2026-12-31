@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { audioFrameAt, audioFrameTimeMs, LivePcmRing } from '../src/audio/livePcm'
-import { clipCursor, heldSliceTime, sampleTimeAtX, sampleWindow } from '../src/ui/useLiveSampler'
+import { brushBand, clipCursor, heldSliceTime, sampleTimeAtX, sampleWindow } from '../src/ui/useLiveSampler'
 import { historyViewport } from '../src/ui/spectrogram'
 import { computeSampleGain, extractCrossfadedLoop, LiveSampler } from '../src/audio/liveSampler'
 import { fakeContext } from './fakeContext'
@@ -264,4 +264,25 @@ it('uses the same bounded time range for box preview and reverse-direction commi
 it('advances into later clip notes while held and stops at the end', () => {
   expect(clipCursor(250, 920, 3000)).toBe(1170)
   expect(clipCursor(2950, 150, 3000)).toBe(3000)
+})
+
+describe('free brush', () => {
+  it('tracks fractional motion and keeps both cutoffs on screen at any zoom', () => {
+    const view = { min: 60, max: 72 }
+    expect(brushBand(65.125, 4, view)).toEqual({ lowMidi: 63.125, highMidi: 67.125 })
+    expect(brushBand(65.25, 4, view).lowMidi).toBe(63.25)
+    expect(brushBand(60, 4, view)).toEqual({ lowMidi: 60, highMidi: 64 })
+    expect(brushBand(72, 24, view)).toEqual({ lowMidi: 60, highMidi: 72 })
+  })
+  it.each([2, 8, 24])('sets both filter pairs to the displayed %i semitones', width => {
+    const { context, nodes } = samplerContext()
+    const sampler = new LiveSampler(context)
+    sampler.loadTimeline(sineBuffer(1), 48000, 1000)
+    const band = brushBand(57, width, { min: 24, max: 132 })
+    expect(sampler.scrubAt(500, 1, 1, band)).toBe(true)
+    const hz = nodes.createBiquadFilter.mock.results.map(r => r.value.frequency.value)
+    expect(hz).toHaveLength(4)
+    expect(hz[0]).toBeCloseTo(220 * 2 ** (-width / 24))
+    expect(hz[3]).toBeCloseTo(220 * 2 ** (width / 24))
+  })
 })

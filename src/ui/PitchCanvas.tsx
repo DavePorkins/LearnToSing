@@ -1115,7 +1115,7 @@ export function PitchCanvas({
       onContextMenu={pad.handlers.onContextMenu} />
     {!zenMode && <VoiceAnalysisOverlay studio={studio} layers={layers} visible={visible} />}
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
-    <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
+    <CanvasControls brush={sampler.brush} studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       sampleTool={sampleTool} onSelectSampleTool={tool => setSampleTool(tool === sampleTool ? undefined : tool)}
       zen={zenMode} onExitZen={onExitZen} />
     <div className={'spectrum-footer' + (zenMode ? ' spectrum-footer-zen' : '')} ref={footer}>
