@@ -14,10 +14,11 @@ const en = {
   beatGrid: 'Tempo grid', versionPreview: 'Test v4', sensitivityMode: 'Music sensitivity',
   twoOctaves: '2 octaves (portrait)', twoOctavesShort: '2 oct.',
   chords: 'Chords', chordKey: 'Key', pickChordKey: 'Tap key…',
-  liveSample: 'Brush / Sample', liveSampleHint: 'Spectrum Brush: tap or glide over any glowing spot to hear that isolated sound, or turn on Hold to pin spotlight loops.',
+  toolPalette: 'Tone Brushes',
+  liveSample: 'Audio Brush', liveSampleHint: 'Audio Brush: tap or glide over glowing spots to hear that isolated original audio, or combine with Hold to pin spotlight loops.',
   livePianoSnapToggle: (active: boolean): string => active
-    ? 'Piano-Snap on · Snaps touch to detected Pitch Trace notes'
-    : 'Piano-Snap off (free painting) · Tap to snap touch to detected notes',
+    ? 'Magnet on · Docks brush onto nearby detected notes'
+    : 'Magnet off (free) · Tap to dock brush onto nearby detected notes',
   clipPlaybackSource: 'Playback audio source',
   clipSources: { original: 'Original', piano: 'Piano', mix: 'Mix' },
   clipSourceHint: 'A/B check: switch live between Original audio, transcribed Grand Piano, or Mix.',
@@ -181,10 +182,11 @@ const de: Copy = {
   beatGrid: 'Takt-Raster', versionPreview: 'Test v4', sensitivityMode: 'Musik-Empfindlichkeit',
   twoOctaves: '2 Oktaven (Hochkant)', twoOctavesShort: '2 Okt.',
   chords: 'Akkorde', chordKey: 'Tonart', pickChordKey: 'Taste tippen…',
-  liveSample: 'Pinsel / Sample', liveSampleHint: 'Spektrum-Pinsel: Tippe oder fahre über leuchtende Stellen für selektives Original-Audio, oder pinne Loops mit Halten.',
+  toolPalette: 'Ton-Brushes',
+  liveSample: 'Audio-Pinsel', liveSampleHint: 'Audio-Pinsel: Tippe oder fahre über leuchtende Stellen für selektives Original-Audio; mit Halten Loops pinnen.',
   livePianoSnapToggle: active => active
-    ? 'Klavier-Snap an · Tippen rastet auf erkannte Ton-Spur-Noten ein'
-    : 'Klavier-Snap aus (freies Malen) · Tippen zum Einrasten auf erkannte Töne',
+    ? 'Magnet an · Dockt den Pinsel an nahe erkannte Tonlinien an'
+    : 'Magnet aus (frei) · Tippen zum Andocken an nahe erkannte Tonlinien',
   clipPlaybackSource: 'Wiedergabequelle (A/B-Check)',
   clipSources: { original: 'Original', piano: 'Klavier', mix: 'Mix' },
   clipSourceHint: 'A/B-Vergleich: Wechsle live zwischen Original-Audio, transkribiertem Flügel oder Mix.',

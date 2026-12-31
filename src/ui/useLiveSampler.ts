@@ -57,6 +57,7 @@ export function useLiveSampler(
   frozenEndMsRef: RefObject<number | undefined>,
   onFrozenEnd: (endMs: number | undefined) => void,
   earliestMsRef: RefObject<number | undefined>,
+  snapMidi?: (x: number, rawMidi: number) => number,
 ) {
   const samplerRef = useRef<LiveSampler | undefined>(undefined)
   const [counts, setCounts] = useState({ replays: 0, loops: 0 })
@@ -122,10 +123,11 @@ export function useLiveSampler(
     return viewEndAt(nowMs) - ratio * durationMs
   }
 
-  function midiFromY(y: number, bounds: LivePlot) {
+  function midiFromY(x: number, y: number, bounds: LivePlot) {
     const range = pitchRange.current
     const frac = Math.max(0, Math.min(1, (bounds.bottom - y) / Math.max(1, bounds.bottom - bounds.top)))
-    return range.min + frac * (range.max - range.min)
+    const raw = range.min + frac * (range.max - range.min)
+    return snapMidi ? snapMidi(x, raw) : raw
   }
 
   function bandForDrag(drag: DragState): FrequencyBand {
@@ -227,7 +229,7 @@ export function useLiveSampler(
 
     const nowMs = performance.now()
     const downTimeMs = timeFromX(x, bounds, nowMs)
-    const downMidi = midiFromY(y, bounds)
+    const downMidi = midiFromY(x, y, bounds)
 
     if (!hold) {
       const hitReplay = hitTestReplay(x, bounds, nowMs)
@@ -358,7 +360,7 @@ export function useLiveSampler(
     if (!drag.moved && Math.hypot(x - drag.downX, y - drag.downY) >= 6) drag.moved = true
     const nowMs = performance.now()
     drag.currentTimeMs = timeFromX(x, bounds, nowMs)
-    drag.currentMidi = midiFromY(y, bounds)
+    drag.currentMidi = midiFromY(x, y, bounds)
     drag.currentY = y
     drag.lastX = x
 

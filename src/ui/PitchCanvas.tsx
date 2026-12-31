@@ -10,7 +10,9 @@ import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
+import { timbres } from '../audio/synth'
 import { CanvasControls } from './CanvasControls'
+import { AudioBrushIcon, MagnetIcon, TimbreIcon } from './TimbreIcon'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import { useTimeRail } from './useTimeRail'
 import {
@@ -57,12 +59,14 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, padHold = false, onTogglePadHold, chordHighlights, pianoRange, zenMode = false, onExitZen,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, sampleMode = false, onSampleModeChange, padHold = false, onTogglePadHold, chordHighlights, pianoRange, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
   onTogglePiano: () => void
   padBlocked?: boolean
+  sampleMode?: boolean
+  onSampleModeChange?: (active: boolean) => void
   padHold?: boolean
   onTogglePadHold?: () => void
   chordHighlights?: readonly DiatonicChord[]
@@ -149,13 +153,14 @@ export function PitchCanvas({
     if (zoom !== 'manual') studio.setZoom('manual')
   }
 
-  const [sampleMode, setSampleMode] = useState(false)
   const [pianoSnap, setPianoSnap] = useState(false)
+  const [zenBrushMenu, setZenBrushMenu] = useState(false)
   const [frozenEndMs, setFrozenEndMs] = useState<number | undefined>(undefined)
   const frozenEndRef = useRef<number | undefined>(undefined)
   const earliestMsRef = useRef<number | undefined>(undefined)
   frozenEndRef.current = frozenEndMs
   const enabled = visible && !padBlocked
+  const setAudioBrush = (active: boolean) => onSampleModeChange?.(active)
   const snapToTrace = (x: number, rawMidi: number) => {
     const bounds = plot.current
     if (!bounds) return Math.round(rawMidi)
@@ -205,13 +210,17 @@ export function PitchCanvas({
     }
     return bestMidi ?? rawMidi
   }
-  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, !zenMode && pianoSnap ? snapToTrace : undefined)
+  const activeSnap = pianoSnap ? snapToTrace : undefined
+  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, activeSnap)
   const sampler = useLiveSampler(enabled && sampleMode, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
-    studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef)
+    studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef, activeSnap)
   useEffect(() => {
-    if (!zenMode) return
-    setSampleMode(false)
+    if (!zenMode) {
+      setZenBrushMenu(false)
+      return
+    }
     setPianoSnap(false)
+    setZenBrushMenu(false)
     pad.clearPinned()
     sampler.stopAll()
   }, [zenMode])
@@ -1250,44 +1259,92 @@ export function PitchCanvas({
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
     {!zenMode && <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
-      sampleMode={sampleMode} onToggleSampleMode={() => setSampleMode(value => !value)}
+      sampleMode={sampleMode}
+      onSelectAudioBrush={() => setAudioBrush(true)}
+      onSelectSoundBrush={() => setAudioBrush(false)}
       pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
       padHold={padHold} onTogglePadHold={onTogglePadHold}
       clearCount={sampleMode ? sampler.activeCount : pad.pinnedCount}
       onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />}
-    {zenMode && <div className="zen-corner-controls">
-      {(sampleMode ? sampler.activeCount : pad.pinnedCount) > 0 && <button type="button" className="studio-pill clear-active-pill zen-clear-pill"
-        aria-label={t.clearLoop} title={t.clearLoop}
-        onClick={sampleMode ? sampler.stopAll : pad.clearPinned}>× {sampleMode ? sampler.activeCount : pad.pinnedCount}</button>}
-      <div className="zen-capsule segmented-control">
-        <button type="button" aria-pressed={sampleMode}
-          aria-label={sampleMode ? t.synthPad : t.liveSample}
-          title={sampleMode ? t.synthPad : t.liveSampleHint}
-          onClick={() => setSampleMode(value => !value)}>
-          {sampleMode
-            ? <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12h2m14 0h2M6.5 9v6M10 6.5v11M13.5 9.5v5M17 8v8" /></svg>
-            : <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>}
-        </button>
-        {onTogglePadHold && <button type="button" aria-pressed={padHold}
-          aria-label={t.holdNote} title={t.holdNote} onClick={onTogglePadHold}>
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z" />
-          </svg>
-        </button>}
-        <button type="button" aria-pressed={pianoOpen}
-          aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}
-          onClick={onTogglePiano}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-            <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
-          </svg>
-        </button>
-        {onExitZen && <button type="button" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
-          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>}
+    {zenMode && <>
+      <div className="zen-left-controls">
+        <div className="zen-capsule zen-brushes-wide segmented-control" role="group" aria-label={t.toolPalette}>
+          <button type="button" aria-pressed={sampleMode}
+            aria-label={t.liveSample} title={t.liveSampleHint}
+            onClick={() => { setZenBrushMenu(false); setAudioBrush(true) }}>
+            <AudioBrushIcon size={14} />
+          </button>
+          {timbres.map(value => (
+            <button key={value} type="button" aria-pressed={!sampleMode && studio.settings.timbre === value}
+              aria-label={t.instruments[value]} title={t.instruments[value]}
+              onClick={() => {
+                setZenBrushMenu(false)
+                studio.updateSettings({ timbre: value })
+                setAudioBrush(false)
+              }}>
+              <TimbreIcon timbre={value} size={14} />
+            </button>
+          ))}
+        </div>
+        <div className="zen-capsule zen-brushes-compact segmented-control" role="group" aria-label={t.toolPalette}>
+          <button type="button" aria-pressed={sampleMode}
+            aria-label={t.liveSample} title={t.liveSampleHint}
+            onClick={() => { setZenBrushMenu(false); setAudioBrush(true) }}>
+            <AudioBrushIcon size={14} />
+          </button>
+          <button type="button" aria-pressed={!sampleMode} aria-expanded={zenBrushMenu}
+            aria-label={t.instruments[studio.settings.timbre]} title={`${t.instruments[studio.settings.timbre]} · ${t.timbre}`}
+            onClick={() => {
+              if (sampleMode) setAudioBrush(false)
+              else setZenBrushMenu(v => !v)
+            }}>
+            <TimbreIcon timbre={studio.settings.timbre} size={14} />
+          </button>
+        </div>
+        {zenBrushMenu && <div className="canvas-popover brush-popover zen-brush-popover" role="group" aria-label={t.timbre}>
+          {timbres.map(value => (
+            <button key={value} type="button" aria-pressed={!sampleMode && studio.settings.timbre === value}
+              onClick={() => {
+                studio.updateSettings({ timbre: value })
+                setAudioBrush(false)
+                setZenBrushMenu(false)
+              }}>
+              <TimbreIcon timbre={value} size={14} /><span>{t.instruments[value]}</span>
+            </button>
+          ))}
+        </div>}
       </div>
-    </div>}
+      <div className="zen-corner-controls">
+        {(sampleMode ? sampler.activeCount : pad.pinnedCount) > 0 && <button type="button" className="studio-pill clear-active-pill zen-clear-pill"
+          aria-label={t.clearLoop} title={t.clearLoop}
+          onClick={sampleMode ? sampler.stopAll : pad.clearPinned}>× {sampleMode ? sampler.activeCount : pad.pinnedCount}</button>}
+        <div className="zen-capsule segmented-control">
+          <button type="button" aria-pressed={pianoSnap}
+            aria-label={t.livePianoSnapToggle(pianoSnap)} title={t.livePianoSnapToggle(pianoSnap)}
+            onClick={() => setPianoSnap(value => !value)}>
+            <MagnetIcon size={14} />
+          </button>
+          {onTogglePadHold && <button type="button" aria-pressed={padHold}
+            aria-label={t.holdNote} title={t.holdNote} onClick={onTogglePadHold}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z" />
+            </svg>
+          </button>}
+          <button type="button" aria-pressed={pianoOpen}
+            aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}
+            onClick={onTogglePiano}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
+            </svg>
+          </button>
+          {onExitZen && <button type="button" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>}
+        </div>
+      </div>
+    </>}
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}
     {trainer?.target !== undefined && <div className="sr-only">

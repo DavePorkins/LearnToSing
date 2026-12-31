@@ -6,6 +6,7 @@ import { timbres } from '../audio/synth'
 import type { ReferenceSynth, Timbre } from '../audio/synth'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
 import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
+import { TimbreIcon } from './TimbreIcon'
 import type { Studio } from './useStudio'
 
 const white = [0, 2, 4, 5, 7, 9, 11]
@@ -21,12 +22,13 @@ interface KeyPress {
 }
 
 export function PianoBar({
-  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, onRangeChange, detectedMidis,
+  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, onRangeChange, onSelectSoundBrush, detectedMidis,
 }: {
   studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   onChordHighlights?: (chords: readonly DiatonicChord[]) => void
   onRangeChange?: (range: { minMidi: number; maxMidi: number }) => void
+  onSelectSoundBrush?: (timbre: Timbre) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
   octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
@@ -505,8 +507,11 @@ export function PianoBar({
           aria-pressed={settings.timbre === value}
           aria-label={t.instruments[value]}
           title={t.instruments[value]}
-          onClick={() => studio.updateSettings({ timbre: value })}>
-          <TimbreIcon timbre={value} />
+          onClick={() => {
+            studio.updateSettings({ timbre: value })
+            onSelectSoundBrush?.(value)
+          }}>
+          <TimbreIcon timbre={value} size={17} />
         </button>)}
       </div>
     </div>
@@ -553,29 +558,4 @@ export function PianoBar({
         black.map(({ offset, position }) => key(index * 12 + offset, 'black-key', index * 7 + position)))}
     </div>
   </section>
-}
-
-function TimbreIcon({ timbre }: { timbre: Timbre }) {
-  if (timbre === 'warmPiano') {
-    return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
-      <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M9 5v14M15 5v14" /><path d="M9 5v7M15 5v7" strokeWidth="3.2" />
-    </svg>
-  }
-  if (timbre === 'softPad') {
-    // Lush layered ensemble waves for Warm Strings / Velvet Pad.
-    return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 9.5c3-3.5 6-3.5 9 0s6 3.5 9 0" /><path d="M3 14.5c3-3.5 6-3.5 9 0s6 3.5 9 0" opacity="0.65" />
-    </svg>
-  }
-  if (timbre === 'organ') {
-    // Symmetric cathedral pipe-organ facade + console base.
-    return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 15V8a1 1 0 0 1 2 0v7M9 15V5a1 1 0 0 1 2 0v10M13 15V5a1 1 0 0 1 2 0v10M17 15V8a1 1 0 0 1 2 0v7" />
-      <rect x="3.5" y="15" width="17" height="4.5" rx="1.2" />
-    </svg>
-  }
-  // Tuning fork ("Stimmgabel") for pure laboratory/vocal sine reference.
-  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M9 3.5v6.2a3 3 0 0 0 6 0V3.5M12 12.7V20.5" /><circle cx="12" cy="20.5" r="1.2" fill="currentColor" />
-  </svg>
 }

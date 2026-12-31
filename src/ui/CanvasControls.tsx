@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { timbres } from '../audio/synth'
+import type { Timbre } from '../audio/synth'
 import { maxBpm } from '../storage/db'
+import { AudioBrushIcon, MagnetIcon, TimbreIcon } from './TimbreIcon'
 import type { Studio } from './useStudio'
 
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
 export function CanvasControls({
-  studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano, sampleMode, onToggleSampleMode,
+  studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano,
+  sampleMode, onSelectAudioBrush, onSelectSoundBrush,
   pianoSnap = false, onTogglePianoSnap, padHold = false, onTogglePadHold, clearCount = 0, onClearPinned,
 }: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
-  sampleMode: boolean; onToggleSampleMode: () => void
+  sampleMode: boolean
+  onSelectAudioBrush: () => void
+  onSelectSoundBrush: (timbre?: Timbre) => void
   pianoSnap?: boolean; onTogglePianoSnap?: () => void
   padHold?: boolean; onTogglePadHold?: () => void
   clearCount?: number; onClearPinned?: () => void
@@ -20,6 +26,24 @@ export function CanvasControls({
   const micOn = studio.mic === 'on'
   const starting = studio.mic === 'starting'
   const filePicker = useRef<HTMLInputElement>(null)
+  const brushWrap = useRef<HTMLDivElement>(null)
+  const [brushPickerOpen, setBrushPickerOpen] = useState(false)
+  const currentTimbre = studio.settings.timbre
+
+  useEffect(() => {
+    if (!brushPickerOpen) return
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !brushWrap.current?.contains(event.target)) setBrushPickerOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setBrushPickerOpen(false) }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [brushPickerOpen])
+
   return <div className="canvas-controls" ref={toolbar}>
     <button type="button" className="studio-pill piano-toggle" aria-expanded={pianoOpen} onClick={onTogglePiano}
       aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}>
@@ -32,37 +56,66 @@ export function CanvasControls({
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19h16M9 15h11m-6-4h6m-2-4h2M4 15v4m5-8v4" /></svg>
       <span className="trainer-pill-label">{t.trainer}</span>
     </button>
-    <div className="mode-island segmented-control" role="group" aria-label={t.liveSample}>
-      <button type="button" aria-pressed={!sampleMode} aria-label={t.synthPad} title={t.synthPad}
-        onClick={() => { if (sampleMode) onToggleSampleMode() }}>
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
-        </svg>
-      </button>
-      <button type="button" aria-pressed={sampleMode} aria-label={t.liveSample} title={t.liveSampleHint}
-        onClick={() => { if (!sampleMode) onToggleSampleMode() }}>
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 12h2m14 0h2M6.5 9v6M10 6.5v11M13.5 9.5v5M17 8v8" />
-        </svg>
-      </button>
+    {/* Flat unified Brush / Tool Palette: Audio-Brush + Sound-Brushes (expanded flat on desktop, sleek picker on mobile). */}
+    <div className="brush-palette" ref={brushWrap}>
+      <div className="brush-island brush-island-wide segmented-control" role="group" aria-label={t.toolPalette}>
+        <button type="button" aria-pressed={sampleMode} aria-label={t.liveSample} title={t.liveSampleHint}
+          onClick={() => { setBrushPickerOpen(false); onSelectAudioBrush() }}>
+          <AudioBrushIcon />
+        </button>
+        {timbres.map(value => (
+          <button key={value} type="button" aria-pressed={!sampleMode && currentTimbre === value}
+            aria-label={t.instruments[value]} title={t.instruments[value]}
+            onClick={() => {
+              setBrushPickerOpen(false)
+              studio.updateSettings({ timbre: value })
+              onSelectSoundBrush(value)
+            }}>
+            <TimbreIcon timbre={value} size={15} />
+          </button>
+        ))}
+      </div>
+      <div className="brush-island brush-island-compact segmented-control" role="group" aria-label={t.toolPalette}>
+        <button type="button" aria-pressed={sampleMode} aria-label={t.liveSample} title={t.liveSampleHint}
+          onClick={() => { setBrushPickerOpen(false); onSelectAudioBrush() }}>
+          <AudioBrushIcon />
+        </button>
+        <button type="button" aria-pressed={!sampleMode} aria-expanded={brushPickerOpen}
+          aria-label={t.instruments[currentTimbre]} title={`${t.instruments[currentTimbre]} · ${t.timbre}`}
+          onClick={() => {
+            if (sampleMode) {
+              onSelectSoundBrush(currentTimbre)
+            } else {
+              setBrushPickerOpen(v => !v)
+            }
+          }}>
+          <TimbreIcon timbre={currentTimbre} size={15} />
+        </button>
+      </div>
+      {brushPickerOpen && <div className="canvas-popover brush-popover" role="group" aria-label={t.timbre}>
+        {timbres.map(value => (
+          <button key={value} type="button" aria-pressed={!sampleMode && currentTimbre === value}
+            onClick={() => {
+              studio.updateSettings({ timbre: value })
+              onSelectSoundBrush(value)
+              setBrushPickerOpen(false)
+            }}>
+            <TimbreIcon timbre={value} size={15} /><span>{t.instruments[value]}</span>
+          </button>
+        ))}
+      </div>}
     </div>
-    {!pianoOpen && onTogglePadHold && <button type="button" className="studio-pill hold-tool-pill"
-      aria-pressed={padHold} aria-label={t.holdNote} title={t.holdNote}
-      onClick={onTogglePadHold}>{t.holdShort}</button>}
-    {!sampleMode && onTogglePianoSnap && <button type="button" className="studio-pill snap-toggle-pill"
+    {/* Independent Modifiers: ALWAYS present & consistent across every brush! */}
+    {onTogglePianoSnap && <button type="button" className="studio-pill snap-toggle-pill"
       aria-pressed={pianoSnap}
       aria-label={t.livePianoSnapToggle(pianoSnap)}
       title={t.livePianoSnapToggle(pianoSnap)}
       onClick={onTogglePianoSnap}>
-      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        {/* Classic bold horseshoe magnet with distinct pole tips + magnetic attraction dot */}
-        <path d="M5 14V8a7 7 0 0 1 14 0v6h-3.8V8.2a3.2 3.2 0 0 0-6.4 0V14H5Z" />
-        <path d="M5 14h3.8v3H5zM15.2 14H19v3h-3.8z" fill="currentColor" />
-        <path d="M9.5 19.5c1.5 1.1 3.5 1.1 5 0" strokeWidth="1.6" />
-        <circle cx="12" cy="21.2" r="1.15" fill="currentColor" stroke="none" />
-      </svg>
-      <span>Snap</span>
+      <MagnetIcon />
     </button>}
+    {!pianoOpen && onTogglePadHold && <button type="button" className="studio-pill hold-tool-pill"
+      aria-pressed={padHold} aria-label={t.holdNote} title={t.holdNote}
+      onClick={onTogglePadHold}>{t.holdShort}</button>}
     <button type="button" className="studio-pill trace-toggle-pill"
       aria-pressed={studio.layers.pitchTrace}
       aria-label={t.pitchTraceToggle(studio.layers.pitchTrace)}
