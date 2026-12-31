@@ -185,7 +185,7 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
   })
 
   it.each([undefined, { lowMidi: 58, highMidi: 62 }])('plays newly recorded PCM and holds the touched passage (%s)', band => {
-    const { context, sources } = samplerContext()
+    const { context, nodes, sources } = samplerContext()
     const sampler = new LiveSampler(context)
     const rate = 16000
     const touched = 90000
@@ -209,6 +209,13 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     expect((sources[1].buffer as AudioBuffer).getChannelData(0)).toContain(-0.625)
     expect(sources[1].start).toHaveBeenCalledWith(0, 0.06)
     expect(sampler.activeState(touched + 222).holdLoops[0].playheadMs).toBe(touched + 5)
+    const filters = nodes.createBiquadFilter.mock.results.map(result => result.value)
+    if (band) {
+      expect(filters).toHaveLength(8)
+      expect(filters.map(node => node.Q.value)).toEqual([
+        -5.33, 2.32, -5.33, 2.32, -5.33, 2.32, -5.33, 2.32,
+      ].map(db => expect.closeTo(db, 2)))
+    } else expect(filters).toHaveLength(0)
   })
 
   it('supports unlimited simultaneous Box-Select loops and temporary hold-loops (Slice & Brush) with clean clear-all', () => {

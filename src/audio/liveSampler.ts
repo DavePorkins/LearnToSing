@@ -14,7 +14,8 @@ const loopFadeSec = 0.028
 export const liveScrubRadiusMs = 24
 export const liveScrubPumpMs = 12
 export const maxPinnedLoopMs = 12000
-const bandFilterQs = [0.5412, 1.3066]
+// Web Audio expects the Q of highpass and lowpass filters in decibels.
+const bandFilterQsDb = [0.5412, 1.3066].map(q => 20 * Math.log10(q))
 
 export interface FrequencyBand {
   lowMidi: number
@@ -223,20 +224,20 @@ export class LiveSampler {
     const { lowHz, highHz } = sampleBandCutoffs(band, this.context.sampleRate || 48000)
     const filters: BiquadFilterNode[] = []
     let head: AudioNode = source
-    for (const q of bandFilterQs) {
+    for (const qDb of bandFilterQsDb) {
       const hp = this.context.createBiquadFilter()
       hp.type = 'highpass'
       hp.frequency.value = lowHz
-      hp.Q.value = q
+      hp.Q.value = qDb
       head.connect(hp)
       head = hp
       filters.push(hp)
     }
-    for (const q of bandFilterQs) {
+    for (const qDb of bandFilterQsDb) {
       const lp = this.context.createBiquadFilter()
       lp.type = 'lowpass'
       lp.frequency.value = highHz
-      lp.Q.value = q
+      lp.Q.value = qDb
       head.connect(lp)
       head = lp
       filters.push(lp)
