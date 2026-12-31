@@ -18,6 +18,7 @@ interface Voice {
   readonly morph?: number
   setMorph(morph: number): void
   setMotion(motion: number): void
+  setTension?(offsetSemitones: number): void
   setLevel(level: number): void
   pitchAt(at: number): number
   soundsAt(at: number): boolean
@@ -118,10 +119,38 @@ function buildStudioImpulse(context: AudioContext, durationSec = 0.58, decayRate
   return buffer
 }
 
+/**
+ * Subtle tactile "elastic string tension" when pushing a finger away from a piano note's center
+ * toward the semitone boundary:
+ * - Dead-center (±0.12 st): 100% pure untouched Yamaha C5 (0 ct, 0% drive).
+ * - Stretching toward ±0.62 st: quadratic elastic micro-bend (up to ±14 ct) + warm tape/tube glow (up to 24%).
+ */
+export function pianoTensionForOffset(offsetSemitones: number): { detuneCents: number; driveMix: number } {
+  const abs = Math.abs(offsetSemitones)
+  if (!Number.isFinite(abs) || abs <= 0.12) return { detuneCents: 0, driveMix: 0 }
+  const norm = Math.min(1, (abs - 0.12) / 0.50)
+  const curve = norm * norm
+  return {
+    detuneCents: Math.sign(offsetSemitones) * curve * 14,
+    driveMix: curve * 0.24,
+  }
+}
+
+function buildWarmDriveCurve(size = 257) {
+  const curve = new Float32Array(size)
+  const norm = Math.tanh(2.8)
+  for (let i = 0; i < size; i++) {
+    const x = (i / (size - 1)) * 2 - 1
+    curve[i] = Math.tanh(2.8 * x) / norm
+  }
+  return curve
+}
+
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly reverbSend?: GainNode
   private readonly hallSend?: GainNode
+  private readonly warmDriveSend?: GainNode
   private readonly pianoBank: PianoSampleBank
   private readonly bassHarmonics: PeriodicWave
   private readonly padWave: PeriodicWave
@@ -180,6 +209,19 @@ export class ReferenceSynth {
       hallSend.gain.value = 0.34
       hallSend.connect(hallConvolver).connect(this.output)
       this.hallSend = hallSend
+    }
+    if (typeof context.createWaveShaper === 'function') {
+      const driveSend = context.createGain()
+      driveSend.gain.value = 1
+      const shaper = context.createWaveShaper()
+      shaper.curve = buildWarmDriveCurve()
+      shaper.oversample = '2x'
+      const warmth = context.createBiquadFilter()
+      warmth.type = 'lowpass'
+      warmth.frequency.value = 3200
+      warmth.Q.value = 0.65
+      driveSend.connect(shaper).connect(warmth).connect(this.output)
+      this.warmDriveSend = driveSend
     }
     this.pianoBank = new PianoSampleBank(context)
     this.pianoBank.ensureLoaded()
@@ -245,20 +287,23 @@ export class ReferenceSynth {
     const pressed = this.voices.get(id)
     const voice = pressed?.voice
     if (!voice || !Number.isFinite(midi) || voice.midi === midi) return
-    // A real acoustic grand piano cannot bend pitch like warped tape! When sliding across
-    // semitones on the Touch Pad in Piano mode, keep each struck key pure (zero warped detune)
-    // and cleanly strike each new Yamaha C5 key with gentle hysteresis (zero boundary stutter!).
+    // Elastic piano string tension + clean glissando: pushing away from note center adds subtle
+    // tactile string bend & warm harmonic bloom, then resolves cleanly into the next real Yamaha C5 key!
     if (voice.sampleRootMidi !== undefined) {
-      const targetKey = Math.round(midi)
       const currentKey = Math.round(voice.midi)
-      if (targetKey !== currentKey && Math.abs(midi - currentKey) >= 0.62) {
+      const targetKey = Math.round(midi)
+      const offset = midi - currentKey
+      if (targetKey !== currentKey && Math.abs(offset) >= 0.62) {
         const replacement = this.createSampledPianoVoice(targetKey, pressed.sustained, voice.level, voice.morph, 0, 0.010)
         if (replacement) {
+          voice.setTension?.(0)
           this.transient.add(voice)
           // Lush 0.95 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
           voice.release(this.context.currentTime, 0.95)
           pressed.voice = replacement
         }
+      } else {
+        voice.setTension?.(offset)
       }
       return
     }
@@ -425,6 +470,11 @@ export class ReferenceSynth {
     expression.gain.value = voiceLevel
     source.connect(envelope).connect(releaseGate).connect(expression).connect(this.output)
     if (this.reverbSend) expression.connect(this.reverbSend)
+    const driveTap = this.warmDriveSend ? this.context.createGain() : undefined
+    if (driveTap && this.warmDriveSend) {
+      driveTap.gain.value = 0
+      expression.connect(driveTap).connect(this.warmDriveSend)
+    }
     source.start(now, Math.min(startOffsetSec, Math.max(0, buffer.duration - 0.1)))
 
     let stopAt = Infinity
@@ -453,6 +503,12 @@ export class ReferenceSynth {
       get morph() { return morph },
       setMorph: () => {},
       setMotion: () => {},
+      setTension: offsetSemitones => {
+        const { detuneCents, driveMix } = pianoTensionForOffset(offsetSemitones)
+        const at = this.context.currentTime
+        source.detune.setTargetAtTime(detuneCents, at, 0.020)
+        driveTap?.gain.setTargetAtTime(driveMix, at, 0.022)
+      },
       setLevel: value => {
         voiceLevel = Math.max(0, Math.min(1, value))
         expression.gain.setTargetAtTime(voiceLevel, this.context.currentTime, volumeSmoothing)
@@ -507,6 +563,7 @@ export class ReferenceSynth {
       envelope.disconnect()
       releaseGate.disconnect()
       expression.disconnect()
+      driveTap?.disconnect()
       this.transient.delete(voice)
       if (this.drone?.voice === voice) this.drone = undefined
     }

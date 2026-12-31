@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeSustainLoopWindow, pickNearestSample } from '../src/audio/pianoSampler'
+import { pianoTensionForOffset } from '../src/audio/synth'
 
 describe('Yamaha C5 Salamander piano sampler selection', () => {
   const bank = [36, 42, 48, 54, 60, 66, 72, 78, 84, 96].map(rootMidi => ({ rootMidi }))
@@ -25,5 +26,17 @@ describe('Yamaha C5 Salamander piano sampler selection', () => {
       expect(win!.loopLenSec).toBeGreaterThanOrEqual(0.22)
     }
     expect(computeSustainLoopWindow(0.4)).toBeUndefined()
+  })
+
+  it('keeps dead-center piano notes pure and smoothly ramps elastic bend + warm drive near semitone boundaries', () => {
+    expect(pianoTensionForOffset(0)).toEqual({ detuneCents: 0, driveMix: 0 })
+    expect(pianoTensionForOffset(0.1)).toEqual({ detuneCents: 0, driveMix: 0 })
+    const mid = pianoTensionForOffset(0.37)
+    const edge = pianoTensionForOffset(0.62)
+    expect(mid.detuneCents).toBeGreaterThan(0)
+    expect(mid.detuneCents).toBeLessThan(edge.detuneCents)
+    expect(edge.detuneCents).toBeCloseTo(14, 5)
+    expect(edge.driveMix).toBeCloseTo(0.24, 5)
+    expect(pianoTensionForOffset(-0.62).detuneCents).toBeCloseTo(-14, 5)
   })
 })
