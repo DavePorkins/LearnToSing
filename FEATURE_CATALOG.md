@@ -231,3 +231,6 @@
 - „Akkorde“ zeigt sofort alle sieben Stufen. Tippen wählt an oder ab. Punkte zeigen die Auswahl, ein Ring zeigt klingende Akkorde. Halten übernimmt die Auswahl. Im normalen 12-EDO-Studio schaltet „Pad“ die Auswahl auf das Synth-Pad. Vertikal gilt der nächstgelegene gewählte Grundton pro Oktave. Letzte Abwahl schaltet auf Einzelton zurück.
 - Live folgen Schlitz und Pinsel dem rollenden Audiopuffer. Beim Zeichnen einer Box bleiben die Achsen stabil. Clips bieten die drei Werkzeuge für Originalaudio bei pausiertem Transport. Werkzeuge erneut antippen für normale Navigation.
 - Markenzeile auch mobil sichtbar, Oud mit 18 ms Anschlag und reduziertem Pegel. Handy-Lautsprecher und echte Mikrofone noch gegenprüfen.
+
+### Mobile Bedienung und Klang
+Studio startet mit MIDI 24–132. Globale Schalter und vier Tabs sind getrennt. Vollbild blendet Tabs und untere Studio-Leiste aus. Aufnahme-Werkzeuge mit Symbolen sitzen in der horizontal verschiebbaren Klangzeile. Akkordpunkte stehen über der Beschriftung. Die Oud erhält ab C6 bis C7 stufenlos mehr Grundton.

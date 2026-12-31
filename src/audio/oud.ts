@@ -42,9 +42,13 @@ export function renderOudString(midi: number, sampleRate: number): Float32Array<
     peak = Math.max(peak, Math.abs(pcm[i]))
   }
   const gain = 0.94 / Math.max(0.01, peak)
+  // Short delay lines lose their fundamental before the soft attack finishes.
+  const support = 0.2 * Math.max(0, Math.min(1, (midi - 84) / 12))
   const fadeFrames = Math.round(sampleRate * 0.34)
   for (let i = 0; i < pcm.length; i++) {
-    pcm[i] *= gain * Math.min(1, (pcm.length - 1 - i) / fadeFrames)
+    const t = i / sampleRate
+    const body = support && support * Math.sin(2 * Math.PI * hz * t) * Math.exp(-5 * t)
+    pcm[i] = (pcm[i] * gain * (1 - support) + body) * Math.min(1, (pcm.length - 1 - i) / fadeFrames)
   }
   return pcm
 }

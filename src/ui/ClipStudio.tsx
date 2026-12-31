@@ -321,22 +321,23 @@ function ClipTransport({ studio, session, blocked, result, notes, span, zoom }: 
   const clearLoop = a !== undefined && <button type="button" className="studio-pill clip-clear" aria-label={t.clearLoop}
     title={t.clearLoop} onClick={() => change({ a: undefined, b: undefined })}>×</button>
   return <>
-    <div className="clip-ab-bar">
-      <div className="segmented-control clip-ab-control" role="group" aria-label={t.clipPlaybackSource}>
-        {(['original', 'mix', 'piano'] as const).map(src => (
-          <button key={src} type="button" aria-pressed={audioSource === src}
-            title={t.clipSourceHint}
-            onClick={() => void selectSource(src)}>
-            {t.clipSources[src]}
-          </button>
-        ))}
-      </div>
-      <div className="segmented-control timbre-island" role="group" aria-label={t.timbre}>
-        <InstrumentButtons studio={studio} />
-      </div>
-      <small id="clip-audition-hint" className="sr-only">{audioSource === 'piano' ? t.clipAuditionPiano : t.clipAuditionAudio}</small>
-    </div>
     <ClipCanvas buffer={session.buffer} pause={pause} blocked={blocked || playing} studio={studio} result={result} notes={notes} audition={audition} stopAudition={stopAudition}
+      renderTools={tools => <div className="clip-ab-bar">
+        <div className="segmented-control clip-ab-control" role="group" aria-label={t.clipPlaybackSource}>
+          {(['original', 'mix', 'piano'] as const).map(src => (
+            <button key={src} type="button" aria-pressed={audioSource === src}
+              title={t.clipSourceHint}
+              onClick={() => void selectSource(src)}>
+              {t.clipSources[src]}
+            </button>
+          ))}
+        </div>
+        {tools}
+        <div className="segmented-control timbre-island" role="group" aria-label={t.timbre}>
+          <InstrumentButtons studio={studio} />
+        </div>
+        <small id="clip-audition-hint" className="sr-only">{audioSource === 'piano' ? t.clipAuditionPiano : t.clipAuditionAudio}</small>
+      </div>}
       pianoOnly={audioSource === 'piano'} settings={settings} position={position} span={span} zoom={zoom}
       scrub={scrub} endScrub={endScrub} seek={seek}>
       {clearLoop}

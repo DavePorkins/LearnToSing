@@ -1074,7 +1074,9 @@ export function PitchCanvas({
       plotTop.current = Math.max(50, (toolbar.current?.offsetHeight ?? 0) + 6)
       const footerElement = footer.current
       const timeline = footerElement?.querySelector('.live-timeline')
-      if (footerElement && timeline) {
+      if (footerElement && !footerElement.offsetHeight) {
+        footerHeight.current = railClearance.current = 6
+      } else if (footerElement && timeline) {
         const canvasRect = element.getBoundingClientRect()
         footerHeight.current = canvasRect.bottom - timeline.getBoundingClientRect().top
         railClearance.current = canvasRect.bottom - footerElement.getBoundingClientRect().top + 4

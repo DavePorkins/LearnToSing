@@ -1,3 +1,4 @@
+import { SliceToolIcon, BrushToolIcon, BoxToolIcon } from './TimbreIcon'
 import { useLiveSampler } from './useLiveSampler'
 import type { LiveSamplePlot, SampleTool } from './useLiveSampler'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -56,6 +57,7 @@ interface Props {
   seek: (time: number) => void
   audition: (startSec: number, endSec: number, midi: number, held: boolean) => void
   stopAudition: () => void
+  renderTools: (tools: ReactNode) => ReactNode
   children?: ReactNode
 }
 
@@ -110,7 +112,7 @@ export function clipRange(notes: ClipNote[]) {
 }
 
 export function ClipCanvas({ buffer, pause, blocked, studio, result, notes, position, span, settings, pianoOnly, zoom, scrub, endScrub,
-  seek, audition, stopAudition, children }: Props) {
+  seek, audition, stopAudition, renderTools, children }: Props) {
   const { copy, resolvedMode } = studio
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -459,15 +461,16 @@ export function ClipCanvas({ buffer, pause, blocked, studio, result, notes, posi
 
   const t = copy.t
   return <>
-    {!pianoOnly && <div className="segmented-control clip-sampler">
+    {renderTools(!pianoOnly && <div className="segmented-control clip-sampler">
       {(['slice', 'brush', 'box'] as const).map((item, i) =>
         <button type="button" key={item} aria-pressed={active === item}
+          aria-label={[t.sampleSlice, t.sampleBrush, t.sampleBox][i]}
           title={[t.sampleSliceHint, t.sampleBrushHint, t.sampleBoxHint][i]}
           onClick={() => { pause(); sampler.stopAll(); setTool(item === active ? undefined : item) }}>
-          {[t.sampleSlice, t.sampleBrush, t.sampleBox][i]}
+          {[<SliceToolIcon size={19} />, <BrushToolIcon size={19} />, <BoxToolIcon size={19} />][i]}
         </button>)}
       {!!sampler.activeCount && <button type="button" aria-label={t.clearLoop} onClick={sampler.stopAll}>× {sampler.activeCount}</button>}
-    </div>}
+    </div>)}
     <div className="pitch-canvas clip-canvas">
     <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} aria-describedby="clip-audition-hint" title={copy.t.clipPitchGestures}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}

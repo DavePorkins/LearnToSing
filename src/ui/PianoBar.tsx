@@ -636,14 +636,14 @@ export function PianoBar({
             <circle cx="16" cy="7" r="2" fill="currentColor" />
           </svg>
         </button> : <button type="button" className="pad-chords-toggle"
-          aria-label={t.padChords} title={activeChordIdx.length ? t.padChordHint : t.padEmpty}
+          aria-label={t.padChords} title={t.padChordHint}
           aria-pressed={!!chordSet?.pad && chordSet.available} disabled={blocked || !chordSet?.available || !activeChordIdx.length}
           onClick={() => chordSet?.setPad(!chordSet.pad)}>Pad</button>}
       </div>
       {(pickingKey || chordsOpen) && <div className="chord-popover">
         {pickingKey && <p id={keyHint} className="key-pick-hint" role="status">{t.pickChordKey}</p>}
-        {chordSet?.available && !pickingKey && <p className="key-pick-hint" role="status">
-          {!activeChordIdx.length ? t.padEmpty : chordSet.pad ? t.padChordHint : t.padChords + ' · ' + activeChordIdx.length}
+        {chordSet?.available && !pickingKey && activeChordIdx.length > 0 && <p className="key-pick-hint" role="status">
+          {chordSet.pad ? t.padChordHint : t.padChords + ' · ' + activeChordIdx.length}
         </p>}
         {chordsOpen && <div className="chord-strip" id={chordId} role="group" aria-label={t.chords}
           style={{ '--chord-count': displayedChordIndices.length } as CSSProperties}

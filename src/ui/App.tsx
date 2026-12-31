@@ -201,15 +201,6 @@ export function App() {
               <circle cx="12" cy="11.5" r="3" />
             </HeaderIcon>
           </button>
-          <button type="button" className="icon-button zen-button" aria-pressed={activeZen}
-            aria-label={activeZen ? t.zenModeOff : t.zenModeOn}
-            title={activeZen ? t.zenModeOff : t.zenModeOn}
-            onClick={() => activeZen ? exitZen() : enterZen()}>
-            <HeaderIcon>
-              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
-              <path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z" />
-            </HeaderIcon>
-          </button>
           <button type="button" className="icon-button fullscreen-button" aria-pressed={fullscreen.active}
             aria-label={fullscreen.active ? t.fullscreenOff : t.fullscreenOn}
             title={fullscreen.active ? t.fullscreenOff : t.fullscreenOn} onClick={fullscreen.toggle}>
@@ -231,6 +222,15 @@ export function App() {
           }}><span className="tab-label">{t[item]}</span><TabIcon tab={item} />
           {item === 'studio' && tab !== 'studio' && recordingActive &&
             <span className="tab-recording" role="img" aria-label={t.recording} />}</button>)}
+          <button type="button" className="zen-button" aria-pressed={activeZen}
+            aria-label={activeZen ? t.zenModeOff : t.zenModeOn}
+            title={activeZen ? t.zenModeOff : t.zenModeOn}
+            onClick={() => activeZen ? exitZen() : enterZen()}>
+            <HeaderIcon>
+              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+              <path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z" />
+            </HeaderIcon><span className="tab-label">Immersive</span>
+          </button>
       </nav>
     </header>
     <main ref={main}>
@@ -276,8 +276,8 @@ export function App() {
 function TabIcon({ tab }: { tab: Tab }) {
   const paths = {
     studio: 'M2 12h4l3-7 4 14 3-7h6',
-    progress: 'M5 19v-5m7 5V9m7 10V4',
-    journal: 'M4 5h16v14H4zm4 4h8m-8 5h5',
+    progress: 'M2 6l2 2 4-5M11 6h10M2 16l2 2 4-5M11 16h10',
+    journal: 'M3 4h18v5H3zM5 9v11h14V9m-10 4h6',
   }
   return <svg className="tab-icon" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[tab]} /></svg>
