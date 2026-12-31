@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { audioFrameAt, audioFrameTimeMs, LivePcmRing } from '../src/audio/livePcm'
+import { sampleTimeAtX } from '../src/ui/useLiveSampler'
+import { historyViewport } from '../src/ui/spectrogram'
 import { computeSampleGain, extractCrossfadedLoop, LiveSampler } from '../src/audio/liveSampler'
 import { fakeContext } from './fakeContext'
 
@@ -53,6 +56,51 @@ describe('live retro-sampler math', () => {
   })
 })
 
+describe('absolute live PCM frames', () => {
+  it('reads across the storage wrap and rejects requests for overwritten or future frames', () => {
+    const ring = new LivePcmRing(8)
+    const frame = 300 * 48000
+    ring.append(Float32Array.of(0.125, 0.25, 0.375, 0.5, 0.625, 0.75), frame)
+    ring.append(Float32Array.of(-0.25, -0.5, -0.75, -1), frame + 6)
+    const part = ring.snapshot(frame + 5, frame + 9)
+    expect(part.endFrame).toBe(frame + 9)
+    expect(part.samples[0]).toBeCloseTo(0.75, 4)
+    expect([...part.samples.slice(1)]).toEqual([-0.25, -0.5, -0.75])
+    expect(ring.snapshot(frame, frame + 2).samples.length).toBe(0)
+    expect(ring.snapshot(frame + 10, frame + 20).samples.length).toBe(0)
+  })
+
+  it('represents a gap in audio quanta without sliding old frames to the new timestamp', () => {
+    const ring = new LivePcmRing(8)
+    ring.append(Float32Array.of(-0.25, -0.5), 100)
+    ring.append(Float32Array.of(-0.75, -1), 104)
+    expect([...ring.snapshot(100, 106).samples]).toEqual([-0.25, -0.5, 0, 0, -0.75, -1])
+  })
+
+  it.each([undefined, 230000])('joins a live or scrolled canvas coordinate to the same PCM interval (end %s)', frozen => {
+    const edge = 330000
+    const durationMs = 120000
+    const viewEndMs = historyViewport(edge, 5000, durationMs, frozen).end
+    const touched = sampleTimeAtX(150, { left: 0, tip: 300, top: 0, bottom: 400, durationMs, viewEndMs })
+    expect(touched).toBe((frozen ?? edge) - 60000)
+
+    const clock = { audioTime: 320, performanceMs: edge, sampleRate: 16000 }
+    const startFrame = audioFrameAt(clock, touched - 50)
+    const endFrame = audioFrameAt(clock, touched + 80)
+    const ring = new LivePcmRing(4096)
+    ring.append(new Float32Array(800).fill(-0.25), startFrame)
+    ring.append(new Float32Array(1280).fill(-0.75), startFrame + 800)
+    const snap = ring.snapshot(startFrame, endFrame)
+    const { context, sources } = samplerContext()
+    const sampler = new LiveSampler(context)
+    sampler.loadTimeline(snap.samples, clock.sampleRate, audioFrameTimeMs(clock, snap.endFrame))
+    const preview = sampler.playReplay(touched, edge + 500, 7, 0.04)
+    const output = sources[0].buffer as AudioBuffer
+    expect(preview?.startMs).toBe(touched)
+    expect(output.getChannelData(0)).toEqual(new Float32Array(640).fill(-0.75))
+  })
+})
+
 describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => {
   it('replays multiple retroactive timestamps simultaneously, scrubs cleanly, and pins/clears multiple loops', () => {
     const { context, sources } = samplerContext()
@@ -97,6 +145,33 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     sampler.stopAll()
     expect(sampler.replayCount).toBe(0)
     expect(sampler.loopCount).toBe(0)
+  })
+
+  it.each([undefined, { lowMidi: 58, highMidi: 62 }])('plays newly recorded PCM and holds the touched passage (%s)', band => {
+    const { context, sources } = samplerContext()
+    const sampler = new LiveSampler(context)
+    const rate = 16000
+    const touched = 90000
+    // A cached older tone ends 180 ms before the touch. It must not be replayed as a fallback.
+    sampler.loadTimeline(new Float32Array(4800).fill(-0.125), rate, touched - 180)
+    expect(sampler.playReplay(touched - 55, touched, 9, 1.65, band)).toBeUndefined()
+    expect(sampler.startHoldLoop(touched - 55, touched + 235, touched, 9, band, touched)).toBeUndefined()
+    expect(sources.length).toBe(0)
+
+    sampler.loadTimeline(new Float32Array(1600).fill(-0.375), rate, touched + 5)
+    expect(sampler.playReplay(touched - 55, touched + 5, 9, 1.65, band)?.startMs).toBe(touched - 55)
+    expect((sources[0].buffer as AudioBuffer).getChannelData(0)[0]).toBe(-0.375)
+
+    const refreshed = new Float32Array(6400).fill(-0.375)
+    refreshed.fill(-0.625, 1600)
+    sampler.loadTimeline(refreshed, rate, touched + 270)
+    const loop = sampler.startHoldLoop(touched - 55, touched + 235, touched + 222, 9, band, touched)
+    expect(loop?.startMs).toBe(touched - 55)
+    expect(loop?.band).toEqual(band)
+    expect(sources[1].loop).toBe(true)
+    expect((sources[1].buffer as AudioBuffer).getChannelData(0)).toContain(-0.625)
+    expect(sources[1].start).toHaveBeenCalledWith(0, 0.06)
+    expect(sampler.activeState(touched + 222).holdLoops[0].playheadMs).toBe(touched + 5)
   })
 
   it('supports unlimited simultaneous Box-Select loops and temporary hold-loops (Slice & Brush) with clean clear-all', () => {

@@ -22,8 +22,8 @@ import type { PitchView, ZoomMode } from './pitchView'
 import { historyViewport, LiveSpectrogram, maxHistorySec } from './spectrogram'
 import { usePitchRail } from './usePitchRail'
 import { SynthTrace } from './synthTrace'
-import { loopChipPosition, useLiveSampler } from './useLiveSampler'
-import type { SamplerDrawState, SampleTool } from './useLiveSampler'
+import { loopChipPosition, sampleTimeAtX, useLiveSampler } from './useLiveSampler'
+import type { LiveSamplePlot, SamplerDrawState, SampleTool } from './useLiveSampler'
 import { useSynthPad } from './useSynthPad'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
@@ -95,7 +95,7 @@ export function PitchCanvas({
   const footer = useRef<HTMLDivElement>(null)
   const footerHeight = useRef(48)
   const railClearance = useRef(48)
-  const plot = useRef<LivePlot | undefined>(undefined)
+  const plot = useRef<LiveSamplePlot | undefined>(undefined)
   const plotTop = useRef(50)
   const spectrogram = useRef<LiveSpectrogram>(null)
   const [bpmDetector] = useState(() => new LiveBpmDetector())
@@ -171,19 +171,14 @@ export function PitchCanvas({
     const bounds = plot.current
     if (!bounds) return Math.round(rawMidi)
     const range = pitchView.current
-    const nowMs = performance.now()
-    const durationMs = studio.timeSpanSec * 1000
-    const liveEdge = studio.mic === 'on' ? nowMs : latestMsRef.current ?? nowMs
-    const viewEnd = historyViewport(liveEdge, earliestMsRef.current, durationMs, frozenEndRef.current).end
     const plotW = Math.max(1, bounds.tip - bounds.left)
     const plotH = Math.max(1, bounds.bottom - bounds.top)
     const pxPerSemitone = plotH / Math.max(0.5, range.max - range.min)
-    const pxPerMs = plotW / Math.max(100, durationMs)
+    const pxPerMs = plotW / Math.max(100, bounds.durationMs)
     // Scale snap capture strictly to ~30 CSS px around the fingertip (never jumps across screen when zoomed in!).
     const maxSemiDist = Math.min(2.2, Math.max(0.35, 30 / pxPerSemitone))
     const maxTimeMs = Math.min(180, Math.max(45, 34 / pxPerMs))
-    const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / plotW))
-    const touchTimeMs = viewEnd - ratio * durationMs
+    const touchTimeMs = sampleTimeAtX(x, bounds)
     let bestMidi: number | undefined
     let bestDist = maxSemiDist
     if (polyphonic && musicHistory.current) {
@@ -220,7 +215,7 @@ export function PitchCanvas({
   const activeSnap = pianoSnap ? snapToTrace : undefined
   const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padPin, activeSnap, studio.settings.timbre)
   const sampler = useLiveSampler(enabled ? sampleTool : undefined, plot, pitchView,
-    studio, frozenEndRef, earliestMsRef, latestMsRef, zenMode, activeSnap)
+    studio, zenMode, activeSnap)
   const totalClearCount = sampler.activeCount + pad.pinnedCount
   const clearAllActive = () => {
     sampler.stopAll()
@@ -293,12 +288,12 @@ export function PitchCanvas({
     if (tip <= left || bottom <= top) return
     // In Zen Mode, map touch pitch 1:1 to the full edge-to-edge canvas (zero vertical offset!);
     // The right rail shares the pitch scale but ends above the floating controls.
-    plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
     const frozen = frozenEndRef.current
     const earliest = earliestMsRef.current
     const liveEdge = studio.mic === 'on' ? now : latestMsRef.current ?? now
     const viewEnd = historyViewport(liveEdge, earliest, duration, frozen).end
+    plot.current = { left, tip, top, bottom, viewEndMs: viewEnd, durationMs: duration }
     const xFor = (time: number) => tip + (time - viewEnd) * (tip - left) / duration
     let first = history.length
     let firstMusic = musicHistory.current?.length ?? 0

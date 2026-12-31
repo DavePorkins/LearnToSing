@@ -46,14 +46,15 @@ export interface ReferenceTone extends ReferenceAutomation {
 export interface PcmSnapshot {
   samples: Float32Array<ArrayBuffer>
   sampleRate: number
+  capturedAtMs: number
 }
 
-export type PitchCommand = { type: 'snapshot'; id: number; maxSeconds?: number } | { type: 'record-start' | 'record-stop' }
+export type PitchCommand = { type: 'snapshot'; id: number; startFrame: number; endFrame: number } | { type: 'record-start' | 'record-stop' }
   | { type: 'reference-filter'; mode: ReferenceFilter; reset?: boolean }
   | ({ type: 'reference-probe' } & AcousticProbe)
   | ({ type: 'reference-tone' } & ReferenceTone)
 export type PitchMessage =
   | { type: 'frame'; frame: PitchFrame }
-  | ({ type: 'snapshot'; id: number } & PcmSnapshot)
+  | { type: 'snapshot'; id: number; samples: Float32Array<ArrayBuffer>; endFrame: number }
   | { type: 'record-chunk'; samples: Float32Array<ArrayBuffer>; length: number }
   | { type: 'record-end' }

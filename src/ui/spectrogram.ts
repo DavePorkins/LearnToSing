@@ -1,3 +1,4 @@
+import { livePcmHistorySec } from '../audio/livePcm'
 import { micFftSize } from '../audio/audioEngine'
 import type { AudioEngine } from '../audio/audioEngine'
 import { midiToHz } from '../audio/pitchMath'
@@ -8,7 +9,7 @@ import type { ResolvedMode } from './themes'
 const columnMs = 20
 // Tiled GPU ring buffer breaks the 8192 px single-texture ceiling cleanly:
 // 300 s (5 full minutes!) = 15,001 columns across 8 lazy 2048 px tiles!
-export const maxHistorySec = 300
+export const maxHistorySec = livePcmHistorySec
 export function historyViewport(now: number, earliest: number | undefined, windowMs: number, frozenEnd?: number) {
   const oldest = Math.max(earliest ?? now, now - maxHistorySec * 1000)
   const maxBack = Math.max(0, now - oldest - windowMs)

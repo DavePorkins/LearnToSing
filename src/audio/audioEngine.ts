@@ -1,3 +1,4 @@
+import { audioFrameAt, audioFrameTimeMs } from './livePcm'
 import pitchWorkletUrl from './worklets/pitchWorklet.ts?worker&url'
 import { speakerReferenceGuardSec } from './pitchProtocol'
 import type { AcousticProbe, PcmSnapshot, PitchCommand, PitchFrame, PitchMessage, ReferenceAutomation, ReferenceTone } from './pitchProtocol'
@@ -52,7 +53,7 @@ export class AudioEngine {
   private previousFrame = 0
   private outputSelection = Promise.resolve(false)
   private requestId = 0
-  private readonly snapshots = new Map<number, (snapshot?: PcmSnapshot) => void>()
+  private readonly snapshots = new Map<number, (snapshot?: Extract<PitchMessage, { type: 'snapshot' }>) => void>()
   private readonly frameListeners = new Set<(frame: PitchFrame) => void>()
   private readonly analysisListeners = new Set<(frame: VoiceAnalysisFrame) => void>()
   private readonly stateListeners = new Set<(state: MicState) => void>()
@@ -409,20 +410,25 @@ export class AudioEngine {
     for (const resolve of this.snapshots.values()) resolve()
   }
 
-  snapshot(maxSeconds?: number): Promise<PcmSnapshot> {
+  snapshot(startMs: number, endMs: number): Promise<PcmSnapshot> {
     const port = this.session?.worklet.port
-    if (!port) return Promise.reject(new Error('Microphone unavailable'))
+    const context = this.context
+    if (!port || !context) return Promise.reject(new Error('Microphone unavailable'))
+    const clock = { sampleRate: context.sampleRate, audioTime: context.currentTime, performanceMs: performance.now() }
+    const startFrame = audioFrameAt(clock, startMs)
+    const endFrame = audioFrameAt(clock, endMs)
     const id = ++this.requestId
     return new Promise((resolve, reject) => {
-      const finish = (snapshot?: PcmSnapshot) => {
+      const finish = (snapshot?: Extract<PitchMessage, { type: 'snapshot' }>) => {
         clearTimeout(timeout)
         this.snapshots.delete(id)
-        if (snapshot?.samples.length) resolve(snapshot)
-        else reject(new Error('No PCM snapshot available'))
+        if (snapshot?.samples.length) {
+          resolve({ samples: snapshot.samples, sampleRate: clock.sampleRate, capturedAtMs: audioFrameTimeMs(clock, snapshot.endFrame) })
+        } else reject(new Error('No PCM snapshot available'))
       }
       const timeout = setTimeout(finish, 2000)
       this.snapshots.set(id, finish)
-      port.postMessage({ type: 'snapshot', id, maxSeconds } satisfies PitchCommand)
+      port.postMessage({ type: 'snapshot', id, startFrame, endFrame } satisfies PitchCommand)
     })
   }
 

@@ -1,3 +1,4 @@
+import { LivePcmRing, livePcmHistorySec } from '../livePcm'
 import { ContinuousPitchDetector, SpikeProtector, vocalFryThreshold, VoiceTelemetry } from '../mpm'
 import { ReferenceCanceller } from '../nlms'
 import { PitchLowPass } from '../pitchLowPass'
@@ -31,8 +32,7 @@ class PitchWorklet extends AudioWorkletProcessor {
   private readonly discriminator = new VoiceDiscriminator(this.analysisRate, this.analysis.length, this.pitchWindow.length)
   private readonly tones: ReferenceTone[] = []
   private readonly hop = Math.round(sampleRate * 0.016)
-  // 300-second (5-minute!) 16-bit rolling PCM ring buffer (~28.8 MB at 48 kHz, allocation-free in process()!).
-  private readonly pcm = new Int16Array(Math.round(sampleRate * 300))
+  private readonly pcm = new LivePcmRing(Math.round(sampleRate * livePcmHistorySec))
   private readonly message: Extract<PitchMessage, { type: 'frame' }> = {
     type: 'frame',
     frame: {
@@ -42,8 +42,6 @@ class PitchWorklet extends AudioWorkletProcessor {
   }
   private analysisWrite = 0
   private analysisCount = 0
-  private pcmWrite = 0
-  private pcmCount = 0
   private hopCount = 0
   private strideCount = 0
   private readonly micLowPass = new PitchLowPass(this.stride)
@@ -57,16 +55,8 @@ class PitchWorklet extends AudioWorkletProcessor {
     super()
     this.port.onmessage = ({ data }: MessageEvent<PitchCommand>) => {
       if (data.type === 'snapshot') {
-        const limit = data.maxSeconds && data.maxSeconds > 0
-          ? Math.min(this.pcmCount, Math.round(sampleRate * data.maxSeconds))
-          : this.pcmCount
-        const samples = new Float32Array(limit)
-        const start = (this.pcmWrite - limit + this.pcm.length) % this.pcm.length
-        const inv = 1 / 32768
-        for (let i = 0; i < limit; i++) {
-          samples[i] = this.pcm[(start + i) % this.pcm.length] * inv
-        }
-        const response = { type: 'snapshot', id: data.id, samples, sampleRate } satisfies PitchMessage
+        const { samples, endFrame } = this.pcm.snapshot(data.startFrame, data.endFrame)
+        const response = { type: 'snapshot', id: data.id, samples, endFrame } satisfies PitchMessage
         this.port.postMessage(response, [samples.buffer])
       } else if (data.type === 'reference-probe') {
         this.probe = data
@@ -98,14 +88,10 @@ class PitchWorklet extends AudioWorkletProcessor {
     const mono = inputs[0]?.[0]
     const reference = inputs[1]?.[0]
     if (!mono) return true
+    this.pcm.append(mono, currentFrame)
     const cancelReference = this.referenceFilter === 'nlms' && this.findReference(currentFrame / sampleRate, 0) !== undefined
     for (let index = 0; index < mono.length; index++) {
       const value = mono[index]
-      const clamped = value > 1 ? 1 : value < -1 ? -1 : value
-      this.pcm[this.pcmWrite] = clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767)
-      this.pcmWrite = (this.pcmWrite + 1) % this.pcm.length
-      if (this.pcmCount < this.pcm.length) this.pcmCount++
-
       this.nativeEnergy += value * value
       this.nativePeak = Math.max(this.nativePeak, Math.abs(value))
       // Match the phase delay of the two NLMS inputs, including during reference tails.

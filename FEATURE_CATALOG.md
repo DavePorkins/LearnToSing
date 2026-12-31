@@ -157,7 +157,7 @@
 - **`PLT-12` Zen-Modus (`Reines Spektrum`)**: 1-Tipp-Minimal-Vollbildmodus ohne Header, Tabs, horizontale Notenlinien, Achsenbeschriftung, Zielbalken oder Ton-Spur-Overlays — 100 % randloses HD-Spektrogramm zum freien Staunen & Ausprobieren (z. B. auch für Kinder). Unsichtbare Rand-Zoom-Zonen (rechter Rand = Tonhöhen-Pan/Zoom, unterer Rand = Zeitzoom/Scroll) bleiben aktiv. Optionales Klavier über dezente Eck-Taste zuschaltbar.
 
 ### 5-Minuten-Live-Puffer, 6-Zeilen-HD-Spektrogramm & Werkzeug-Entkopplung (v2.45)
-- **`AUD-23` 5-Minuten-Ringpuffer (300 s)**: `pitchWorklet.ts` nutzt allokationsfreies `Int16Array` (28,8 MB bei 48 kHz) + `LiveSpectrogram` kachelt lazy in 2048-px-GPU-Kacheln (8 Kacheln max.) + `useLiveSampler` lädt adaptiv nur den benötigten Zeitbereich (35–300 s).
+- **`AUD-23` 5-Minuten-Ringpuffer (300 s)**: `pitchWorklet.ts` nutzt allokationsfreies `Int16Array` (28,8 MB bei 48 kHz) + `LiveSpectrogram` kachelt lazy in 2048-px-GPU-Kacheln (8 Kacheln max.) + `useLiveSampler` ruft nur die für die Geste benötigten Audioframes ab.
 - **`ANA-15` 6 Zeilen/Halbton (649 Zeilen) & Theme-harmonische Light-Mode-Paletten**: `spectrumPalette(mode, palette)` erzeugt für jedes der 8 Farbschemata eine eigene, nicht überbelichtete Ink-on-Paper-Palette (`alphaGamma = 1,68`) mit `imageSmoothingQuality = 'high'`.
 - **Werkzeug-UX & Bugfixes**: Zen-Ende belässt Browser-Vollbild aktiv; eigenständige Werkzeuge (`Pinsel/Synth`, `Halten`, `Klavier`) direkt in der Zen-Kapsel & bei zugeklapptem Klavier; hauchfeine rechte Rand-Klammer statt breitem Balken; Mikrofon startet nach Rückkehr aus der Aufnahme-Analyse automatisch wieder; kompaktere Clip-Studio-Kopfzeile ohne `(KI)`-Suffix (`Mehrstimmig` als Standard).
 
@@ -204,3 +204,8 @@
 
 - Der Live-Knopf hat einen Randabstand und zeigt die hervorgehobene Umrandung am Live-Zeitpunkt. Frequenzlabels und Randgesten enden oberhalb der Fußleiste. Die Instrumente liegen transparent über dem Spektrum, und Klaviatur und Flügel haben unterschiedliche Symbole.
 - Die gezupfte Oud hat weniger Saitendämpfung und eine sanft angehobene Abklingphase. Das Ende blendet bis zur Stille aus.
+
+### Zeitzuordnung für Live-Samples (v2.59)
+
+- Schlitz und Selektionspinsel lesen den Zeitbereich aus der zuletzt gezeichneten Ansicht. PCM-Ausschnitte tragen die Audioframe-Grenzen aus dem Worklet. Damit bleibt die Position unabhängig von der Laufzeit der Antwort und von der Länge des Puffers.
+- Das Halten lädt denselben Ausschnitt um die berührte Stelle nach und setzt den laufenden Abspielkopf beim Übergang zur Schleife fort. Fehlende Samples werden beim Abspielen begrenzt, ohne auf einen älteren Ausschnitt auszuweichen.

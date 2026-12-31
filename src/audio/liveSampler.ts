@@ -10,7 +10,8 @@ const maxReplays = 12
 const maxMakeupGain = 6.3 // +16 dB for quiet acoustic captures
 const targetPeak = 0.72
 const loopFadeSec = 0.028
-const scrubGrainSec = 0.095
+export const liveScrubRadiusMs = 47.5
+export const maxPinnedLoopMs = 12000
 const scrubMinIntervalMs = 36
 
 export interface FrequencyBand {
@@ -29,7 +30,7 @@ export function sampleBandCutoffs(band: FrequencyBand, sampleRate: number) {
 export interface CapturedTimeline {
   samples: Float32Array<ArrayBuffer>
   sampleRate: number
-  /** performance.now() timestamp corresponding to the last sample in `samples`. */
+  /** performance.now() timestamp immediately after the last sample in `samples`. */
   capturedAtMs: number
 }
 
@@ -157,7 +158,7 @@ export class LiveSampler {
     const durationMs = (timeline.samples.length / timeline.sampleRate) * 1000
     const startTimelineMs = timeline.capturedAtMs - durationMs
     const clampedMs = Math.max(startTimelineMs, Math.min(timeline.capturedAtMs, timeMs))
-    return Math.floor(((clampedMs - startTimelineMs) / 1000) * timeline.sampleRate)
+    return Math.round(((clampedMs - startTimelineMs) / 1000) * timeline.sampleRate)
   }
 
   /** Build a steep 24 dB/oct Butterworth highpass + lowpass chain to isolate a 2D spectrogram frequency band! */
@@ -215,16 +216,16 @@ export class LiveSampler {
   playReplay(startMs: number, nowMs: number, id = 0, durationLimitSec?: number, band?: FrequencyBand): ActiveReplay | undefined {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 64) return
+    const startIdx = this.sampleIndexAt(startMs, timeline)
+    const endIdx = durationLimitSec === undefined ? timeline.samples.length
+      : this.sampleIndexAt(startMs + durationLimitSec * 1000, timeline)
+    const length = endIdx - startIdx
+    if (length < 64) return
     this.stopReplay(id)
     if (this.replays.size >= maxReplays) {
       const oldest = this.replays.keys().next().value
       if (oldest !== undefined) this.stopReplay(oldest)
     }
-    const startIdx = Math.min(timeline.samples.length - 64, this.sampleIndexAt(startMs, timeline))
-    const maxSamples = durationLimitSec ? Math.round(durationLimitSec * timeline.sampleRate) : timeline.samples.length
-    const endIdx = Math.min(timeline.samples.length, startIdx + maxSamples)
-    const length = endIdx - startIdx
-    if (length < 64) return
 
     const buffer = this.context.createBuffer(1, length, timeline.sampleRate)
     buffer.getChannelData(0).set(timeline.samples.subarray(startIdx, endIdx))
@@ -270,13 +271,14 @@ export class LiveSampler {
   scrubAt(timeMs: number, direction: number, nowMs: number, id = 0, band?: FrequencyBand) {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 128) return
-    const lastAt = this.lastScrubByPointer.get(id) ?? 0
+    const lastAt = this.lastScrubByPointer.get(id) ?? -Infinity
     if (nowMs - lastAt < scrubMinIntervalMs) return
+    const startIdx = this.sampleIndexAt(timeMs - liveScrubRadiusMs, timeline)
+    const endIdx = this.sampleIndexAt(timeMs + liveScrubRadiusMs, timeline)
+    const grainSamples = endIdx - startIdx
+    if (grainSamples < 128) return
     this.lastScrubByPointer.set(id, nowMs)
 
-    const grainSamples = Math.min(timeline.samples.length, Math.max(128, Math.round(scrubGrainSec * timeline.sampleRate)))
-    const centerIdx = this.sampleIndexAt(timeMs, timeline)
-    const startIdx = Math.max(0, Math.min(timeline.samples.length - grainSamples, centerIdx - Math.floor(grainSamples / 2)))
     // Compensate for the Hann window's 0.5 average amplitude so scrubbing matches tap/replay loudness seamlessly!
     const gainLevel = Math.min(maxMakeupGain, computeSampleGain(timeline.samples, startIdx, startIdx + grainSamples) * 1.25)
 
@@ -327,24 +329,15 @@ export class LiveSampler {
   }
 
   /** Start a temporary continuous crossfaded loop while the user holds down (Slice or selective Brush). */
-  startHoldLoop(startMs: number, endMs: number, nowMs: number, id = 0, band?: FrequencyBand): ActiveLoop | undefined {
+  startHoldLoop(startMs: number, endMs: number, nowMs: number, id = 0, band?: FrequencyBand, anchorMs = startMs): ActiveLoop | undefined {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 256) return
-    this.stopHoldLoop(id)
-    const loMs = Math.min(startMs, endMs)
-    const hiMs = Math.max(startMs, endMs)
     const minSamples = Math.round(0.08 * timeline.sampleRate)
     const maxSamples = Math.round(6.0 * timeline.sampleRate)
-
-    let startIdx = this.sampleIndexAt(loMs, timeline)
-    let endIdx = this.sampleIndexAt(hiMs, timeline)
-    if (endIdx - startIdx < minSamples) {
-      const half = Math.round(0.16 * timeline.sampleRate)
-      startIdx = Math.max(0, startIdx - half)
-      endIdx = Math.min(timeline.samples.length, startIdx + half * 2)
-    }
-    if (endIdx - startIdx > maxSamples) endIdx = startIdx + maxSamples
+    const startIdx = this.sampleIndexAt(Math.min(startMs, endMs), timeline)
+    const endIdx = Math.min(startIdx + maxSamples, this.sampleIndexAt(Math.max(startMs, endMs), timeline))
     if (endIdx - startIdx < minSamples) return
+    this.stopHoldLoop(id)
 
     const fadeSamples = Math.min(Math.round(loopFadeSec * timeline.sampleRate), Math.floor((endIdx - startIdx) / 4))
     const looped = extractCrossfadedLoop(timeline.samples, startIdx, endIdx, fadeSamples)
@@ -364,15 +357,19 @@ export class LiveSampler {
     const actualStartMs = timeline.capturedAtMs - ((timeline.samples.length - startIdx) / timeline.sampleRate) * 1000
     const durationMs = (looped.length / timeline.sampleRate) * 1000
     const actualEndMs = actualStartMs + durationMs
+    const replay = this.replays.get(id)?.meta
+    const cursor = replay ? Math.min(replay.endMs, replay.startMs + Math.max(0, nowMs - replay.startedAtMs)) : anchorMs
+    const phaseMs = Math.max(0, cursor - actualStartMs) % durationMs
+    const startedAtMs = nowMs - phaseMs
     const entry: PlayingLoop = {
-      id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs: nowMs, band,
+      id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs, band,
       source, gain, filters, baseGain,
     }
     this.holdLoops.set(id, entry)
     this.rebalanceVoices()
     this.notifyCounts()
-    source.start(now)
-    return { id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs: nowMs, band }
+    source.start(now, phaseMs / 1000)
+    return { id, startMs: actualStartMs, endMs: actualEndMs, durationMs, startedAtMs, band }
   }
 
   stopHoldLoop(id?: number) {
@@ -403,7 +400,7 @@ export class LiveSampler {
     const loMs = Math.min(startMs, endMs)
     const hiMs = Math.max(startMs, endMs)
     const minSamples = Math.round(0.08 * timeline.sampleRate)
-    const maxSamples = Math.round(12.0 * timeline.sampleRate)
+    const maxSamples = Math.round(maxPinnedLoopMs * timeline.sampleRate / 1000)
 
     let startIdx = this.sampleIndexAt(loMs, timeline)
     let endIdx = this.sampleIndexAt(hiMs, timeline)

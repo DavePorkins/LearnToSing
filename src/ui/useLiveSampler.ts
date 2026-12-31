@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject } from 'react'
-import { LiveSampler, sampleBandCutoffs } from '../audio/liveSampler'
+import { LiveSampler, liveScrubRadiusMs, maxPinnedLoopMs, sampleBandCutoffs } from '../audio/liveSampler'
 import type { FrequencyBand } from '../audio/liveSampler'
 import { hzToMidi } from '../audio/pitchMath'
 import type { PitchView } from './pitchView'
-import { historyViewport, maxHistorySec } from './spectrogram'
 import type { LivePlot } from './usePitchGestures'
 import type { Studio } from './useStudio'
 
 export function loopChipPosition(left: number, top: number, index: number, zen: boolean) {
   return { x: left + (zen ? 14 : 8), y: top + (zen ? 64 : 8) + index * 28 }
+}
+
+export interface LiveSamplePlot extends LivePlot {
+  viewEndMs: number
+  durationMs: number
+}
+
+export function sampleTimeAtX(x: number, bounds: LiveSamplePlot) {
+  const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / Math.max(1, bounds.tip - bounds.left)))
+  return bounds.viewEndMs - ratio * bounds.durationMs
 }
 
 export type SampleTool = 'slice' | 'brush' | 'box'
@@ -34,6 +43,8 @@ interface DragState {
   holdLooping: boolean
   holdTimer?: number
   soundingBand?: FrequencyBand
+  capturePending?: boolean
+  motionRevision: number
   box?: { loopId: number; anchorMs?: number; band?: FrequencyBand }
 }
 
@@ -50,15 +61,16 @@ const brushBandFor = (midi: number): FrequencyBand => ({ lowMidi: midi - brushRa
 const sliceHoldDelayMs = 220
 const brushHoldDelayMs = 175
 const dragSlop = 12
+const previewLeadMs = 55
+const previewDurationSec = 1.65
+const holdTailMs = 235
+const snapshotMarginMs = 600
 
 export function useLiveSampler(
   tool: SampleTool | undefined,
-  plot: RefObject<LivePlot | undefined>,
+  plot: RefObject<LiveSamplePlot | undefined>,
   pitchRange: RefObject<PitchView>,
   studio: Studio,
-  frozenEndMsRef: RefObject<number | undefined>,
-  earliestMsRef: RefObject<number | undefined>,
-  latestMsRef: RefObject<number | undefined>,
   zenMode: boolean,
   snapMidi?: (x: number, rawMidi: number) => number,
 ) {
@@ -66,7 +78,7 @@ export function useLiveSampler(
   const [counts, setCounts] = useState({ replays: 0, loops: 0 })
   const dragRef = useRef<DragState | undefined>(undefined)
   const nextVoiceId = useRef(1)
-  const lastCaptureAt = useRef(0)
+  const captureRequest = useRef(0)
   const gestureEpoch = useRef(0)
 
   function cancelDragAudio(drag: DragState | undefined) {
@@ -122,17 +134,6 @@ export function useLiveSampler(
     }
   }, [])
 
-  function viewEndAt(nowMs: number) {
-    const liveEdge = studio.mic === 'on' ? nowMs : latestMsRef.current ?? nowMs
-    return historyViewport(liveEdge, earliestMsRef.current, studio.timeSpanSec * 1000, frozenEndMsRef.current).end
-  }
-
-  function timeFromX(x: number, bounds: LivePlot, nowMs: number) {
-    const durationMs = studio.timeSpanSec * 1000
-    const ratio = Math.max(0, Math.min(1, (bounds.tip - x) / Math.max(1, bounds.tip - bounds.left)))
-    return viewEndAt(nowMs) - ratio * durationMs
-  }
-
   function midiFromY(x: number, y: number, bounds: LivePlot) {
     const range = pitchRange.current
     const frac = Math.max(0, Math.min(1, (bounds.bottom - y) / Math.max(1, bounds.bottom - bounds.top)))
@@ -150,13 +151,12 @@ export function useLiveSampler(
     return { lowMidi: lo, highMidi: hi }
   }
 
-  function hitTestLoop(x: number, y: number, bounds: LivePlot, nowMs: number) {
+  function hitTestLoop(x: number, y: number, bounds: LiveSamplePlot, nowMs: number) {
     const sampler = samplerRef.current
     if (!sampler) return undefined
-    const durationMs = studio.timeSpanSec * 1000
-    const viewEnd = viewEndAt(nowMs)
+    const { durationMs, viewEndMs } = bounds
     const range = pitchRange.current
-    const xFor = (time: number) => bounds.tip + ((time - viewEnd) * (bounds.tip - bounds.left)) / durationMs
+    const xFor = (time: number) => bounds.tip + ((time - viewEndMs) * (bounds.tip - bounds.left)) / durationMs
     const yFor = (midi: number) => bounds.bottom - ((midi - range.min) / Math.max(1, range.max - range.min)) * (bounds.bottom - bounds.top)
     const { loops } = sampler.activeState(nowMs)
     const offscreen = loops.filter(loop => xFor(loop.endMs) < bounds.left + 8)
@@ -185,34 +185,42 @@ export function useLiveSampler(
     return undefined
   }
 
-  async function loadSamplerFor(timeMs: number, epoch: number) {
+  function containsAudio(sampler: LiveSampler, startMs: number, endMs: number) {
+    const timeline = sampler.currentTimeline
+    if (!timeline) return false
+    const start = timeline.capturedAtMs - timeline.samples.length * 1000 / timeline.sampleRate
+    return startMs >= start && endMs <= timeline.capturedAtMs
+  }
+
+  async function loadSamplerFor(startMs: number, endMs: number, epoch: number) {
     const sampler = await ensureSampler()
     if (!sampler || epoch !== gestureEpoch.current) return undefined
-    const now = performance.now()
-    const timeline = sampler.currentTimeline
-    const start = timeline ? timeline.capturedAtMs - (timeline.samples.length / timeline.sampleRate) * 1000 : Infinity
-    if (studio.mic === 'on' && (!timeline || timeMs < start + 250 || now - lastCaptureAt.current > 900)) {
-      lastCaptureAt.current = now
-      const backSec = Math.max(35, (now - timeMs) / 1000 + studio.timeSpanSec + 15)
+    if (studio.mic === 'on' && !containsAudio(sampler, startMs, endMs)) {
+      const request = ++captureRequest.current
       try {
-        const snap = await studio.engine.snapshot(Math.min(maxHistorySec, Math.ceil(backSec)))
-        if (epoch !== gestureEpoch.current) return undefined
-        sampler.loadTimeline(snap.samples, snap.sampleRate, performance.now())
+        const snap = await studio.engine.snapshot(startMs - snapshotMarginMs, endMs + snapshotMarginMs)
+        if (epoch !== gestureEpoch.current || request !== captureRequest.current) return undefined
+        sampler.loadTimeline(snap.samples, snap.sampleRate, snap.capturedAtMs)
       } catch {
-        // Keep the existing timeline if the microphone paused.
+        // A paused or interrupted microphone can still replay a cached, overlapping interval.
       }
     }
     return epoch === gestureEpoch.current && sampler.currentTimeline ? sampler : undefined
   }
 
-  function armHold(sampler: LiveSampler, drag: DragState, delay: number) {
+  function armHold(drag: DragState, delay: number) {
     if (drag.holdTimer !== undefined) window.clearTimeout(drag.holdTimer)
-    drag.holdTimer = window.setTimeout(() => {
+    drag.holdTimer = window.setTimeout(async () => {
       drag.holdTimer = undefined
       if (dragRef.current !== drag) return
-      const time = drag.moved ? drag.currentTimeMs : drag.downTimeMs
+      const time = drag.currentTimeMs
+      const revision = drag.motionRevision
+      const start = time - previewLeadMs
+      const end = time + holdTailMs
+      const sampler = await loadSamplerFor(start, end, gestureEpoch.current)
+      if (!sampler || dragRef.current !== drag || revision !== drag.motionRevision) return
       const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
-      if (!sampler.startHoldLoop(time - 150, time + 260, performance.now(), drag.voiceId, band)) return
+      if (!sampler.startHoldLoop(start, end, performance.now(), drag.voiceId, band, time)) return
       drag.holdLooping = true
       drag.scrubbing = false
       drag.soundingBand = band
@@ -220,19 +228,33 @@ export function useLiveSampler(
     }, delay)
   }
 
-  function scrub(sampler: LiveSampler, drag: DragState, now: number) {
-    drag.auditionX = drag.lastX
-    drag.auditionY = drag.currentY
+  function scrub(drag: DragState) {
     if (!drag.scrubbing) {
       drag.scrubbing = true
       drag.holdLooping = false
-      sampler.stopReplay(drag.voiceId)
-      sampler.stopHoldLoop(drag.voiceId)
+      samplerRef.current?.stopReplay(drag.voiceId)
+      samplerRef.current?.stopHoldLoop(drag.voiceId)
     }
-    const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
-    // Moving left auditions earlier material without reversing the waveform.
-    if (sampler.scrubAt(drag.currentTimeMs, 1, now, drag.voiceId, band)) drag.soundingBand = band
-    armHold(sampler, drag, drag.tool === 'brush' ? brushHoldDelayMs : sliceHoldDelayMs)
+
+    const play = (sampler: LiveSampler) => {
+      if (dragRef.current !== drag || !drag.scrubbing) return
+      const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
+      // Moving left auditions earlier material without reversing the waveform.
+      if (sampler.scrubAt(drag.currentTimeMs, 1, performance.now(), drag.voiceId, band)) drag.soundingBand = band
+    }
+    const start = drag.currentTimeMs - liveScrubRadiusMs
+    const end = drag.currentTimeMs + liveScrubRadiusMs
+    const sampler = samplerRef.current
+    if (sampler && (studio.mic !== 'on' || containsAudio(sampler, start, end))) {
+      play(sampler)
+    } else if (!drag.capturePending) {
+      drag.capturePending = true
+      void loadSamplerFor(start, end, gestureEpoch.current).then(ready => {
+        drag.capturePending = false
+        if (ready) play(ready)
+      })
+    }
+    armHold(drag, drag.tool === 'brush' ? brushHoldDelayMs : sliceHoldDelayMs)
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
@@ -251,7 +273,7 @@ export function useLiveSampler(
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
 
-    const downTimeMs = timeFromX(x, bounds, nowMs)
+    const downTimeMs = sampleTimeAtX(x, bounds)
     const downMidi = midiFromY(x, y, bounds)
     const box = boxHit && {
       loopId: boxHit.loop.id,
@@ -278,18 +300,20 @@ export function useLiveSampler(
       moved: false,
       scrubbing: false,
       holdLooping: false,
+      motionRevision: 0,
       box,
     }
     dragRef.current = drag
     const epoch = ++gestureEpoch.current
     if (dragTool === 'box') return true
     void (async () => {
-      const sampler = await loadSamplerFor(drag.downTimeMs, epoch)
+      const start = downTimeMs - previewLeadMs
+      const sampler = await loadSamplerFor(start, start + previewDurationSec * 1000, epoch)
       if (!sampler) return
       const stillDown = dragRef.current === drag
       const band = drag.tool === 'brush' ? brushBandFor(drag.downMidi) : undefined
       if (drag.moved) {
-        if (stillDown && !drag.scrubbing) scrub(sampler, drag, performance.now())
+        if (stillDown && !drag.scrubbing) scrub(drag)
         return
       }
       if (!stillDown && drag.tool === 'brush') return
@@ -297,11 +321,11 @@ export function useLiveSampler(
       const delay = band ? brushHoldDelayMs : sliceHoldDelayMs
       const elapsed = now - drag.downAtMs
       if (stillDown && elapsed >= delay) {
-        armHold(sampler, drag, 0)
+        armHold(drag, 0)
       } else {
-        sampler.playReplay(drag.downTimeMs - 150, now, drag.voiceId, 1.65, band)
+        sampler.playReplay(start, now, drag.voiceId, previewDurationSec, band)
         drag.soundingBand = band
-        if (stillDown) armHold(sampler, drag, delay - elapsed)
+        if (stillDown) armHold(drag, delay - elapsed)
       }
     })()
     return true
@@ -315,21 +339,23 @@ export function useLiveSampler(
     const rect = event.currentTarget.getBoundingClientRect()
     const x = Math.max(bounds.left, Math.min(bounds.tip, event.clientX - rect.left))
     const y = Math.max(bounds.top, Math.min(bounds.bottom, event.clientY - rect.top))
-    const displacement = Math.hypot(x - drag.auditionX, y - drag.auditionY)
-    const slop = drag.holdLooping ? 16 : dragSlop
-    if (!drag.moved && Math.hypot(x - drag.downX, y - drag.downY) >= slop) {
-      drag.moved = true
+    const dx = x - drag.auditionX
+    const dy = y - drag.auditionY
+    const distance = drag.tool === 'slice' ? Math.abs(x - drag.downX) : Math.hypot(x - drag.downX, y - drag.downY)
+    drag.moved ||= distance >= dragSlop
+    if (drag.tool !== 'box') {
+      const displacement = drag.tool === 'slice' ? Math.abs(dx) : Math.hypot(dx, dy)
+      if (!drag.moved || displacement < (drag.holdLooping ? 6 : 0.75)) return
     }
-    const nowMs = performance.now()
-    drag.currentTimeMs = timeFromX(x, bounds, nowMs)
+    drag.currentTimeMs = sampleTimeAtX(x, bounds)
     drag.currentMidi = midiFromY(x, y, bounds)
     drag.currentY = y
     drag.lastX = x
+    drag.auditionX = x
+    drag.auditionY = y
+    drag.motionRevision++
 
-    if (drag.tool !== 'box' && drag.moved && displacement >= (drag.holdLooping ? 6 : 0.75)) {
-      const sampler = samplerRef.current
-      if (sampler?.currentTimeline) scrub(sampler, drag, nowMs)
-    }
+    if (drag.tool !== 'box') scrub(drag)
   }
 
   function up(event: PointerEvent<HTMLCanvasElement>, cancelled = false) {
@@ -359,14 +385,13 @@ export function useLiveSampler(
             ready.addLoop(drag.downTimeMs, drag.currentTimeMs, now, bandForDrag(drag))
           }
         }
-        const start = Math.min(drag.downTimeMs, drag.currentTimeMs)
-        const timeline = sampler?.currentTimeline
-        const hasRange = timeline && start >= timeline.capturedAtMs - timeline.samples.length * 1000 / timeline.sampleRate
-          && Math.max(drag.downTimeMs, drag.currentTimeMs) <= timeline.capturedAtMs
-        if (sampler && hasRange) commit(sampler)
+        const from = drag.box?.anchorMs ?? drag.downTimeMs
+        const start = Math.min(from, drag.currentTimeMs)
+        const end = Math.min(start + maxPinnedLoopMs, Math.max(from, drag.currentTimeMs))
+        if (sampler && containsAudio(sampler, start, end)) commit(sampler)
         else {
           const epoch = gestureEpoch.current
-          void loadSamplerFor(start, epoch).then(ready => {
+          void loadSamplerFor(start, end, epoch).then(ready => {
             if (ready && epoch === gestureEpoch.current) commit(ready)
           })
         }
