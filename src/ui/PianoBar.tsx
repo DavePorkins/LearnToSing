@@ -21,11 +21,12 @@ interface KeyPress {
 }
 
 export function PianoBar({
-  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, detectedMidis,
+  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, onRangeChange, detectedMidis,
 }: {
   studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   onChordHighlights?: (chords: readonly DiatonicChord[]) => void
+  onRangeChange?: (range: { minMidi: number; maxMidi: number }) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
   octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
@@ -53,6 +54,10 @@ export function PianoBar({
   const selected = studio.referenceMidi ?? settings.targetMidi
   const baseOctave = keyboardBase(octave, octaveCount)
   const firstMidi = pianoNoteInOctave(12, baseOctave)
+  const lastMidi = firstMidi + octaveCount * 12 - 1
+  useEffect(() => {
+    onRangeChange?.({ minMidi: firstMidi, maxMidi: lastMidi })
+  }, [onRangeChange, firstMidi, lastMidi])
   const octaveNote = octaveCount === 2
     ? copy.note(pianoNoteInOctave(12, baseOctave)) + '–' + (baseOctave + 1)
     : copy.note(pianoNoteInOctave(12, octave))

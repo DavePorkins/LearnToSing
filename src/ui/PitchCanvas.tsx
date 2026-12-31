@@ -57,7 +57,7 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, padHold = false, chordHighlights, zenMode = false, onExitZen,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, padHold = false, chordHighlights, pianoRange, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
@@ -65,6 +65,7 @@ export function PitchCanvas({
   padBlocked?: boolean
   padHold?: boolean
   chordHighlights?: readonly DiatonicChord[]
+  pianoRange?: { minMidi: number; maxMidi: number }
   zenMode?: boolean
   onExitZen?: () => void
   reference?: number
@@ -136,6 +137,7 @@ export function PitchCanvas({
   const trace = useRef(new SynthTrace())
   const stableBadge = useRef<{ text: string; until: number }>({ text: '', until: 0 })
   const smoothBrightness = useRef(0.5)
+  const smoothPianoRange = useRef<{ minMidi: number; maxMidi: number } | undefined>(undefined)
   const padLabelY = useRef(new Map<number, number>())
   const padTuneGlow = useRef(new Map<number, number>())
 
@@ -344,10 +346,66 @@ export function PitchCanvas({
     }
     const range = pitchView.current
     motion.last = now
+    const drawPianoRangeBubble = (bLeft: number, bRight: number, bTop: number, bBottom: number, yFn: (midi: number) => number) => {
+      if (!pianoRange) {
+        smoothPianoRange.current = undefined
+        return
+      }
+      const prev = smoothPianoRange.current
+      const ease = 1 - Math.exp(-elapsed / 105)
+      const cur = prev
+        ? {
+          minMidi: prev.minMidi + (pianoRange.minMidi - prev.minMidi) * ease,
+          maxMidi: prev.maxMidi + (pianoRange.maxMidi - prev.maxMidi) * ease,
+        }
+        : { ...pianoRange }
+      smoothPianoRange.current = cur
+      const rawTop = yFn(cur.maxMidi + 0.5)
+      const rawBot = yFn(cur.minMidi - 0.5)
+      const y1 = Math.max(bTop + 2, rawTop)
+      const y2 = Math.min(bBottom - 2, rawBot)
+      if (y2 - y1 < 10) return
+      const rx = bLeft + 3
+      const rw = Math.max(12, bRight - bLeft - 6)
+      context.save()
+      context.fillStyle = theme.accent
+      context.globalAlpha = resolvedMode === 'light' ? 0.045 : 0.065
+      context.beginPath()
+      context.roundRect(rx, y1, rw, y2 - y1, 10)
+      context.fill()
+      context.strokeStyle = theme.accent
+      context.globalAlpha = resolvedMode === 'light' ? 0.36 : 0.44
+      context.lineWidth = 1.35
+      context.beginPath()
+      context.roundRect(rx, y1, rw, y2 - y1, 10)
+      context.stroke()
+      // Crisp tiny octave-range tag tucked gently in the top-left of the bubble.
+      const tag = `${copy.note(pianoRange.minMidi)}–${copy.note(pianoRange.maxMidi)}`
+      context.font = '700 9.5px system-ui, sans-serif'
+      const tagW = context.measureText(tag).width + 12
+      if (y2 - y1 >= 24 && rw > tagW + 12) {
+        context.globalAlpha = 0.76
+        pill(context, rx + 6, y1 + 5, tagW, 16, theme.surface)
+        context.strokeStyle = theme.accent
+        context.globalAlpha = 0.45
+        context.lineWidth = 1
+        context.beginPath()
+        context.roundRect(rx + 6, y1 + 5, tagW, 16, 8)
+        context.stroke()
+        context.globalAlpha = 0.92
+        context.fillStyle = theme.accent
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillText(tag, rx + 6 + tagW / 2, y1 + 13.5)
+      }
+      context.restore()
+    }
     if (zenMode) {
       // Pure Spectrum Zen / Kids Mode: 100% edge-to-edge HD live spectrogram with ZERO grid lines,
       // ZERO note labels, ZERO tracking clutter — while right/bottom edge-zoom & free touch play stay alive!
       spectrogram.current?.draw(context, { left: 0, tip: width, top: 0, bottom: height }, range, viewEnd, duration)
+      const zenStep = height / Math.max(1, range.max - range.min)
+      drawPianoRangeBubble(0, width, 0, height, midi => height - (midi - range.min) * zenStep)
       for (const held of pad.voices.current.values()) {
         const hy = Math.max(0, Math.min(height, held.y))
         const hx = Math.max(0, Math.min(width, held.x))
@@ -372,19 +430,22 @@ export function PitchCanvas({
 
     const firstNote = Math.ceil(range.min)
     const lastNote = Math.floor(range.max)
-    // Whisper-subtle neutral alternating octave bands keep the canvas cohesive with every theme.
-    context.save()
-    const firstOctave = Math.floor(range.min / 12)
-    const lastOctave = Math.floor(range.max / 12)
-    context.fillStyle = theme.lilac
-    context.globalAlpha = resolvedMode === 'light' ? 0.12 : 0.06
-    for (let oct = firstOctave; oct <= lastOctave; oct++) {
-      if (oct % 2 !== 0) continue
-      const yTop = Math.max(top, yFor((oct + 1) * 12))
-      const yBot = Math.min(bottom, yFor(oct * 12))
-      if (yBot > yTop) context.fillRect(left, yTop, width - left - 2, yBot - yTop)
+    const showNoteGrid = layers.noteGrid
+    if (showNoteGrid) {
+      // Whisper-subtle neutral alternating octave bands keep the canvas cohesive with every theme.
+      context.save()
+      const firstOctave = Math.floor(range.min / 12)
+      const lastOctave = Math.floor(range.max / 12)
+      context.fillStyle = theme.lilac
+      context.globalAlpha = resolvedMode === 'light' ? 0.12 : 0.06
+      for (let oct = firstOctave; oct <= lastOctave; oct++) {
+        if (oct % 2 !== 0) continue
+        const yTop = Math.max(top, yFor((oct + 1) * 12))
+        const yBot = Math.min(bottom, yFor(oct * 12))
+        if (yBot > yTop) context.fillRect(left, yTop, width - left - 2, yBot - yTop)
+      }
+      context.restore()
     }
-    context.restore()
 
     const isGuide = (midi: number) => reference !== undefined &&
       (midi === reference || (octaveAware && (midi - reference) % 12 === 0))
@@ -412,21 +473,23 @@ export function PitchCanvas({
         context.fillRect(left, y - (isRoot ? 2.2 : 1.3), tip - left, isRoot ? 4.4 : 2.6)
         chordMarkers.push({ y, notePc, chords: matchingChords })
       }
-      context.beginPath()
-      context.moveTo(left, y)
-      context.lineTo(tip, y)
-      context.lineWidth = isC && !guided ? 1.35 : 0.9
-      context.strokeStyle = guided && !primary ? theme.accent : guided || inScale ? theme.reference : isC ? theme.accent : theme.grid
-      context.globalAlpha = guided && !primary ? 0.34
-        : !guided && inScale ? 0.30
-        : isC ? (resolvedMode === 'light' ? 0.32 : 0.40)
-        : (resolvedMode === 'light' ? 0.24 : 0.38)
-      context.stroke()
-      context.lineWidth = 1
-      context.globalAlpha = 1
+      if (showNoteGrid) {
+        context.beginPath()
+        context.moveTo(left, y)
+        context.lineTo(tip, y)
+        context.lineWidth = isC && !guided ? 1.35 : 0.9
+        context.strokeStyle = guided && !primary ? theme.accent : guided || inScale ? theme.reference : isC ? theme.accent : theme.grid
+        context.globalAlpha = guided && !primary ? 0.34
+          : !guided && inScale ? 0.30
+          : isC ? (resolvedMode === 'light' ? 0.32 : 0.40)
+          : (resolvedMode === 'light' ? 0.24 : 0.38)
+        context.stroke()
+        context.lineWidth = 1
+        context.globalAlpha = 1
+      }
     }
 
-    if (settings.tuning !== '12-edo' && settings.tuning !== 'ribbon') {
+    if (showNoteGrid && settings.tuning !== '12-edo' && settings.tuning !== 'ribbon') {
       const microSteps = tuningStepsInRange(settings.tuning, range.min, range.max, settings.tuningRootMidi)
       context.save()
       context.lineWidth = 0.85
@@ -448,6 +511,7 @@ export function PitchCanvas({
     if (showSpectrogram) {
       spectrogram.current?.draw(context, { left, tip, top, bottom }, range, viewEnd, duration)
     }
+    drawPianoRangeBubble(left, tip, top, bottom, yFor)
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
       const glow = context.createLinearGradient(0, bandTop, 0, bottom)

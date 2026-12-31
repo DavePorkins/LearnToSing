@@ -147,12 +147,12 @@ export class ReferenceSynth {
     // Warm 2nd & 3rd bass harmonics (trimmed 4th/5th prevents rattle on low chords).
     this.bassHarmonics = context.createPeriodicWave(new Float32Array(6),
       new Float32Array([0, 0, 0.52, 0.41, 0.06, 0.01]), { disableNormalization: true })
-    // Lush 12-harmonic bowed-string / velvet analog pad waveform (rich odd+even warmth).
-    this.padWave = context.createPeriodicWave(new Float32Array(13),
-      new Float32Array([0, 1.0, 0.54, 0.36, 0.25, 0.17, 0.12, 0.08, 0.055, 0.035, 0.022, 0.014, 0.008]))
-    // Authentic cathedral pipe-organ drawbar registration (8', 4', 2 2/3', 2', 1 3/5', 1 1/3', 1').
-    this.organWave = context.createPeriodicWave(new Float32Array(13),
-      new Float32Array([0, 0.82, 0.54, 0.34, 0.42, 0.14, 0.20, 0.03, 0.16, 0.04, 0.05, 0.02, 0.04]))
+    // Warm velvety cello/choir pad waveform (silky harmonic rolloff — zero harsh sawtooth buzz!).
+    this.padWave = context.createPeriodicWave(new Float32Array(9),
+      new Float32Array([0, 1.0, 0.42, 0.22, 0.12, 0.065, 0.035, 0.018, 0.008]))
+    // Noble cathedral pipe-organ drawbars (warm 8'/4'/2 2/3'/2' principal & flute blend, no shrill screech).
+    this.organWave = context.createPeriodicWave(new Float32Array(9),
+      new Float32Array([0, 0.85, 0.52, 0.28, 0.30, 0.09, 0.11, 0.015, 0.07]))
     const limiter = context.createDynamicsCompressor()
     // Transparent safety ceiling only — never squash single notes or low bass cycles into a "motor" buzz!
     limiter.threshold.value = -1
@@ -246,17 +246,21 @@ export class ReferenceSynth {
     const voice = pressed?.voice
     if (!voice || !Number.isFinite(midi) || voice.midi === midi) return
     // A real acoustic grand piano cannot bend pitch like warped tape! When sliding across
-    // semitones on the Touch Pad in Piano mode, cleanly strike each new real Yamaha C5 key
-    // like a sparkling harp/piano glissando (while keeping smooth micro-bend within a single note).
-    if (voice.sampleRootMidi !== undefined && Math.round(midi) !== Math.round(voice.midi)) {
-      const replacement = this.createSampledPianoVoice(midi, pressed.sustained, voice.level, voice.morph, 0, 0.008)
-      if (replacement) {
-        this.transient.add(voice)
-        // Lush 0.95 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
-        voice.release(this.context.currentTime, 0.95)
-        pressed.voice = replacement
-        return
+    // semitones on the Touch Pad in Piano mode, keep each struck key pure (zero warped detune)
+    // and cleanly strike each new Yamaha C5 key with gentle hysteresis (zero boundary stutter!).
+    if (voice.sampleRootMidi !== undefined) {
+      const targetKey = Math.round(midi)
+      const currentKey = Math.round(voice.midi)
+      if (targetKey !== currentKey && Math.abs(midi - currentKey) >= 0.62) {
+        const replacement = this.createSampledPianoVoice(targetKey, pressed.sustained, voice.level, voice.morph, 0, 0.010)
+        if (replacement) {
+          this.transient.add(voice)
+          // Lush 0.95 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
+          voice.release(this.context.currentTime, 0.95)
+          pressed.voice = replacement
+        }
       }
+      return
     }
     voice.glideTo(midi, pitchSettle, pitchSmoothing)
   }
@@ -547,8 +551,8 @@ export class ReferenceSynth {
       : !activeSustain && timbre === 'softPad' ? this.context.createBiquadFilter() : undefined
     if (filter) {
       filter.type = 'lowpass'
-      filter.frequency.value = padProfile ? padProfile.cutoff : Math.max(650, frequency * 2.4)
-      filter.Q.value = padProfile ? padProfile.q : 0.85
+      filter.frequency.value = padProfile ? padProfile.cutoff : Math.min(3400, Math.max(650, frequency * 2.4))
+      filter.Q.value = padProfile ? padProfile.q : 0.62
       filter.connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -578,14 +582,14 @@ export class ReferenceSynth {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
       if (!isPad && !activeSustain && timbre === 'softPad') {
-        // Lush bowed-string / velvet analog chorus ensemble: center + ±7.5 ct detuned ranks + airy octave shimmer.
-        const ratios = [1, 2 ** (-7.5 / 1200), 2 ** (7.5 / 1200), 2 * (2 ** (3 / 1200))]
+        // Silky warm string/choir chorus: center + gentle ±5.0 ct warmth + soft airy octave shimmer.
+        const ratios = [1, 2 ** (-5.0 / 1200), 2 ** (5.0 / 1200), 2 * (2 ** (2.5 / 1200))]
         oscillator.frequency.value = frequency * (ratios[i] ?? (i + 1))
         if (i < 3) oscillator.setPeriodicWave(this.padWave)
       } else if (!isPad && !activeSustain && timbre === 'organ') {
-        // Cathedral pipe organ: Principal+Mixture chest + Voix Céleste rank (+4.5 ct) + 16' Bourdon sub-octave!
+        // Warm cathedral pipe organ: Principal+Flute chest + subtle Voix Céleste (+3.5 ct) + 16' Bourdon sub-rank.
         const subRatio = midi >= 48 ? 0.5 : 2
-        const ratios = [1, 2 ** (4.5 / 1200), subRatio]
+        const ratios = [1, 2 ** (3.5 / 1200), subRatio]
         oscillator.frequency.value = frequency * (ratios[i] ?? (i + 1))
         if (i < 2) oscillator.setPeriodicWave(this.organWave)
       } else {
@@ -700,13 +704,18 @@ export class ReferenceSynth {
         cutoffFrom += (cutoffTarget - cutoffFrom) * progress
         cutoffTarget = isPad && morphValue !== undefined
           ? padFilterProfile(target, morphValue, motionValue, timbre).cutoff
-          : Math.max(650, targetHz * 2.4)
+          : Math.min(3400, Math.max(650, targetHz * 2.4))
         glideFrom = detuneAt(at)
         glideTarget = (target - midi) * 100
         glideStart = at
         glideEnd = at + Math.max(minRamp, durationSec)
         glideTimeConstant = timeConstant
-        const retarget = (param: AudioParam, from: number, to: number) => {
+        const retarget = (param: AudioParam, from: number, to: number, smoothOnly = false) => {
+          if (smoothOnly && timeConstant > 0) {
+            // Avoid 60 Hz setValueAtTime zipper-noise clicks on gain & filter params during continuous finger slides!
+            param.setTargetAtTime(to, at, 0.028)
+            return
+          }
           holdAutomation(param, at, from, ramping)
           if (timeConstant > 0) {
             param.setTargetAtTime(to, at, timeConstant)
@@ -715,10 +724,10 @@ export class ReferenceSynth {
             param.linearRampToValueAtTime(to, glideEnd)
           }
         }
-        if (bassMix) retarget(bassMix.gain, bassFrom, bassTarget)
-        retarget(registerGain.gain, registerFrom, registerTarget)
-        if (filter && !isPad) retarget(filter.frequency, cutoffFrom, cutoffTarget)
-        for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget)
+        if (bassMix) retarget(bassMix.gain, bassFrom, bassTarget, true)
+        retarget(registerGain.gain, registerFrom, registerTarget, true)
+        if (filter && !isPad) retarget(filter.frequency, cutoffFrom, cutoffTarget, true)
+        for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget, false)
         voice.reportReference()
       },
       release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.78 : timbre === 'organ' ? 0.18 : timbreFade) => {

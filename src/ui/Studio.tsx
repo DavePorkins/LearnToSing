@@ -23,6 +23,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   const { mode, customNotes } = trainer.config
   const [octaveRequest, requestOctave] = useState<{ octave: number }>()
   const [pianoOpen, setPianoOpen] = useState(true)
+  const [pianoRange, setPianoRange] = useState<{ minMidi: number; maxMidi: number }>({ minMidi: 48, maxMidi: 59 })
   const [detectedMidis, setDetectedMidis] = useState<readonly number[]>([])
   const [chordHighlights, setChordHighlights] = useState<readonly DiatonicChord[]>([])
   useEffect(() => {
@@ -55,6 +56,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       pianoOpen={pianoOpen} onTogglePiano={() => setPianoOpen(!pianoOpen)} padBlocked={blocked}
       padHold={!zenMode && trainer.config.sustain && activeTarget === undefined}
       chordHighlights={zenMode ? undefined : chordHighlights}
+      pianoRange={pianoOpen ? pianoRange : undefined}
       zenMode={zenMode} onExitZen={onExitZen} />
     {deckOpen && <div className="studio-deck">
       {!zenMode && studio.trainerOpen && <Trainer studio={studio} trainer={trainer} />}
@@ -65,6 +67,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
           trainerActive={activeTarget !== undefined}
           onRootChange={trainer.setRoot}
+          onRangeChange={setPianoRange}
           custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
         : <PianoBar octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
@@ -73,6 +76,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           hold={zenMode ? false : trainer.config.sustain} onToggleHold={trainer.toggleSustain}
           trainerActive={activeTarget !== undefined}
           onRootChange={trainer.setRoot}
+          onRangeChange={setPianoRange}
           onChordHighlights={zenMode ? undefined : setChordHighlights}
           custom={!zenMode && studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />)}

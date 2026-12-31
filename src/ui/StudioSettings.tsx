@@ -100,6 +100,8 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh,
             onChange={event => studio.setManualPitchView(clampPitchView(event.currentTarget.valueAsNumber-span/2,span))} /></label>
       </>}
       <div className="settings-segment"><button type="button" onClick={() => pitchZoom(.8)}>{t.pitchZoomIn}</button><button type="button" onClick={() => pitchZoom(1.25)}>{t.pitchZoomOut}</button></div>
+      <label className="compact-toggle"><input type="checkbox" checked={layers.noteGrid}
+        onChange={() => studio.toggleLayer('noteGrid')} />{t.analysisLayers.noteGrid}</label>
       {onEnterZen && <button type="button" onClick={onEnterZen}>{t.zenMode}</button>}
       <label className="compact-toggle"><input type="checkbox" checked={settings.twoOctaves}
         onChange={event => studio.updateSettings({ twoOctaves: event.currentTarget.checked })} />{t.twoOctaves}</label>
@@ -128,7 +130,7 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh,
         <option value="de">{t.de}</option><option value="en">{t.en}</option></select></label>
     </section>
     <details className="settings-group settings-detail"><summary>{t.extraOverlays}</summary>
-      {analysisLayers.filter(layer => layer!=='spectrogram' && layer!=='pitchTrace' && layer!=='synthTrace').map(layer => <label key={layer} className="compact-toggle">
+      {analysisLayers.filter(layer => layer!=='spectrogram' && layer!=='pitchTrace' && layer!=='noteGrid' && layer!=='synthTrace').map(layer => <label key={layer} className="compact-toggle">
         <input type="checkbox" checked={layers[layer]} onChange={() => studio.toggleLayer(layer)} />{t.analysisLayers[layer]}</label>)}
       <button type="button" onClick={onAdvanced}>{t.advancedSettings}</button>
     </details>

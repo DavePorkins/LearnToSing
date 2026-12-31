@@ -42,7 +42,7 @@ const en = {
   analysisLab: 'Lab', analysisLabTitle: 'Voice analysis overlays',
   analysisHint: 'See the fundamental, overtones and vocal fry for any voice right on the note grid. Best with headphones.',
   analysisLayers: {
-    spectrogram: 'Live Spectrogram', pitchTrace: 'Pitch Trace (Lines & Dots)', synthTrace: 'Synth input trace',
+    spectrogram: 'Live Spectrogram', pitchTrace: 'Pitch Trace (Lines & Dots)', noteGrid: 'Horizontal note lines', synthTrace: 'Synth input trace',
     color: 'Dark ↔ Bright', clarity: 'Clarity & Tone', vibrato: 'Vibrato',
     spectrum: 'Spectrum & Overtones', vowels: 'Vowel Formants (Lab)',
   },
@@ -210,7 +210,7 @@ const de: Copy = {
   analysisLab: 'Analyse', analysisLabTitle: 'Stimm-Analyse-Overlays',
   analysisHint: 'Grundton, Obertöne und Vocal Fry jeder Stimme direkt im Notenraster sehen. Am besten mit Kopfhörern.',
   analysisLayers: {
-    spectrogram: 'Live-Spektrogramm', pitchTrace: 'Ton-Spur (Linien & Punkte)', synthTrace: 'Synth-Spur',
+    spectrogram: 'Live-Spektrogramm', pitchTrace: 'Ton-Spur (Linien & Punkte)', noteGrid: 'Horizontale Notenlinien', synthTrace: 'Synth-Spur',
     color: 'Hell ↔ Dunkel', clarity: 'Klarheit & Klang', vibrato: 'Vibrato',
     spectrum: 'Spektrum & Obertöne', vowels: 'Vokal-Formanten (Labor)',
   },

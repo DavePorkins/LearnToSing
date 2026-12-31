@@ -159,9 +159,9 @@ describe('live spectrogram', () => {
     }
     vi.stubGlobal('window', { localStorage })
     const layers = loadAnalysisLayers()
-    expect(layers).toMatchObject({ spectrum: true, spectrogram: true, pitchTrace: true })
-    saveAnalysisLayers({ ...layers, spectrogram: false, pitchTrace: false })
+    expect(layers).toMatchObject({ spectrum: true, spectrogram: true, pitchTrace: true, noteGrid: true })
+    saveAnalysisLayers({ ...layers, spectrogram: false, pitchTrace: false, noteGrid: false })
     expect(localStorage.setItem).toHaveBeenCalledWith('learn2sing.analysisLayers.v2', expect.any(String))
-    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: false, pitchTrace: false })
+    expect(loadAnalysisLayers()).toMatchObject({ spectrum: true, spectrogram: false, pitchTrace: false, noteGrid: false })
   })
 })

@@ -17,6 +17,7 @@ export interface MicrotonalKeyboardProps {
   onToggleHold: () => void
   trainerActive: boolean
   onRootChange?: (midi: number) => void
+  onRangeChange?: (range: { minMidi: number; maxMidi: number }) => void
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
   octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
@@ -36,7 +37,7 @@ const octaves = Array.from({ length: maxPianoOctave - minPianoOctave + 1 }, (_, 
 
 export function MicrotonalKeyboard({
   octaveRequest, studio, blocked, offline = false, target, scaleRoot, hold, onToggleHold, trainerActive,
-  onRootChange, custom, detectedMidis, ribbonReference = '24-edo',
+  onRootChange, onRangeChange, custom, detectedMidis, ribbonReference = '24-edo',
 }: MicrotonalKeyboardProps) {
   const { copy, settings } = studio
   const { t } = copy
@@ -51,6 +52,9 @@ export function MicrotonalKeyboard({
   const notes = useRef(new Map<string, PlayedNote>())
   const lo = pianoNoteInOctave(12, octave)
   const hi = lo + 12
+  useEffect(() => {
+    onRangeChange?.({ minMidi: lo, maxMidi: hi })
+  }, [onRangeChange, lo, hi])
   const clampPitch = (midi: number) => Math.max(lo, Math.min(hi, midi))
   const cursorPitch = clampPitch(ribbonPitch ?? lo)
   const shownPitch = sounding.at(-1) ?? cursorPitch
