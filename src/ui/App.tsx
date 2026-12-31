@@ -162,8 +162,16 @@ export function App() {
   return <div className={'app-shell' + (tab === 'studio' ? ' studio-active' : '') + (fullscreen.active ? ' app-fullscreen' : '') + (activeZen ? ' app-zen' : '')}>
     <header className="app-header">
       <div className="header-inner">
-        <button type="button" className="brand" aria-label={copy.about.share} title={copy.about.share} aria-haspopup="dialog"
-          onClick={() => setDialog('share')}><Logo /><span className="brand-copy"><span className="brand-title">{t.app}{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v6</small>}</span><small className="brand-sub">Made with AI</small></span></button>
+        <button type="button" className="brand" aria-label={t.app + ' · Made with AI · ' + copy.about.share} title={copy.about.share} aria-haspopup="dialog"
+          onClick={() => setDialog('share')}>
+          <Logo />
+          <span className="brand-copy">
+            <span className="brand-title">{t.app}</span>
+            <span className="brand-sub">Made with AI
+              {window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v6.1</small>}
+            </span>
+          </span>
+        </button>
         <div className="header-options">
           <div className="palette-picker" ref={palettePicker}>
             <button type="button" ref={paletteToggle} className="icon-button" aria-label={t.palette}
