@@ -28,11 +28,11 @@ export function AudioBrushIcon({ size = 15 }: { size?: number }) {
   </svg>
 }
 
-export function MagnetIcon({ size = 15 }: { size?: number }) {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M5 14V8a7 7 0 0 1 14 0v6h-3.8V8.2a3.2 3.2 0 0 0-6.4 0V14H5Z" />
-    <path d="M5 14h3.8v3H5zM15.2 14H19v3h-3.8z" fill="currentColor" />
-    <path d="M9.5 19.5c1.5 1.1 3.5 1.1 5 0" strokeWidth="1.6" />
-    <circle cx="12" cy="21.2" r="1.15" fill="currentColor" stroke="none" />
+export function MagnetIcon({ size = 14 }: { size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+    <g transform="rotate(-35 12 12)">
+      <path d="M6 15V9.5a6 6 0 0 1 12 0V15h-3.6V9.7a2.4 2.4 0 0 0-4.8 0V15H6Z" />
+      <path d="M6 15h3.6v2.8H6zM14.4 15H18v2.8h-3.6z" fill="currentColor" />
+    </g>
   </svg>
 }

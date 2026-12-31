@@ -115,7 +115,12 @@ export function CanvasControls({
     </button>}
     {!pianoOpen && onTogglePadHold && <button type="button" className="studio-pill hold-tool-pill"
       aria-pressed={padHold} aria-label={t.holdNote} title={t.holdNote}
-      onClick={onTogglePadHold}>{t.holdShort}</button>}
+      onClick={onTogglePadHold}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z" />
+      </svg>
+      <span className="hold-tool-label">{t.holdShort}</span>
+    </button>}
     <button type="button" className="studio-pill trace-toggle-pill"
       aria-pressed={studio.layers.pitchTrace}
       aria-label={t.pitchTraceToggle(studio.layers.pitchTrace)}

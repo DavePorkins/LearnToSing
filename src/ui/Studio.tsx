@@ -57,7 +57,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
     else trainer.toggleSustain()
   }
   return <div className={'view studio-view' + (!deckOpen ? ' piano-collapsed' : '') + (zenMode ? ' studio-zen' : '')}>
-    <PitchCanvas onOctave={octave => { if (!zenMode) setPianoOpen(true); requestOctave({ octave }) }} studio={studio}
+    <PitchCanvas onOctave={octave => { if (pianoOpen) requestOctave({ octave }) }} studio={studio}
       reference={zenMode || studio.musicMode ? undefined : (activeTarget ?? rootMidi)} scale={scale}
       octaveAware={studio.settings.vocalRange.octaveAware} visible={visible}
       trainer={zenMode || studio.musicMode || !studio.trainerOpen ? undefined : trainer} trainerStatus={trainerStatus}

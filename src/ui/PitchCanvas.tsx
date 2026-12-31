@@ -225,7 +225,7 @@ export function PitchCanvas({
     sampler.stopAll()
   }, [zenMode])
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave,
-    zenMode ? 64 : 44, !zenMode || pianoOpen)
+    zenMode ? 64 : 44, pianoOpen)
   // Bottom timeline bar is ALWAYS scrollable through actual recorded history (never into empty void!).
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
     true, frozenEndMs, setFrozenEndMs, earliestMsRef, zenMode ? 64 : 42)
