@@ -163,7 +163,7 @@ export function App() {
     <header className="app-header">
       <div className="header-inner">
         <button type="button" className="brand" aria-label={copy.about.share} title={copy.about.share} aria-haspopup="dialog"
-          onClick={() => setDialog('share')}><Logo /><span className="brand-copy"><span className="brand-title">{t.app}{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v5</small>}</span><small className="brand-sub">Made with AI</small></span></button>
+          onClick={() => setDialog('share')}><Logo /><span className="brand-copy"><span className="brand-title">{t.app}{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v6</small>}</span><small className="brand-sub">Made with AI</small></span></button>
         <div className="header-options">
           <div className="palette-picker" ref={palettePicker}>
             <button type="button" ref={paletteToggle} className="icon-button" aria-label={t.palette}

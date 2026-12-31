@@ -56,7 +56,7 @@ const harmonics = {
   oud: [0.67, 0.34, 0.19, 0.14, 0.07, 0.035],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56, oud: 0.92 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56, oud: 0.70 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -525,7 +525,7 @@ export class ReferenceSynth {
     let motionValue = 0
     const attackTime = attack ?? (isPad
       ? (timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : 0.022)
-      : activeSustain ? 0.04 : oud ? 0.003 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
+      : activeSustain ? 0.04 : oud ? 0.018 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
     const amplitude = isPad ? voiceLevels[timbre] * 0.82 : activeSustain ? 0.48 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained

@@ -225,3 +225,9 @@
 - „Akkorde“ an der Timeline öffnet Dreiklänge, Tonart, Halten und die direkte Oktavauswahl in einer kompakten Leiste. Über „Auswahl“ lassen sich die sichtbaren und spielbaren Dreiklänge eingrenzen.
 - Die gespielten Akkordtöne leuchten auf der Klaviatur. Ein Strich markiert gehaltene Tasten. Dur/Moll schlägt alle Töne der gehaltenen Dreiklänge erneut an.
 - Der Konzertflügel behält seinen gesampelten Anschlag und überblendet beim Halten einen wiederholbaren Abschnitt aus dem Klangkörper bis zum Loslassen.
+
+### Teststand V6 auf Basis v2.62
+
+- „Akkorde“ zeigt sofort alle sieben Stufen. Tippen wählt an oder ab. Punkte zeigen die Auswahl, ein Ring zeigt klingende Akkorde. Halten übernimmt die Auswahl. Im normalen 12-EDO-Studio schaltet „Pad“ die Auswahl auf das Synth-Pad. Vertikal gilt der nächstgelegene gewählte Grundton pro Oktave. Letzte Abwahl schaltet auf Einzelton zurück.
+- Live folgen Schlitz und Pinsel dem rollenden Audiopuffer. Beim Zeichnen einer Box bleiben die Achsen stabil. Clips bieten die drei Werkzeuge für Originalaudio bei pausiertem Transport. Werkzeuge erneut antippen für normale Navigation.
+- Markenzeile auch mobil sichtbar, Oud mit 18 ms Anschlag und reduziertem Pegel. Handy-Lautsprecher und echte Mikrofone noch gegenprüfen.

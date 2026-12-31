@@ -1,3 +1,5 @@
+import { padTriad } from '../audio/padChords'
+import type { DiatonicChord } from '../audio/chords'
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
 import type { ReferenceSynth, Timbre } from '../audio/synth'
@@ -43,6 +45,7 @@ export function padMixLevel(level: number, voices: number) {
 
 export interface PadTouch {
   x: number; y: number; midi: number; level: number; morph: number; motion: number; traceId: number
+  notes?: number[]
   pinned?: boolean
   dragging?: boolean
   anchorY: number; lastX: number; lastY: number; lastTime: number; decayTimer?: number
@@ -51,7 +54,7 @@ export interface PadTouch {
 
 export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefined>,
   range: RefObject<PitchView>, getSynth: () => Promise<ReferenceSynth | undefined>, hold = false,
-  snapMidi?: (x: number, rawMidi: number) => number, timbre?: Timbre) {
+  snapMidi?: (x: number, rawMidi: number) => number, timbre?: Timbre, chords?: readonly DiatonicChord[]) {
   const voices = useRef(new Map<number, PadTouch>())
   const [pinnedCount, setPinnedCount] = useState(0)
   const nextTraceId = useRef(0)
@@ -63,15 +66,28 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     for (const voice of voices.current.values()) if (voice.pinned) count++
     setPinnedCount(count)
   }
+  function level(voice: PadTouch) {
+    return padMixLevel(voice.level, voices.current.size) / Math.sqrt(voice.notes?.length ?? 1)
+  }
+  function toneId(key: number, midi: number) { return id(key) + ':' + midi }
+  function startVoice(key: number, voice: PadTouch, synth: ReferenceSynth) {
+    voice.synth = synth
+    if (!voice.notes) synth.noteOn(voice.midi, id(key), true, level(voice))
+    else for (const note of voice.notes) synth.noteOn(note, toneId(key, note), true, level(voice))
+  }
   function rebalance() {
-    for (const [key, voice] of voices.current) voice.synth?.updateVoiceLevel(id(key), padMixLevel(voice.level, voices.current.size))
+    for (const [key, voice] of voices.current) {
+      if (!voice.notes) voice.synth?.updateVoiceLevel(id(key), level(voice))
+      else for (const note of voice.notes) voice.synth?.updateVoiceLevel(toneId(key, note), level(voice))
+    }
   }
   function stop(key: number) {
     const voice = voices.current.get(key)
     if (!voice) return
     if (voice.decayTimer !== undefined) window.clearTimeout(voice.decayTimer)
     voices.current.delete(key)
-    voice.synth?.noteOff(voice.midi, id(key))
+    if (!voice.notes) voice.synth?.noteOff(voice.midi, id(key))
+    else for (const note of voice.notes) voice.synth?.noteOff(note, toneId(key, note), .075)
     rebalance()
     if (voice.pinned) syncPinnedCount()
   }
@@ -106,6 +122,9 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       stopAll()
     }
   }, [])
+
+  const chordKey = chords?.map(c => c.pitchClasses.join(',')).join('|')
+  useEffect(() => { stopAll() }, [chordKey])
 
   function position(event: PointerEvent<HTMLCanvasElement>) {
     const bounds = plot.current
@@ -157,12 +176,14 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
 
+    const notes = chords?.length ? padTriad(point.midi, chords) : undefined
+    if (notes) point.midi = notes[0]
     if (hold) {
       if (voices.current.size >= maxPadVoices) return
       const pinKey = nextPinId.current--
       const now = performance.now()
       const voice: PadTouch = {
-        ...point, motion: 0.15, traceId: ++nextTraceId.current, pinned: true, dragging: true,
+        ...point, notes, motion: 0.15, traceId: ++nextTraceId.current, pinned: true, dragging: true,
         anchorY: point.y, lastX: point.x, lastY: point.y, lastTime: now,
       }
       voices.current.set(pinKey, voice)
@@ -177,9 +198,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
       }, motionDecayMs)
       void getSynth().then(synth => {
         if (!synth || voices.current.get(pinKey) !== voice) return
-        voice.synth = synth
-        // Play the exact same clean, bass-reinforced instrument voice as the Piano (no left/right whistling morph!).
-        synth.noteOn(voice.midi, id(pinKey), true, padMixLevel(voice.level, voices.current.size))
+        startVoice(pinKey, voice, synth)
       })
       return
     }
@@ -188,7 +207,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     stop(event.pointerId)
     const now = performance.now()
     const voice: PadTouch = {
-      ...point, motion: 0.25, traceId: ++nextTraceId.current,
+      ...point, notes, motion: 0.25, traceId: ++nextTraceId.current,
       anchorY: point.y, lastX: point.x, lastY: point.y, lastTime: now,
     }
     const pointer = event.pointerId
@@ -204,9 +223,7 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     // pointer must never start a voice after the asynchronous resume arrives.
     void getSynth().then(synth => {
       if (!synth || voices.current.get(pointer) !== voice) return
-      voice.synth = synth
-      // Play the exact same clean, bass-reinforced instrument voice as the Piano (no left/right whistling morph!).
-      synth.noteOn(voice.midi, id(pointer), true, padMixLevel(voice.level, voices.current.size))
+      startVoice(pointer, voice, synth)
     })
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -238,8 +255,18 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     if (Math.abs(result.point.y - voice.anchorY) >= pitchDeadbandPx) {
       voice.anchorY = result.point.y
       voice.y = result.point.y
-      voice.midi = result.point.midi
-      voice.synth?.updateVoicePitch(id(voiceKey), voice.midi)
+      if (voice.notes && chords?.length) {
+        const next = padTriad(result.point.midi, chords, voice.midi)
+        for (const note of voice.notes) if (!next.includes(note))
+          voice.synth?.noteOff(note, toneId(voiceKey, note), .085)
+        for (const note of next) if (!voice.notes.includes(note))
+          voice.synth?.noteOn(note, toneId(voiceKey, note), true, level(voice))
+        voice.notes = next
+        voice.midi = next[0]
+      } else {
+        voice.midi = result.point.midi
+        voice.synth?.updateVoicePitch(id(voiceKey), voice.midi)
+      }
     }
     if (voice.decayTimer !== undefined) window.clearTimeout(voice.decayTimer)
     voice.decayTimer = window.setTimeout(() => {

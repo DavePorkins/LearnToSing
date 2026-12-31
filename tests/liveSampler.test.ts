@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { audioFrameAt, audioFrameTimeMs, LivePcmRing } from '../src/audio/livePcm'
-import { heldSliceTime, sampleTimeAtX } from '../src/ui/useLiveSampler'
+import { clipCursor, heldSliceTime, sampleTimeAtX, sampleWindow } from '../src/ui/useLiveSampler'
 import { historyViewport } from '../src/ui/spectrogram'
 import { computeSampleGain, extractCrossfadedLoop, LiveSampler } from '../src/audio/liveSampler'
 import { fakeContext } from './fakeContext'
@@ -254,4 +254,14 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     sampler.stopAll()
     expect(sampler.activeState(20400).holdLoops).toHaveLength(0)
   })
+})
+
+it('uses the same bounded time range for box preview and reverse-direction commit', () => {
+  expect(sampleWindow(1800, 450)).toEqual(sampleWindow(450, 1800))
+  expect(sampleWindow(17000, 2000)).toEqual({startMs: 2000, endMs: 14000})
+})
+
+it('advances into later clip notes while held and stops at the end', () => {
+  expect(clipCursor(250, 920, 3000)).toBe(1170)
+  expect(clipCursor(2950, 150, 3000)).toBe(3000)
 })

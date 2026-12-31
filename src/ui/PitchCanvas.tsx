@@ -59,7 +59,7 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, keyboardControlsOpen, onToggleKeyboardControls, padBlocked, sampleTool, onSampleToolChange, padPin = false, onTogglePadPin, chordHighlights, pianoRange, zenMode = false, onExitZen,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, keyboardControlsOpen, onToggleKeyboardControls, padBlocked, sampleTool, onSampleToolChange, padPin = false, onTogglePadPin, padChords, chordHighlights, pianoRange, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
@@ -71,6 +71,7 @@ export function PitchCanvas({
   onSampleToolChange?: (tool: SampleTool | undefined) => void
   padPin?: boolean
   onTogglePadPin?: () => void
+  padChords?: readonly DiatonicChord[]
   chordHighlights?: readonly DiatonicChord[]
   pianoRange?: { minMidi: number; maxMidi: number }
   zenMode?: boolean
@@ -213,7 +214,7 @@ export function PitchCanvas({
     return bestMidi ?? rawMidi
   }
   const activeSnap = pianoSnap ? snapToTrace : undefined
-  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padPin, activeSnap, studio.settings.timbre)
+  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padPin, activeSnap, studio.settings.timbre, padChords)
   const sampler = useLiveSampler(enabled ? sampleTool : undefined, plot, pitchView,
     studio, zenMode, activeSnap)
   const totalClearCount = sampler.activeCount + pad.pinnedCount
@@ -292,7 +293,7 @@ export function PitchCanvas({
     const frozen = frozenEndRef.current
     const earliest = earliestMsRef.current
     const liveEdge = studio.mic === 'on' ? now : latestMsRef.current ?? now
-    const viewEnd = historyViewport(liveEdge, earliest, duration, frozen).end
+    const viewEnd = sampler.boxEnd() ?? historyViewport(liveEdge, earliest, duration, frozen).end
     plot.current = { left, tip, top, bottom, viewEndMs: viewEnd, durationMs: duration, live: studio.mic === 'on' && frozen === undefined }
     const xFor = (time: number) => tip + (time - viewEnd) * (tip - left) / duration
     let first = history.length
@@ -351,8 +352,10 @@ export function PitchCanvas({
         : Math.round(midi)
       const midis: number[] = showPitchTrace && studio.mic === 'on' && live ? [snap(live.midi)] : []
       for (const voice of pad.voices.current.values()) {
-        const midi = snap(voice.midi)
-        if (voice.synth && !midis.includes(midi)) midis.push(midi)
+        if (voice.synth) for (const note of voice.notes ?? [voice.midi]) {
+          const midi = snap(note)
+          if (!midis.includes(midi)) midis.push(midi)
+        }
       }
       const music = showPitchTrace && isMusic ? musicHistory.current?.latest : undefined
       if (studio.mic === 'on' && music && now - music.time < musicBridgeMs) {
@@ -385,7 +388,7 @@ export function PitchCanvas({
       steady ? 480 : 650)
     motion.mode = zoom
     if (zoom === 'manual') pitchView.current = studio.manualPitchView
-    else if (!pad.voices.current.size && !rail.isInteracting()) {
+    else if (!pad.voices.current.size && !rail.isInteracting() && sampler.boxEnd() === undefined) {
       const auto = pitchRange(motion.center, guide ?? motion.center, low, high, steady)
       const { min, max } = zoom === 'full' ? fullPitchView : clampPitchView(auto.min, auto.max - auto.min)
       const current = pitchView.current

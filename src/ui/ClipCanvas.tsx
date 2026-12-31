@@ -1,3 +1,5 @@
+import { useLiveSampler } from './useLiveSampler'
+import type { LiveSamplePlot, SampleTool } from './useLiveSampler'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSpectrumPinch } from './spectrumPinch'
 import type { PointerEvent, ReactNode } from 'react'
@@ -38,6 +40,9 @@ function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode
 }
 
 interface Props {
+  buffer: AudioBuffer
+  pause: () => void
+  blocked: boolean
   studio: Studio
   result: ClipDisplayAnalysis
   notes: ClipNote[]
@@ -104,7 +109,7 @@ export function clipRange(notes: ClipNote[]) {
   return { low: clamp(low, clipLowMidi, ceiling - 18), high: clamp(high, clipLowMidi + 18, ceiling) }
 }
 
-export function ClipCanvas({ studio, result, notes, position, span, settings, pianoOnly, zoom, scrub, endScrub,
+export function ClipCanvas({ buffer, pause, blocked, studio, result, notes, position, span, settings, pianoOnly, zoom, scrub, endScrub,
   seek, audition, stopAudition, children }: Props) {
   const { copy, resolvedMode } = studio
   const colors = themes[studio.settings.palette][resolvedMode]
@@ -140,6 +145,58 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
   const yAt = (midi: number) => 12 + (range.high - midi) * step
   const xAt = (time: number) => head + (time - position) * scale
   const pitchFraction = (y: number) => clamp((y - 12) / plotHeight, 0, 1)
+
+  const [tool, setTool] = useState<SampleTool>()
+  const bounds = useRef<LiveSamplePlot | undefined>(undefined)
+  const pitches = useRef({ min: range.low, max: range.high })
+  const active = !blocked && !pianoOnly ? tool : undefined
+  const sampler = useLiveSampler(active, bounds, pitches, studio, false, undefined, buffer)
+  const overlay = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    pitches.current = { min: range.low, max: range.high }
+    bounds.current = { left, tip: width, top: 12, bottom: height - 24,
+      viewEndMs: (position + span / 2) * 1000, durationMs: span * 1000, live: false }
+  })
+  useEffect(() => {
+    if (!active) { sampler.stopAll(); if (tool) setTool(undefined); return }
+    const el = overlay.current!
+    const ctx = el.getContext('2d')
+    if (!ctx) return
+    let frame = 0
+    const paint = () => {
+      ctx.clearRect(0, 0, width, height)
+      const state = sampler.drawState(performance.now())
+      ctx.fillStyle = colors.accent
+      ctx.globalAlpha = .28
+      for (const box of [...state.loops, ...state.selections]) {
+        const x = xAt(box.startMs / 1000)
+        const y = box.band ? yAt(box.band.highMidi) : 12
+        ctx.fillRect(x, y, xAt(box.endMs / 1000) - x, (box.band ? yAt(box.band.lowMidi) : height - 24) - y)
+      }
+      ctx.globalAlpha = .9
+      const heads = [...state.scrubTimesMs, ...state.replayTimesMs, ...state.loops.map(loop => loop.playheadMs)]
+      for (const ms of heads) ctx.fillRect(xAt(ms / 1000), 12, 2, plotHeight)
+      // Follow note onsets along each moving playhead, including those after pointer-down.
+      if (state.brushSpot) heads.push(state.brushSpot.timeMs)
+      for (const ms of heads) {
+        const band = state.brushSpot?.band ?? state.loops.find(loop => loop.playheadMs === ms)?.band
+        for (const note of notes) {
+          if (note.startSec * 1000 > ms) break
+          if (note.endSec * 1000 <= ms || (band && (note.midi < band.lowMidi || note.midi > band.highMidi))) continue
+          ctx.beginPath()
+          ctx.arc(xAt(ms / 1000), yAt(note.midi), 4, 0, 2 * Math.PI)
+          ctx.fill()
+        }
+      }
+      if (state.brushSpot) {
+        const spot = state.brushSpot
+        ctx.fillRect(xAt(spot.timeMs / 1000) - 3, yAt(spot.band.highMidi), 6, yAt(spot.band.lowMidi) - yAt(spot.band.highMidi))
+      }
+      frame = requestAnimationFrame(paint)
+    }
+    paint()
+    return () => cancelAnimationFrame(frame)
+  }, [active, width, height, position, span, range, colors, notes])
 
   function setPitch(next: PitchRange) {
     setManualRange(next.low === autoRange.low && next.high === autoRange.high ? undefined : next)
@@ -298,6 +355,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
   })
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
+    if (sampler.contains(event)) return sampler.handlers.onPointerMove(event)
     const drag = gesture.current
     if (!drag || !pointers.current.has(event.pointerId)) return
     const point = { x: event.clientX, y: event.clientY }
@@ -378,6 +436,8 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
   }
 
   function release(event: PointerEvent<HTMLCanvasElement>) {
+    if (sampler.contains(event)) return event.type === 'pointerup'
+      ? sampler.handlers.onPointerUp(event) : sampler.handlers.onPointerCancel(event)
     if (!pointers.current.delete(event.pointerId)) return
     pinch.stop()
     if (pointers.current.size) return
@@ -397,7 +457,18 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
     auditionAt(drag.origin, event.currentTarget.getBoundingClientRect(), drag.position, false)
   }
 
-  return <div className="pitch-canvas clip-canvas">
+  const t = copy.t
+  return <>
+    {!pianoOnly && <div className="segmented-control clip-sampler">
+      {(['slice', 'brush', 'box'] as const).map((item, i) =>
+        <button type="button" key={item} aria-pressed={active === item}
+          title={[t.sampleSliceHint, t.sampleBrushHint, t.sampleBoxHint][i]}
+          onClick={() => { pause(); sampler.stopAll(); setTool(item === active ? undefined : item) }}>
+          {[t.sampleSlice, t.sampleBrush, t.sampleBox][i]}
+        </button>)}
+      {!!sampler.activeCount && <button type="button" aria-label={t.clearLoop} onClick={sampler.stopAll}>× {sampler.activeCount}</button>}
+    </div>}
+    <div className="pitch-canvas clip-canvas">
     <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} aria-describedby="clip-audition-hint" title={copy.t.clipPitchGestures}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}
       onKeyDown={event => {
@@ -428,6 +499,8 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
       }}
       onPointerDown={event => {
         if (event.button !== 0 || pointers.current.size >= 2) return
+        if (active && !pointers.current.size && sampler.handlers.onPointerDown(event)) return
+        if (active) return
         event.currentTarget.setPointerCapture(event.pointerId)
         const point = { x: event.clientX, y: event.clientY }
         pointers.current.set(event.pointerId, point)
@@ -454,6 +527,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
         }
       }}
       onContextMenu={event => event.preventDefault()} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />
+    {active && <canvas aria-hidden="true" className="clip-overlay" ref={overlay} width={width} height={height} />}
     {children}
-  </div>
+  </div></>
 }

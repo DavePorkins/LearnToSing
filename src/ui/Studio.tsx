@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import type { DiatonicChord } from '../audio/chords'
+import { useEffect, useMemo, useState } from 'react'
+import { diatonicChords } from '../audio/chords'
 import { ClipStudio } from './ClipStudio'
 import type { ClipSession } from './ClipStudio'
 import { MicrotonalKeyboard } from './MicrotonalKeyboard'
-import { allChordDegrees, PianoBar } from './PianoBar'
+import { PianoBar } from './PianoBar'
 import { PitchCanvas } from './PitchCanvas'
 import { studioScale } from './pitchView'
 import { Trainer } from './Trainer'
@@ -29,8 +29,13 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   const [padPin, setPadPin] = useState(false)
   const [pianoRange, setPianoRange] = useState<{ minMidi: number; maxMidi: number }>({ minMidi: 48, maxMidi: 59 })
   const [detectedMidis, setDetectedMidis] = useState<readonly number[]>([])
-  const [chordHighlights, setChordHighlights] = useState<readonly DiatonicChord[]>([])
-  const [chordDegrees, setChordDegrees] = useState<readonly number[]>(allChordDegrees)
+  const [chordDegrees, setChordDegrees] = useState<readonly number[]>([])
+  const [chordPad, setChordPad] = useState(false)
+  const chordMode = trainer.config.scale === 'minor' ? 'minor' : 'major'
+  const chordHighlights = useMemo(() => {
+    const available = diatonicChords(trainer.config.rootMidi, chordMode)
+    return chordDegrees.map(index => available[index])
+  }, [trainer.config.rootMidi, chordMode, chordDegrees])
   useEffect(() => {
     if (studio.musicMode && (target !== undefined || starting)) trainer.stop()
   }, [studio.musicMode, target, starting, trainer])
@@ -80,7 +85,8 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       padBlocked={blocked}
       sampleTool={sampleTool} onSampleToolChange={setSampleTool}
       padPin={padPin} onTogglePadPin={() => setPadPin(value => !value)}
-      chordHighlights={zenMode ? undefined : chordHighlights}
+      padChords={chordPad && !zenMode && studio.settings.tuning === '12-edo' && !studio.trainerOpen && chordHighlights.length ? chordHighlights : undefined}
+      chordHighlights={zenMode || studio.settings.tuning !== '12-edo' ? undefined : chordHighlights}
       pianoRange={pianoOpen ? pianoRange : undefined}
       zenMode={zenMode} onExitZen={onExitZen} />
     {deckOpen && <div className="studio-deck">
@@ -97,16 +103,15 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
         : <PianoBar controlsOpen={keyboardControlsOpen} octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
-          chordSet={{ degrees: chordDegrees, setDegrees: setChordDegrees }}
+          chordSet={{ degrees: chordDegrees, setDegrees: setChordDegrees, pad: chordPad, setPad: on => { setChordPad(on); if (on) setSampleTool(undefined) }, available: !zenMode && !studio.trainerOpen }}
           detectedMidis={visible && !zenMode ? detectedMidis : undefined}
           scaleRoot={!zenMode && studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
           trainerActive={activeTarget !== undefined}
           musicalKey={{ rootMidi: trainer.config.rootMidi,
-            mode: trainer.config.scale === 'minor' ? 'minor' : 'major',
+            mode: chordMode,
             setRoot: trainer.setRoot, setMode: trainer.setScale }}
           onRangeChange={setPianoRange}
-          onChordHighlights={zenMode ? undefined : setChordHighlights}
           custom={!zenMode && studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />)}
     </div>}
