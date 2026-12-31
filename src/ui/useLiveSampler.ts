@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, RefObject } from 'react'
-import { LiveSampler, liveScrubRadiusMs, maxPinnedLoopMs, sampleBandCutoffs } from '../audio/liveSampler'
+import { LiveSampler, liveScrubPumpMs, liveScrubRadiusMs, maxPinnedLoopMs, sampleBandCutoffs } from '../audio/liveSampler'
 import type { FrequencyBand } from '../audio/liveSampler'
 import { hzToMidi } from '../audio/pitchMath'
 import type { PitchView } from './pitchView'
@@ -42,8 +42,11 @@ interface DragState {
   scrubbing: boolean
   holdLooping: boolean
   holdTimer?: number
+  holdPending?: boolean
+  scrubTimer?: number
   soundingBand?: FrequencyBand
   capturePending?: boolean
+  nextCaptureAt?: number
   motionRevision: number
   box?: { loopId: number; anchorMs?: number; band?: FrequencyBand }
 }
@@ -58,12 +61,11 @@ export interface SamplerDrawState {
 
 const brushRadiusSemitones = 2.0
 const brushBandFor = (midi: number): FrequencyBand => ({ lowMidi: midi - brushRadiusSemitones, highMidi: midi + brushRadiusSemitones })
-const sliceHoldDelayMs = 220
-const brushHoldDelayMs = 175
+const sliceHold = { delayMs: 250, tailMs: 240 }
+const brushHold = { delayMs: 185, tailMs: 160 }
 const dragSlop = 12
 const previewLeadMs = 55
 const previewDurationSec = 1.65
-const holdTailMs = 235
 const snapshotMarginMs = 600
 
 export function useLiveSampler(
@@ -87,6 +89,8 @@ export function useLiveSampler(
       window.clearTimeout(drag.holdTimer)
       drag.holdTimer = undefined
     }
+    window.clearInterval(drag.scrubTimer)
+    drag.scrubTimer = undefined
     samplerRef.current?.stopReplay(drag.voiceId)
     samplerRef.current?.stopHoldLoop(drag.voiceId)
   }
@@ -216,16 +220,44 @@ export function useLiveSampler(
       const time = drag.currentTimeMs
       const revision = drag.motionRevision
       const start = time - previewLeadMs
-      const end = time + holdTailMs
+      const end = time + (drag.tool === 'brush' ? brushHold.tailMs : sliceHold.tailMs)
+      drag.holdPending = true
       const sampler = await loadSamplerFor(start, end, gestureEpoch.current)
+      drag.holdPending = false
       if (!sampler || dragRef.current !== drag || revision !== drag.motionRevision) return
       const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
       if (!sampler.startHoldLoop(start, end, performance.now(), drag.voiceId, band, time)) return
+      window.clearInterval(drag.scrubTimer)
+      drag.scrubTimer = undefined
       drag.holdLooping = true
       drag.scrubbing = false
       drag.soundingBand = band
       sampler.stopReplay(drag.voiceId)
     }, delay)
+  }
+
+  function pumpScrub(drag: DragState) {
+    if (dragRef.current !== drag || !drag.scrubbing) return
+    const play = (sampler: LiveSampler) => {
+      if (dragRef.current !== drag || !drag.scrubbing) return
+      const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
+      // Moving left auditions earlier material without reversing the waveform.
+      if (sampler.scrubAt(drag.currentTimeMs, 1, drag.voiceId, band)) drag.soundingBand = band
+    }
+    const start = drag.currentTimeMs - liveScrubRadiusMs
+    const end = drag.currentTimeMs + liveScrubRadiusMs
+    const sampler = samplerRef.current
+    const now = performance.now()
+    if (sampler) play(sampler)
+    if (studio.mic === 'on' && !drag.capturePending && !drag.holdPending && now >= (drag.nextCaptureAt ?? 0)
+      && (!sampler || !containsAudio(sampler, start, end))) {
+      drag.nextCaptureAt = now + 36
+      drag.capturePending = true
+      void loadSamplerFor(start, end, gestureEpoch.current).then(ready => {
+        drag.capturePending = false
+        if (ready) play(ready)
+      })
+    }
   }
 
   function scrub(drag: DragState) {
@@ -234,27 +266,10 @@ export function useLiveSampler(
       drag.holdLooping = false
       samplerRef.current?.stopReplay(drag.voiceId)
       samplerRef.current?.stopHoldLoop(drag.voiceId)
+      drag.scrubTimer = window.setInterval(() => pumpScrub(drag), liveScrubPumpMs)
     }
-
-    const play = (sampler: LiveSampler) => {
-      if (dragRef.current !== drag || !drag.scrubbing) return
-      const band = drag.tool === 'brush' ? brushBandFor(drag.currentMidi) : undefined
-      // Moving left auditions earlier material without reversing the waveform.
-      if (sampler.scrubAt(drag.currentTimeMs, 1, performance.now(), drag.voiceId, band)) drag.soundingBand = band
-    }
-    const start = drag.currentTimeMs - liveScrubRadiusMs
-    const end = drag.currentTimeMs + liveScrubRadiusMs
-    const sampler = samplerRef.current
-    if (sampler && (studio.mic !== 'on' || containsAudio(sampler, start, end))) {
-      play(sampler)
-    } else if (!drag.capturePending) {
-      drag.capturePending = true
-      void loadSamplerFor(start, end, gestureEpoch.current).then(ready => {
-        drag.capturePending = false
-        if (ready) play(ready)
-      })
-    }
-    armHold(drag, drag.tool === 'brush' ? brushHoldDelayMs : sliceHoldDelayMs)
+    pumpScrub(drag)
+    armHold(drag, (drag.tool === 'brush' ? brushHold : sliceHold).delayMs)
   }
 
   function down(event: PointerEvent<HTMLCanvasElement>) {
@@ -318,7 +333,7 @@ export function useLiveSampler(
       }
       if (!stillDown && drag.tool === 'brush') return
       const now = performance.now()
-      const delay = band ? brushHoldDelayMs : sliceHoldDelayMs
+      const delay = (band ? brushHold : sliceHold).delayMs
       const elapsed = now - drag.downAtMs
       if (stillDown && elapsed >= delay) {
         armHold(drag, 0)

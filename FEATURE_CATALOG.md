@@ -209,3 +209,8 @@
 
 - Schlitz und Selektionspinsel lesen den Zeitbereich aus der zuletzt gezeichneten Ansicht. PCM-Ausschnitte tragen die Audioframe-Grenzen aus dem Worklet. Damit bleibt die Position unabhängig von der Laufzeit der Antwort und von der Länge des Puffers.
 - Das Halten lädt denselben Ausschnitt um die berührte Stelle nach und setzt den laufenden Abspielkopf beim Übergang zur Schleife fort. Fehlende Samples werden beim Abspielen begrenzt, ohne auf einen älteren Ausschnitt auszuweichen.
+
+### Klangabstimmung für Live-Samples (v2.60)
+
+- Schlitz, Selektionspinsel und Box-Loops nutzen dieselbe effektive Pegelmessung mit Spitzenbegrenzung. Leises Grundrauschen bleibt leise. Der Frequenzpinsel und die Boxen laufen durch steile Hoch- und Tiefpässe mit sauberem Übergang zum gewählten Band.
+- Beim Ziehen folgen überlappende Ausschnitte im 24-ms-Takt. Ähnliche Wellenformen werden vor der Überblendung ausgerichtet. Die Loop-Naht gleicht bei ähnlichen Wellenformen den zusätzlichen Pegel im Überlappungsbereich aus.

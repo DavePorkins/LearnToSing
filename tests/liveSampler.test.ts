@@ -37,11 +37,15 @@ function samplerContext() {
 }
 
 describe('live retro-sampler math', () => {
-  it('lifts quiet captures toward listening level without clipping loud peaks or boosting silence', () => {
+  it('matches the RMS of quiet and loud captures while capping peaks and preserving the noise floor', () => {
     expect(computeSampleGain(new Float32Array(128))).toBe(1)
-    expect(computeSampleGain(sineBuffer(0.1, 16000, 0.1))).toBeCloseTo(6.3, 2)
-    expect(computeSampleGain(sineBuffer(0.1, 16000, 0.36))).toBeCloseTo(2.0, 2)
-    expect(computeSampleGain(sineBuffer(0.1, 16000, 1.0))).toBeCloseTo(0.92, 2)
+    expect(computeSampleGain(sineBuffer(0.1, 16000, 0.0008))).toBe(1)
+    const quiet = 0.05 * computeSampleGain(sineBuffer(0.1, 16000, 0.05))
+    const loud = 0.8 * computeSampleGain(sineBuffer(0.1, 16000, 0.8))
+    expect(quiet).toBeCloseTo(loud, 3)
+    const transient = sineBuffer(0.1, 16000, 0.05)
+    transient[250] = 1
+    expect(computeSampleGain(transient, 0, transient.length, 1.6)).toBeCloseTo(0.85, 3)
   })
 
   it('extracts a click-free crossfaded loop with smooth seam continuity', () => {
@@ -53,6 +57,11 @@ describe('live retro-sampler math', () => {
     // Seam blends from tail (0.8) smoothly into head (0.2)
     expect(looped[0]).toBeCloseTo(0.8, 3)
     expect(looped[99]).toBeCloseTo(0.2, 1)
+  })
+
+  it('does not boost the loop seam when the head and tail match', () => {
+    const raw = new Float32Array(1000).fill(0.5)
+    expect(extractCrossfadedLoop(raw, 0, 1000, 150)).toEqual(new Float32Array(850).fill(0.5))
   })
 })
 
@@ -119,7 +128,7 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
       expect.closeTo(6000, 0),
     ])
 
-    sampler.scrubAt(8200, -1, 10600, 3)
+    sampler.scrubAt(8200, -1, 3)
     expect(sources).toHaveLength(3)
 
     const loop1 = sampler.addLoop(7000, 8200, 10700)
@@ -145,6 +154,34 @@ describe('LiveSampler playback, multi-touch scrub & multi-layer looping', () => 
     sampler.stopAll()
     expect(sampler.replayCount).toBe(0)
     expect(sampler.loopCount).toBe(0)
+  })
+
+  it('schedules steady overlapping grains and aligns their phase around a sustained tone', () => {
+    const { context, sources, time } = samplerContext()
+    const sampler = new LiveSampler(context)
+    sampler.loadTimeline(sineBuffer(1), 48000, 1000)
+    sampler.scrubAt(500, 1, 7)
+    time.currentTime = 0.004
+    expect(sampler.scrubAt(500, 1, 7)).toBeUndefined()
+    time.currentTime = 0.014
+    sampler.scrubAt(500, 1, 7)
+    time.currentTime = 0.037
+    sampler.scrubAt(500, 1, 7)
+    expect(sources.map(node => node.start.mock.calls[0][0])).toEqual([0, 0.024, 0.048])
+    const grain = (index: number) => (sources[index].buffer as AudioBuffer).getChannelData(0)
+    const getRms = (offset: number, mix: boolean) => {
+      let sum = 0
+      for (let i = offset; i < offset + 160; i++) {
+        const sample = grain(0)[i + 1152] + (mix ? grain(1)[i] : 0)
+        sum += sample * sample
+      }
+      return Math.sqrt(sum / 160)
+    }
+    expect(getRms(480, true)).toBeGreaterThan(0.16)
+    expect(getRms(480, true)).toBeGreaterThan(getRms(480, false) * 1.7)
+    sampler.stopScrub(7)
+    sources.forEach(node => node.onended?.())
+    expect(sampler.scrubAt(500, 1, 7)).toBe(true)
   })
 
   it.each([undefined, { lowMidi: 58, highMidi: 62 }])('plays newly recorded PCM and holds the touched passage (%s)', band => {

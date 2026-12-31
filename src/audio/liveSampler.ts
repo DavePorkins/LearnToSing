@@ -8,11 +8,13 @@ import { midiToHz } from './pitchMath'
 
 const maxReplays = 12
 const maxMakeupGain = 6.3 // +16 dB for quiet acoustic captures
-const targetPeak = 0.72
+const targetRms = 0.18
+const peakCeiling = 0.85
 const loopFadeSec = 0.028
-export const liveScrubRadiusMs = 47.5
+export const liveScrubRadiusMs = 24
+export const liveScrubPumpMs = 12
 export const maxPinnedLoopMs = 12000
-const scrubMinIntervalMs = 36
+const bandFilterQs = [0.5412, 1.3066]
 
 export interface FrequencyBand {
   lowMidi: number
@@ -54,9 +56,16 @@ export interface ActiveLoop {
 interface PlayingReplay {
   source: AudioBufferSourceNode
   gain: GainNode
-  filters: BiquadFilterNode[]
   baseGain: number
   meta: ActiveReplay
+}
+
+interface ScrubStream {
+  gain: GainNode
+  nextAt: number
+  grains: number
+  stopped: boolean
+  previous?: { samples: Float32Array; start: number }
 }
 
 interface PlayingLoop extends ActiveLoop {
@@ -66,51 +75,98 @@ interface PlayingLoop extends ActiveLoop {
   baseGain: number
 }
 
-/** Smoothly lifts quiet retro-captured slices toward a comfortable listening peak without clipping. */
-export function computeSampleGain(samples: Float32Array, start = 0, end = samples.length): number {
+/** Levels audible captures while limiting peaks and keeping the noise floor quiet. */
+export function computeSampleGain(samples: Float32Array, start = 0, end = samples.length, makeup = 1): number {
   const from = Math.max(0, Math.min(samples.length, Math.floor(start)))
   const to = Math.max(from, Math.min(samples.length, Math.floor(end)))
   let peak = 0
+  let energy = 0
   for (let i = from; i < to; i++) {
     const abs = Math.abs(samples[i])
     if (abs > peak) peak = abs
+    energy += abs * abs
   }
-  if (peak < 1e-4) return 1
-  if (peak >= targetPeak) return Math.min(1, 0.92 / peak)
-  return Math.min(maxMakeupGain, targetPeak / peak)
+  if (!peak) return 1
+  const rms = Math.sqrt(energy / (to - from))
+  const lift = Math.min(1, Math.max(0, (rms - 0.001) / 0.011))
+  const desired = Math.min(maxMakeupGain, peakCeiling / peak, targetRms * makeup / rms)
+  return Math.min(1, desired) + Math.max(0, desired - 1) * lift
 }
 
 /**
- * Extracts `[start, end)` and blends the trailing seam into the head with an equal-power
- * cosine/sine crossfade so live vocal/audio loops play seamlessly with zero clicks.
+ * Blends the trailing seam into the head, reducing the overlap boost for similar waveforms.
  */
 export function extractCrossfadedLoop(samples: Float32Array, start: number, end: number, crossfadeSamples: number): Float32Array {
   const from = Math.max(0, Math.min(samples.length, Math.floor(start)))
-  const to = Math.max(from + 1, Math.min(samples.length, Math.floor(end)))
+  const to = Math.max(from, Math.min(samples.length, Math.floor(end)))
   const rawLength = to - from
+  if (!rawLength) return new Float32Array(0)
   const fade = Math.max(0, Math.min(Math.floor(crossfadeSamples), Math.floor(rawLength / 4)))
   const outLength = Math.max(1, rawLength - fade)
   const out = new Float32Array(outLength)
   for (let i = 0; i < outLength; i++) out[i] = samples[from + i]
   if (fade > 0) {
+    let headEnergy = 0
+    let tailEnergy = 0
+    let dot = 0
+    for (let i = 0; i < fade; i++) {
+      const head = out[i]
+      const tail = samples[from + outLength + i]
+      headEnergy += head * head
+      tailEnergy += tail * tail
+      dot += head * tail
+    }
+    const power = headEnergy + tailEnergy
+    const similarity = power > 0 ? Math.max(0, 2 * dot / power) : 0
     for (let i = 0; i < fade; i++) {
       const t = i / fade
       const headWeight = Math.sin(t * Math.PI * 0.5)
       const tailWeight = Math.cos(t * Math.PI * 0.5)
-      out[i] = out[i] * headWeight + samples[from + outLength + i] * tailWeight
+      const normalization = Math.sqrt(1 + 2 * similarity * headWeight * tailWeight)
+      out[i] = (out[i] * headWeight + samples[from + outLength + i] * tailWeight) / normalization
     }
   }
   return out
 }
 
+/** Align nearby waveforms before overlap so sustained tones do not cancel between grains. */
+function alignScrubGrain(previous: NonNullable<ScrubStream['previous']>, samples: Float32Array,
+  start: number, length: number, rate: number) {
+  const hop = Math.round(length / 2)
+  const step = Math.max(1, Math.round(rate * 0.000125))
+  const search = Math.round(rate * 0.004 / step) * step
+  let bestStart = start
+  let bestScore = 0.35
+  for (let shift = -search; shift <= search; shift += step) {
+    const candidate = start + shift
+    if (candidate < 0 || candidate + length > samples.length) continue
+    let dot = 0
+    let oldEnergy = 0
+    let newEnergy = 0
+    for (let i = 0; i < hop; i += step * 2) {
+      const old = previous.samples[previous.start + hop + i]
+      const next = samples[candidate + i]
+      dot += old * next
+      oldEnergy += old * old
+      newEnergy += next * next
+    }
+    if (!oldEnergy || !newEnergy) continue
+    const score = dot / Math.sqrt(oldEnergy * newEnergy) - 0.08 * Math.abs(shift) / Math.max(1, search)
+    if (score > bestScore) {
+      bestScore = score
+      bestStart = candidate
+    }
+  }
+  return bestStart
+}
+
 export class LiveSampler {
   private readonly master: GainNode
-  private readonly scrubFilter: BiquadFilterNode
   private timeline?: CapturedTimeline
   private readonly replays = new Map<number, PlayingReplay>()
   private readonly holdLoops = new Map<number, PlayingLoop>()
   private readonly loops = new Map<number, PlayingLoop>()
-  private readonly lastScrubByPointer = new Map<number, number>()
+  private readonly scrubStreams = new Map<number, ScrubStream>()
   private nextLoopId = 1
   private volume = 0.85
 
@@ -127,11 +183,6 @@ export class LiveSampler {
     limiter.ratio.value = 4
     limiter.attack.value = 0.004
     limiter.release.value = 0.12
-    this.scrubFilter = context.createBiquadFilter()
-    this.scrubFilter.type = 'lowpass'
-    this.scrubFilter.frequency.value = 8000
-    this.scrubFilter.Q.value = 0.65
-    this.scrubFilter.connect(this.master)
     this.master.connect(limiter).connect(destination)
   }
 
@@ -161,7 +212,7 @@ export class LiveSampler {
     return Math.round(((clampedMs - startTimelineMs) / 1000) * timeline.sampleRate)
   }
 
-  /** Build a steep 24 dB/oct Butterworth highpass + lowpass chain to isolate a 2D spectrogram frequency band! */
+  /** Fourth-order Butterworth highpass and lowpass stages for the selected frequency band. */
   private connectThroughBand(source: AudioNode, target: AudioNode, band?: FrequencyBand): { filters: BiquadFilterNode[]; makeup: number } {
     if (!band) {
       source.connect(target)
@@ -172,34 +223,37 @@ export class LiveSampler {
     const { lowHz, highHz } = sampleBandCutoffs(band, this.context.sampleRate || 48000)
     const filters: BiquadFilterNode[] = []
     let head: AudioNode = source
-    for (let stage = 0; stage < 2; stage++) {
+    for (const q of bandFilterQs) {
       const hp = this.context.createBiquadFilter()
       hp.type = 'highpass'
       hp.frequency.value = lowHz
-      hp.Q.value = Math.SQRT1_2
+      hp.Q.value = q
       head.connect(hp)
       head = hp
       filters.push(hp)
     }
-    for (let stage = 0; stage < 2; stage++) {
+    for (const q of bandFilterQs) {
       const lp = this.context.createBiquadFilter()
       lp.type = 'lowpass'
       lp.frequency.value = highHz
-      lp.Q.value = Math.SQRT1_2
+      lp.Q.value = q
       head.connect(lp)
       head = lp
       filters.push(lp)
     }
     head.connect(target)
-    // Gentle makeup boost when isolating narrow overtone bands so quiet harmonics stay clearly audible!
-    const octaves = Math.max(0.25, (hi - lo) / 12)
-    const makeup = Math.min(2.6, 1 + 0.85 / Math.sqrt(octaves))
+    const octaves = Math.max(0, (hi - lo) / 12)
+    const makeup = 1 + 0.6 / (1 + 2 * octaves)
     return { filters, makeup }
   }
 
+  private voiceScale() {
+    const total = this.replays.size + this.holdLoops.size + this.loops.size + this.scrubStreams.size
+    return 1 / Math.sqrt(Math.max(1, total))
+  }
+
   private rebalanceVoices() {
-    const total = this.replays.size + this.holdLoops.size + this.loops.size
-    const scale = 1 / Math.sqrt(Math.max(1, total))
+    const scale = this.voiceScale()
     const now = this.context.currentTime
     for (const replay of this.replays.values()) {
       replay.gain.gain.setTargetAtTime(replay.baseGain * scale, now, 0.02)
@@ -209,6 +263,9 @@ export class LiveSampler {
     }
     for (const loop of this.loops.values()) {
       loop.gain.gain.setTargetAtTime(loop.baseGain * scale, now, 0.025)
+    }
+    for (const stream of this.scrubStreams.values()) {
+      stream.gain.gain.setTargetAtTime(scale, now, 0.02)
     }
   }
 
@@ -231,31 +288,34 @@ export class LiveSampler {
     buffer.getChannelData(0).set(timeline.samples.subarray(startIdx, endIdx))
     const source = this.context.createBufferSource()
     source.buffer = buffer
+    const envelope = this.context.createGain()
     const gain = this.context.createGain()
-    const { filters, makeup } = this.connectThroughBand(source, gain, band)
-    const baseGain = Math.min(maxMakeupGain, computeSampleGain(timeline.samples, startIdx, endIdx) * makeup)
+    const { filters, makeup } = this.connectThroughBand(source, envelope, band)
+    const baseGain = computeSampleGain(timeline.samples, startIdx, endIdx, makeup)
+    envelope.connect(gain)
     gain.connect(this.master)
 
     const now = this.context.currentTime
     const durSec = length / timeline.sampleRate
-    const scale = 1 / Math.sqrt(Math.max(1, this.replays.size + this.loops.size + 1))
     const fadeIn = Math.min(0.012, durSec * 0.2)
     const fadeOut = Math.min(0.025, durSec * 0.2)
-    gain.gain.setValueAtTime(0, now)
-    gain.gain.linearRampToValueAtTime(baseGain * scale, now + fadeIn)
-    gain.gain.setValueAtTime(baseGain * scale, Math.max(now + fadeIn, now + durSec - fadeOut))
-    gain.gain.linearRampToValueAtTime(0, now + durSec)
+    envelope.gain.setValueAtTime(0, now)
+    envelope.gain.linearRampToValueAtTime(1, now + fadeIn)
+    envelope.gain.setValueAtTime(1, now + durSec - fadeOut)
+    envelope.gain.linearRampToValueAtTime(0, now + durSec)
 
     const actualStartMs = timeline.capturedAtMs - ((timeline.samples.length - startIdx) / timeline.sampleRate) * 1000
     const actualEndMs = timeline.capturedAtMs - ((timeline.samples.length - endIdx) / timeline.sampleRate) * 1000
     const meta: ActiveReplay = { id, startMs: actualStartMs, endMs: actualEndMs, startedAtMs: nowMs, band }
-    const entry: PlayingReplay = { source, gain, filters, baseGain, meta }
+    const entry: PlayingReplay = { source, gain, baseGain, meta }
     this.replays.set(id, entry)
+    gain.gain.value = baseGain * this.voiceScale()
     this.rebalanceVoices()
     this.notifyCounts()
     source.onended = () => {
       source.disconnect()
       for (const f of filters) f.disconnect()
+      envelope.disconnect()
       gain.disconnect()
       if (this.replays.get(id) === entry) {
         this.replays.delete(id)
@@ -267,56 +327,75 @@ export class LiveSampler {
     return meta
   }
 
-  /** Play a velvety Hann-windowed scrub grain at `timeMs`, optionally band-isolated under the Brush (`band`). */
-  scrubAt(timeMs: number, direction: number, nowMs: number, id = 0, band?: FrequencyBand) {
+  /** Queue one 50%-overlapped grain, using the audio clock to keep a steady cadence. */
+  scrubAt(timeMs: number, direction: number, id = 0, band?: FrequencyBand) {
     const timeline = this.timeline
     if (!timeline || timeline.samples.length < 128) return
-    const lastAt = this.lastScrubByPointer.get(id) ?? -Infinity
-    if (nowMs - lastAt < scrubMinIntervalMs) return
+    const now = this.context.currentTime
+    let stream = this.scrubStreams.get(id)
+    const at = Math.max(now, stream?.nextAt ?? now)
+    if (at - now > (liveScrubPumpMs + 3) / 1000) return
     const startIdx = this.sampleIndexAt(timeMs - liveScrubRadiusMs, timeline)
     const endIdx = this.sampleIndexAt(timeMs + liveScrubRadiusMs, timeline)
-    const grainSamples = endIdx - startIdx
-    if (grainSamples < 128) return
-    this.lastScrubByPointer.set(id, nowMs)
-
-    // Compensate for the Hann window's 0.5 average amplitude so scrubbing matches tap/replay loudness seamlessly!
-    const gainLevel = Math.min(maxMakeupGain, computeSampleGain(timeline.samples, startIdx, startIdx + grainSamples) * 1.25)
-
+    const hopSamples = Math.floor(liveScrubRadiusMs * timeline.sampleRate / 1000)
+    const grainSamples = 2 * hopSamples
+    if (endIdx - startIdx < 128) return
+    if (!stream) {
+      const gain = this.context.createGain()
+      gain.gain.value = 0
+      gain.connect(this.master)
+      stream = { gain, nextAt: at, grains: 0, stopped: false }
+      this.scrubStreams.set(id, stream)
+      this.rebalanceVoices()
+    }
+    const previous = at - stream.nextAt < 0.004 ? stream.previous : undefined
+    stream.nextAt = at + hopSamples / timeline.sampleRate
+    const available = Math.min(grainSamples, endIdx - startIdx)
+    const start = direction >= 0 && available === grainSamples && previous
+      ? alignScrubGrain(previous, timeline.samples, startIdx, grainSamples, timeline.sampleRate) : startIdx
+    stream.previous = direction >= 0 && available === grainSamples ? { samples: timeline.samples, start } : undefined
     const buffer = this.context.createBuffer(1, grainSamples, timeline.sampleRate)
+    const source = this.context.createBufferSource()
+    const { filters, makeup } = this.connectThroughBand(source, stream.gain, band)
+    const gainLevel = computeSampleGain(timeline.samples, start, start + available, makeup * 1.15)
     const out = buffer.getChannelData(0)
     const reverse = direction < 0
-    for (let i = 0; i < grainSamples; i++) {
-      const window = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (grainSamples - 1)))
-      const srcIdx = reverse ? startIdx + (grainSamples - 1 - i) : startIdx + i
-      out[i] = timeline.samples[srcIdx] * window * gainLevel
+    const edgeFade = Math.max(1, Math.min(available / 3, 0.004 * timeline.sampleRate))
+    for (let i = 0; i < available; i++) {
+      const window = 0.5 * (1 - Math.cos(2 * Math.PI * i / grainSamples))
+      const edge = Math.min(1, (available - 1 - i) / edgeFade)
+      const srcIdx = reverse ? start + available - 1 - i : start + i
+      out[i] = timeline.samples[srcIdx] * window * edge * gainLevel
     }
-    const source = this.context.createBufferSource()
     source.buffer = buffer
-    if (band) {
-      const gain = this.context.createGain()
-      const { filters, makeup } = this.connectThroughBand(source, gain, band)
-      gain.gain.value = Math.min(2.6, makeup)
-      gain.connect(this.master)
-      source.onended = () => {
-        source.disconnect()
-        for (const f of filters) f.disconnect()
-        gain.disconnect()
-      }
-    } else {
-      source.connect(this.scrubFilter)
-      source.onended = () => source.disconnect()
+    const current = stream
+    current.grains++
+    source.onended = () => {
+      source.disconnect()
+      for (const f of filters) f.disconnect()
+      if (--current.grains === 0 && current.stopped) current.gain.disconnect()
     }
-    source.start(this.context.currentTime)
+    source.start(at)
     return true
+  }
+
+  stopScrub(id: number) {
+    const stream = this.scrubStreams.get(id)
+    if (!stream) return
+    this.scrubStreams.delete(id)
+    stream.stopped = true
+    stream.gain.gain.setTargetAtTime(0, this.context.currentTime, 0.007)
+    if (!stream.grains) stream.gain.disconnect()
+    this.rebalanceVoices()
   }
 
   stopReplay(id?: number) {
     if (id === undefined) {
       for (const key of Array.from(this.replays.keys())) this.stopReplay(key)
-      this.lastScrubByPointer.clear()
+      for (const key of this.scrubStreams.keys()) this.stopScrub(key)
       return
     }
-    this.lastScrubByPointer.delete(id)
+    this.stopScrub(id)
     const current = this.replays.get(id)
     if (!current) return
     this.replays.delete(id)
@@ -349,7 +428,7 @@ export class LiveSampler {
     source.loop = true
     const gain = this.context.createGain()
     const { filters, makeup } = this.connectThroughBand(source, gain, band)
-    const baseGain = Math.min(maxMakeupGain, computeSampleGain(looped) * makeup)
+    const baseGain = computeSampleGain(looped, 0, looped.length, makeup)
     const now = this.context.currentTime
     gain.gain.setValueAtTime(0, now)
     gain.connect(this.master)
@@ -422,7 +501,7 @@ export class LiveSampler {
     source.loop = true
     const gain = this.context.createGain()
     const { filters, makeup } = this.connectThroughBand(source, gain, band)
-    const baseGain = Math.min(maxMakeupGain, computeSampleGain(looped) * makeup)
+    const baseGain = computeSampleGain(looped, 0, looped.length, makeup)
     const now = this.context.currentTime
     gain.gain.setValueAtTime(0, now)
     gain.connect(this.master)
@@ -447,8 +526,9 @@ export class LiveSampler {
     const existing = this.loops.get(id)
     if (!existing) return
     const keepBand = band ?? existing.band
-    this.removeLoop(id)
-    return this.addLoop(startMs, endMs, nowMs, keepBand)
+    const replacement = this.addLoop(startMs, endMs, nowMs, keepBand)
+    if (replacement) this.removeLoop(id)
+    return replacement
   }
 
   removeLoop(id: number) {
