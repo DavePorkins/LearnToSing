@@ -336,7 +336,7 @@ function ClipTransport({ studio, session, blocked, result, notes, span, zoom }: 
       </div>
       <small id="clip-audition-hint" className="sr-only">{audioSource === 'piano' ? t.clipAuditionPiano : t.clipAuditionAudio}</small>
     </div>
-    <ClipCanvas studio={studio} result={result} notes={notes} audition={audition} stopAudition={stopAudition}
+    <ClipCanvas buffer={session.buffer} pause={pause} blocked={blocked || playing} studio={studio} result={result} notes={notes} audition={audition} stopAudition={stopAudition}
       pianoOnly={audioSource === 'piano'} settings={settings} position={position} span={span} zoom={zoom}
       scrub={scrub} endScrub={endScrub} seek={seek}>
       {clearLoop}

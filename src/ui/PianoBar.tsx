@@ -1,7 +1,8 @@
+import { toggleDegree } from '../audio/padChords'
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent, SetStateAction } from 'react'
 import { chordVoicing, diatonicChords, formatChordLabel } from '../audio/chords'
-import type { DiatonicChord, KeyMode } from '../audio/chords'
+import type { KeyMode } from '../audio/chords'
 import type { ReferenceSynth } from '../audio/synth'
 import { pianoKeyboardLabel, pianoKeyboardOffset } from './pianoKeyboard'
 import { keyboardBase, maxPianoOctave, minPianoOctave, pianoNoteInOctave, pianoOctave, revealPianoTarget } from './pianoRange'
@@ -31,14 +32,13 @@ interface ChordSwipe {
 }
 
 export function PianoBar({
-  controlsOpen, octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, onRangeChange, musicalKey, detectedMidis, chordSet,
+  controlsOpen, octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onRangeChange, musicalKey, detectedMidis, chordSet,
 }: {
   studio: Studio; blocked: boolean; controlsOpen?: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
-  onChordHighlights?: (chords: readonly DiatonicChord[]) => void
   onRangeChange?: (range: { minMidi: number; maxMidi: number }) => void
   musicalKey?: { rootMidi: number; mode: KeyMode; setRoot: (midi: number) => void; setMode: (mode: KeyMode) => void }
-  chordSet?: { degrees: readonly number[]; setDegrees: Dispatch<SetStateAction<readonly number[]>> }
+  chordSet?: { degrees: readonly number[]; setDegrees: Dispatch<SetStateAction<readonly number[]>>; available: boolean; pad: boolean; setPad: (on: boolean) => void }
   custom?: { notes: readonly number[]; toggle: (midi: number) => void }
   octaveRequest?: { octave: number }
   detectedMidis?: readonly number[]
@@ -56,8 +56,7 @@ export function PianoBar({
   const [pressed, setPressed] = useState<number[]>([])
   const [clipChordsOpen, setClipChordsOpen] = useState(false)
   const chordsOpen = controlsOpen ?? clipChordsOpen
-  const [editingChords, setEditingChords] = useState(false)
-  const practiceChords = chordSet?.degrees ?? allChordDegrees
+  const [playingDegrees, setPlayingDegrees] = useState<readonly number[]>([])
   const [soundingChords, setSoundingChords] = useState<readonly number[]>([])
   const chordPreviewTimer = useRef<number | undefined>(undefined)
   const [localRoot, setLocalRoot] = useState(60)
@@ -69,8 +68,9 @@ export function PianoBar({
   const chordRootPc = ((chordRoot % 12) + 12) % 12
   const chordMode = musicalKey?.mode ?? localMode
   const chordVoices = useRef(new Map<number, { id: string; synth: ReferenceSynth }>())
-  const [activeChordIdx, setActiveChordIdx] = useState<readonly number[]>([])
-  const activeChordRef = useRef<readonly number[]>([])
+  const [localDegrees, setLocalDegrees] = useState<readonly number[]>([])
+  const activeChordIdx = chordSet?.degrees ?? localDegrees
+  const activeChordRef = useRef<readonly number[]>(activeChordIdx)
   const chordSwipe = useRef<ChordSwipe | undefined>(undefined)
   const heldRef = useRef(new Map<number, { id: string; midi: number; reference?: ReferenceSynth }>())
   const chordRequest = useRef(0)
@@ -88,14 +88,6 @@ export function PianoBar({
     ? copy.note(pianoNoteInOctave(12, baseOctave)) + '–' + (baseOctave + 1)
     : copy.note(pianoNoteInOctave(12, octave))
   const theoryChords = useMemo(() => diatonicChords(60 + chordRootPc, chordMode), [chordRootPc, chordMode])
-  const visibleHighlights = useMemo(
-    () => activeChordIdx.map(index => theoryChords[index]),
-    [activeChordIdx, theoryChords],
-  )
-  useEffect(() => {
-    onChordHighlights?.(visibleHighlights)
-  }, [onChordHighlights, visibleHighlights])
-  useEffect(() => () => onChordHighlights?.([]), [onChordHighlights])
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 720px)')
@@ -173,12 +165,15 @@ export function PianoBar({
 
   function selectChords(indices: readonly number[]) {
     activeChordRef.current = indices
-    setActiveChordIdx(indices)
+    if (chordSet) chordSet.setDegrees(indices)
+    else setLocalDegrees(indices)
+    if (!indices.length) chordSet?.setPad(false)
   }
 
   function stopChordVoices(fade?: number) {
     chordRequest.current++
     window.clearTimeout(chordPreviewTimer.current)
+    setPlayingDegrees([])
     setSoundingChords([])
     for (const [midi, { id, synth }] of chordVoices.current) synth.noteOff(midi, id, fade)
     chordVoices.current.clear()
@@ -188,7 +183,6 @@ export function PianoBar({
   function releaseChords() {
     chordSwipe.current = undefined
     stopChordVoices()
-    selectChords([])
   }
 
   function releaseKeys() {
@@ -340,7 +334,6 @@ export function PianoBar({
   })
   useEffect(() => { if (trainerActive || !hold) releaseLatched() }, [trainerActive, hold])
   const closeChordSurface = useEffectEvent(() => {
-    setEditingChords(false)
     setPickingKey(false)
     if (!chordSwipe.current) return
     chordSwipe.current = undefined
@@ -348,14 +341,13 @@ export function PianoBar({
   })
   useEffect(() => { if (controlsOpen === false) closeChordSurface() }, [controlsOpen])
   const syncChords = useEffectEvent(() => {
-    if (hold && !trainerActive && activeChordRef.current.length) void playChords(activeChordRef.current, true, true)
+    if (!blocked && hold && !trainerActive && activeChordRef.current.length) void playChords(activeChordRef.current, true, true)
     else {
       chordSwipe.current = undefined
       stopChordVoices()
-      selectChords([])
     }
   })
-  useEffect(() => { syncChords() }, [theoryChords, firstMidi, lastMidi])
+  useEffect(() => { syncChords() }, [theoryChords, firstMidi, lastMidi, hold, trainerActive])
 
   async function toggleHeldKey(midi: number) {
     studio.setReference(midi)
@@ -418,40 +410,38 @@ export function PianoBar({
     const midis = new Set(indices.flatMap(index => chordVoicing(theoryChords[index], firstMidi, lastMidi)))
     const request = ++chordRequest.current
     window.clearTimeout(chordPreviewTimer.current)
-    if (sustain) {
-      for (const [midi, { id, synth }] of chordVoices.current) {
-        if (midis.has(midi) && !retrigger) continue
-        synth.noteOff(midi, id, retrigger ? 0.045 : hold && !trainerActive ? undefined : 0.075)
-        chordVoices.current.delete(midi)
-      }
-      setSoundingChords([...chordVoices.current.keys()])
-      rebalancePressed()
+    for (const [midi, { id, synth }] of chordVoices.current) {
+      if (sustain && midis.has(midi) && !retrigger) continue
+      synth.noteOff(midi, id, retrigger ? 0.045 : hold && !trainerActive ? undefined : 0.075)
+      chordVoices.current.delete(midi)
     }
-    if (!midis.size) return
+    setSoundingChords([...chordVoices.current.keys()])
+    rebalancePressed()
+    if (!midis.size) { setPlayingDegrees([]); return }
     const synth = await studio.getSynth()
     if (!synth || request !== chordRequest.current) return
     const level = 0.9 / Math.sqrt(midis.size)
     const duration = settings.timbre === 'warmPiano' ? 2.4 : settings.timbre === 'softPad' ? 2.1 : 1.5
     for (const midi of midis) {
-      if (!sustain) synth.playNote(midi, duration, undefined, undefined, level)
-      else if (!chordVoices.current.has(midi)) {
+      if (!chordVoices.current.has(midi)) {
         const id = 'chord-' + midi + '-' + request
         chordVoices.current.set(midi, { id, synth })
         synth.noteOn(midi, id, true, level)
       }
     }
     if (sustain) rebalancePressed()
+    setPlayingDegrees(indices)
     setSoundingChords([...midis])
-    if (!sustain) chordPreviewTimer.current = window.setTimeout(() => setSoundingChords([]), duration * 1000)
+    if (!sustain) chordPreviewTimer.current = window.setTimeout(() => stopChordVoices(.12), duration * 1000)
   }
 
   function activateChord(index: number) {
     if (blocked) return
     const latch = hold && !trainerActive
     const current = activeChordRef.current
-    const next = !latch ? [index] : current.includes(index) ? current.filter(i => i !== index) : [...current, index]
+    const next = toggleDegree(current, index)
     selectChords(next)
-    void playChords(next, latch)
+    void playChords(latch ? next : next.includes(index) ? [index] : [], latch)
   }
 
   function chordAt(strip: HTMLElement, target: EventTarget | null) {
@@ -461,7 +451,7 @@ export function PianoBar({
   }
 
   function beginChordSwipe(event: ReactPointerEvent<HTMLDivElement>) {
-    if (blocked || editingChords || event.button !== 0 || chordSwipe.current) return
+    if (blocked || event.button !== 0 || chordSwipe.current) return
     const index = chordAt(event.currentTarget, event.target)
     if (index === undefined) return
     event.preventDefault()
@@ -494,7 +484,7 @@ export function PianoBar({
       const first = last ?? index
       // Touch events can skip over a pad during a fast sweep.
       for (let visited = Math.min(first, index); visited <= Math.max(first, index); visited++) {
-        if (!practiceChords.includes(visited) || swipe.visited.has(visited)) continue
+        if (swipe.visited.has(visited)) continue
         swipe.visited.add(visited)
         if (!current.delete(visited)) current.add(visited)
       }
@@ -502,7 +492,7 @@ export function PianoBar({
       selectChords(next)
       void playChords(next, true)
     } else {
-      selectChords([index])
+      if (!activeChordRef.current.includes(index)) selectChords(toggleDegree(activeChordRef.current, index))
       void playChords([index], true)
     }
   }
@@ -593,7 +583,7 @@ export function PianoBar({
       }}>{value}</button>)
   }
 
-  const displayedChordIndices = editingChords ? allChordDegrees : practiceChords
+  const displayedChordIndices = allChordDegrees
 
   return <section className="piano-bar" aria-label={t.piano}>
     <div className={'piano-controls' + (controlsOpen === undefined ? '' : ' live-piano-controls')}
@@ -645,35 +635,29 @@ export function PianoBar({
             <circle cx="8" cy="17" r="2" fill="currentColor" /><circle cx="12" cy="12" r="2" fill="currentColor" />
             <circle cx="16" cy="7" r="2" fill="currentColor" />
           </svg>
-        </button> : <button type="button" className="chord-set-toggle"
-          aria-label={editingChords ? t.applyChordSet : t.chooseChordSet}
-          title={editingChords ? t.applyChordSet : t.chooseChordSet} aria-pressed={editingChords}
-          disabled={blocked || trainerActive} onClick={() => {
-            if (!editingChords) releaseChords()
-            setEditingChords(!editingChords)
-          }}>
-          {editingChords ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m5 12 4 4 10-10" />
-          </svg> : t.chordSetShort}
-        </button>}
+        </button> : <button type="button" className="pad-chords-toggle"
+          aria-label={t.padChords} title={activeChordIdx.length ? t.padChordHint : t.padEmpty}
+          aria-pressed={!!chordSet?.pad && chordSet.available} disabled={blocked || !chordSet?.available || !activeChordIdx.length}
+          onClick={() => chordSet?.setPad(!chordSet.pad)}>Pad</button>}
       </div>
       {(pickingKey || chordsOpen) && <div className="chord-popover">
         {pickingKey && <p id={keyHint} className="key-pick-hint" role="status">{t.pickChordKey}</p>}
-        {chordsOpen && <div className="chord-strip" id={chordId} role="group" aria-label={editingChords ? t.chooseChordSet : t.chords}
+        {chordSet?.available && !pickingKey && <p className="key-pick-hint" role="status">
+          {!activeChordIdx.length ? t.padEmpty : chordSet.pad ? t.padChordHint : t.padChords + ' · ' + activeChordIdx.length}
+        </p>}
+        {chordsOpen && <div className="chord-strip" id={chordId} role="group" aria-label={t.chords}
           style={{ '--chord-count': displayedChordIndices.length } as CSSProperties}
           onPointerDown={beginChordSwipe} onPointerMove={moveChordSwipe} onPointerUp={endChordSwipe}
           onPointerCancel={endChordSwipe} onLostPointerCapture={endChordSwipe}>
         {displayedChordIndices.map(index => {
           const chord = theoryChords[index]
-          const on = editingChords ? practiceChords.includes(index) : activeChordIdx.includes(index)
+          const on = activeChordIdx.includes(index)
           return <button key={chord.roman} type="button" className="studio-pill chord-pill"
-            data-chord-index={index} data-slot={chord.colorSlot}
-            aria-pressed={editingChords || (hold && !trainerActive) ? on : undefined}
-            data-highlighted={on || undefined} disabled={blocked || (editingChords && on && practiceChords.length === 1)}
+            data-sounding={playingDegrees.includes(index) || undefined} data-chord-index={index} data-slot={chord.colorSlot}
+            aria-pressed={on}
+            data-highlighted={on || undefined} disabled={blocked}
             onClick={event => {
-              if (editingChords) chordSet?.setDegrees(current => current.includes(index)
-                ? current.filter(item => item !== index) : [...current, index].sort((a, b) => a - b))
-              else if (event.detail === 0) activateChord(index)
+              if (event.detail === 0) activateChord(index)
             }}>
             <span className="chord-dot" data-slot={chord.colorSlot} aria-hidden="true" />
             <span>{formatChordLabel(chord, settings.notation, settings.language)}</span>
