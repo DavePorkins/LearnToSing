@@ -17,6 +17,12 @@ export function TimbreIcon({ timbre, size = 16 }: { timbre: Timbre; size?: numbe
       <rect x="3.5" y="15" width="17" height="4.5" rx="1.2" />
     </svg>
   }
+  if (timbre === 'oud') {
+    return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 9c-2-1-3 0-5 2-3 3-4 6-1.6 8.6 2.6 2.5 5.7 1.5 8.7-1.5 2-2 2.7-3 1.7-5l5-6-2-2-6 5Z" />
+      <circle cx="10.6" cy="14.9" r="1.4" /><path d="m8 18 2-2m3-3 7-7m0 0 1-3" />
+    </svg>
+  }
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M9 3.5v6.2a3 3 0 0 0 6 0V3.5M12 12.7V20.5" /><circle cx="12" cy="20.5" r="1.2" fill="currentColor" />
   </svg>

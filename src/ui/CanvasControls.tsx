@@ -12,14 +12,14 @@ export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 export function CanvasControls({
   studio, toolbar, importBusy, onImport, pianoOpen, onTogglePiano,
   sampleTool, onSelectSampleTool, onSelectSoundBrush,
-  pianoSnap = false, onTogglePianoSnap, padHold = false, onTogglePadHold, clearCount = 0, onClearPinned,
+  pianoSnap = false, onTogglePianoSnap, padPin = false, onTogglePadPin, clearCount = 0, onClearPinned,
 }: {
   studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
   sampleTool?: SampleTool
   onSelectSampleTool: (tool: SampleTool) => void
   onSelectSoundBrush: (timbre?: Timbre) => void
   pianoSnap?: boolean; onTogglePianoSnap?: () => void
-  padHold?: boolean; onTogglePadHold?: () => void
+  padPin?: boolean; onTogglePadPin?: () => void
   clearCount?: number; onClearPinned?: () => void
   toolbar: RefObject<HTMLDivElement | null>; importBusy: boolean; onImport: (file: File) => void
 }) {
@@ -129,13 +129,13 @@ export function CanvasControls({
       onClick={onTogglePianoSnap}>
       <MagnetIcon />
     </button>}
-    {!pianoOpen && onTogglePadHold && <button type="button" className="studio-pill hold-tool-pill"
-      aria-pressed={padHold} aria-label={t.holdNote} title={t.holdNote}
-      onClick={onTogglePadHold}>
+    {onTogglePadPin && <button type="button" className="studio-pill pin-tool-pill"
+      aria-pressed={padPin} aria-label={t.pinSpectrum} title={t.pinSpectrum}
+      onClick={onTogglePadPin}>
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z" />
       </svg>
-      <span className="hold-tool-label">{t.holdShort}</span>
+      <span className="pin-tool-label">{t.pinShort}</span>
     </button>}
     <button type="button" className="studio-pill trace-toggle-pill"
       aria-pressed={studio.layers.pitchTrace}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
-import type { ReferenceSynth } from '../audio/synth'
+import type { ReferenceSynth, Timbre } from '../audio/synth'
 import type { LivePlot } from './usePitchGestures'
 import type { PitchView } from './pitchView'
 
@@ -29,12 +29,12 @@ export function magneticSnapMidi(rawMidi: number, viewSpan: number) {
   return nearest + delta * (u * u * (3 - 2 * u))
 }
 
-export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView) {
+export function padPoint(x: number, y: number, bounds: LivePlot, range: PitchView, timbre?: Timbre) {
   const pitch = clamp((bounds.bottom - y) / (bounds.bottom - bounds.top))
   const level = clamp((x - bounds.left) / (bounds.tip - bounds.left))
   const span = range.max - range.min
   const rawMidi = range.min + pitch * span
-  return { x, y, midi: magneticSnapMidi(rawMidi, span), level: 0.9, morph: level }
+  return { x, y, midi: timbre === 'warmPiano' ? Math.round(rawMidi) : timbre === 'oud' ? rawMidi : magneticSnapMidi(rawMidi, span), level: 0.9, morph: level }
 }
 
 export function padMixLevel(level: number, voices: number) {
@@ -51,7 +51,7 @@ export interface PadTouch {
 
 export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefined>,
   range: RefObject<PitchView>, getSynth: () => Promise<ReferenceSynth | undefined>, hold = false,
-  snapMidi?: (x: number, rawMidi: number) => number) {
+  snapMidi?: (x: number, rawMidi: number) => number, timbre?: Timbre) {
   const voices = useRef(new Map<number, PadTouch>())
   const [pinnedCount, setPinnedCount] = useState(0)
   const nextTraceId = useRef(0)
@@ -111,8 +111,9 @@ export function useSynthPad(enabled: boolean, plot: RefObject<LivePlot | undefin
     const bounds = plot.current
     if (!bounds) return
     const rect = event.currentTarget.getBoundingClientRect()
-    const point = padPoint(event.clientX - rect.left, event.clientY - rect.top, bounds, range.current)
+    const point = padPoint(event.clientX - rect.left, event.clientY - rect.top, bounds, range.current, timbre)
     if (snapMidi) point.midi = snapMidi(point.x, point.midi)
+    if (timbre === 'warmPiano') point.midi = Math.round(point.midi)
     return { point, bounds }
   }
   function findPinnedNear(x: number, y: number, bounds: LivePlot) {

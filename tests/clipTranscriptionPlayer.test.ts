@@ -47,7 +47,7 @@ describe('ClipTranscriptionPlayer A/B polyphonic sync', () => {
     player.sync(1.6, true, false, notes, synth, 1)
     expect(synth.noteOff).toHaveBeenCalledTimes(3)
     expect(synth.noteOn).toHaveBeenCalledTimes(4)
-    expect(synth.noteOn).toHaveBeenLastCalledWith(72, 'clip-trans-4', true, expect.closeTo(0.9, 2))
+    expect(synth.noteOn).toHaveBeenLastCalledWith(72, 'clip-trans-4', true, expect.closeTo(0.9, 2), undefined, 'warmPiano')
     expect(player.activeCount).toBe(1)
 
     // Live switch to Original (gainScale = 0) silences immediately

@@ -13,7 +13,7 @@ export function fakeContext(nativeHold = true) {
     get currentTime() { return time.currentTime },
     destination: node(),
     createGain: vi.fn(() => ({ ...node(), gain: param() })),
-    createBiquadFilter: vi.fn(() => ({ ...node(), type: '', frequency: param(), Q: param() })),
+    createBiquadFilter: vi.fn(() => ({ ...node(), type: '', frequency: param(), Q: param(), gain: param() })),
     createPeriodicWave: vi.fn<(real: Float32Array, imaginary: Float32Array, options: PeriodicWaveConstraints) => object>(() => ({})),
     createDynamicsCompressor: () => ({
       ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),

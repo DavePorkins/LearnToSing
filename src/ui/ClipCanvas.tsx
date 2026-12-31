@@ -36,22 +36,20 @@ function paintSpectrum({ columns, rows, spectrogram }: ClipDisplayAnalysis, mode
   return tiles
 }
 
-export type ClipTouchMode = 'brush' | 'pianoSnap'
-
 interface Props {
   studio: Studio
   result: ClipDisplayAnalysis
   notes: ClipNote[]
   settings: PlaybackSettings
-  touchMode: ClipTouchMode
+  pianoOnly: boolean
   position: number
   span: number
   zoom: (seconds: number) => void
   scrub: (time: number, velocity: number, bandMidi?: number) => void
   endScrub: (time: number) => void
   seek: (time: number) => void
-  auditionPitch: (midi: number) => void
-  auditionBrush: (startSec: number, endSec: number, bandMidi: number) => void
+  audition: (startSec: number, endSec: number, midi: number, held: boolean) => void
+  stopAudition: () => void
   children?: ReactNode
 }
 
@@ -72,6 +70,8 @@ interface Gesture {
   lastPosition: number
   range: PitchRange
   axis: boolean
+  holdTimer?: number
+  auditioning?: boolean
   direction?: 'time' | 'pitch'
   pinch?: { width: number; height: number; span: number; anchor: number }
 }
@@ -103,8 +103,8 @@ export function clipRange(notes: ClipNote[]) {
   return { low: clamp(low, clipLowMidi, ceiling - 18), high: clamp(high, clipLowMidi + 18, ceiling) }
 }
 
-export function ClipCanvas({ studio, result, notes, position, span, settings, touchMode, zoom, scrub, endScrub,
-  seek, auditionPitch, auditionBrush, children }: Props) {
+export function ClipCanvas({ studio, result, notes, position, span, settings, pianoOnly, zoom, scrub, endScrub,
+  seek, audition, stopAudition, children }: Props) {
   const { copy, resolvedMode } = studio
   const colors = themes[studio.settings.palette][resolvedMode]
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -114,8 +114,18 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
   const [manualRange, setManualRange] = useState<PitchRange>()
   const [ping, setPing] = useState<{ x: number; y: number; midi: number; noteId?: number; brush?: boolean }>()
   const pingTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => { if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current) }, [])
-  const autoRange = useMemo(() => clipRange(notes), [notes])
+  useEffect(() => () => {
+    window.clearTimeout(pingTimer.current)
+    window.clearTimeout(gesture.current?.holdTimer)
+  }, [])
+  useEffect(() => {
+    const cancel = () => {
+      if (document.hidden && gesture.current) cancelHold(gesture.current)
+    }
+    document.addEventListener('visibilitychange', cancel)
+    return () => document.removeEventListener('visibilitychange', cancel)
+  }, [stopAudition])
+  const autoRange = useMemo(() => clipRange(result.notes), [result.notes])
   const range = manualRange ?? autoRange
   const tiles = useMemo(() => paintSpectrum(result, resolvedMode, studio.settings.palette), [result, resolvedMode, studio.settings.palette])
   const { width, height } = size
@@ -309,7 +319,9 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
 
     const dx = point.x - drag.origin.x
     const dy = point.y - drag.origin.y
-    if (!drag.direction && Math.max(Math.abs(dx), Math.abs(dy)) > 4) {
+    if (!drag.direction && Math.hypot(dx, dy) > (drag.auditioning ? 14 : 8)) {
+      cancelHold(drag)
+      setPing(undefined)
       drag.direction = drag.axis || Math.abs(dy) > Math.abs(dx) ? 'pitch' : 'time'
     }
     if (drag.direction === 'pitch') {
@@ -321,7 +333,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
       drag.lastTime = event.timeStamp
       drag.lastPosition = time
       const rect = event.currentTarget.getBoundingClientRect()
-      const brushMidi = touchMode === 'brush'
+      const brushMidi = !pianoOnly
         ? clamp(range.high - (point.y - rect.top - 12) / step, clipLowMidi, clipHighMidi)
         : undefined
       scrub(time, velocity, brushMidi)
@@ -346,52 +358,51 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
     return best
   }
 
+  function cancelHold(drag: Gesture) {
+    window.clearTimeout(drag.holdTimer)
+    if (drag.auditioning) stopAudition()
+  }
+
+  function auditionSpot(tapX: number, tapY: number, tapTime: number, rawMidi: number, held: boolean) {
+    const radius = Math.min(2.2, Math.max(0.35, 28 / Math.max(1, step)))
+    const seconds = Math.min(0.16, Math.max(0.035, 28 / Math.max(1, scale)))
+    const note = findNearestNote(tapTime, rawMidi, seconds, radius)
+    const midi = note?.midi ?? (pianoOnly ? Math.round(rawMidi) : rawMidi)
+    const length = Math.min(duration, held ? 0.72 : 1.15)
+    const from = clamp(tapTime - length * 0.35, 0, duration - length)
+    audition(from, from + length, midi, held)
+    setPing({ x: tapX, y: tapY, midi, noteId: note?.id, brush: !pianoOnly })
+    window.clearTimeout(pingTimer.current)
+    if (!held) pingTimer.current = window.setTimeout(() => setPing(undefined), 1150)
+  }
+
+  function auditionAt(point: Point, rect: DOMRect, atPosition: number, held: boolean) {
+    const x = point.x - rect.left
+    const y = point.y - rect.top
+    const time = clamp(atPosition + (x - head) / scale, 0, duration)
+    auditionSpot(x, y, time, clamp(range.high - (y - 12) / step, clipLowMidi, clipHighMidi), held)
+  }
+
   function release(event: PointerEvent<HTMLCanvasElement>) {
     if (!pointers.current.delete(event.pointerId) || pointers.current.size) return
     const drag = gesture.current
     gesture.current = undefined
-    if (!drag || drag.pinch || drag.direction === 'pitch') return
+    if (!drag) return
+    cancelHold(drag)
+    if (drag.auditioning) setPing(undefined)
+    if (drag.pinch || drag.direction === 'pitch') return
     const released = event.type === 'pointerup'
     if (drag.direction === 'time') {
       endScrub(released ? clamp(drag.position + (drag.origin.x - event.clientX) / scale, 0, duration) : drag.lastPosition)
       return
     }
-    if (!released || drag.axis) return
-    if (Math.max(Math.abs(drag.origin.x - event.clientX), Math.abs(drag.origin.y - event.clientY)) > 6) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const tapX = event.clientX - rect.left
-    const tapY = event.clientY - rect.top
-    const tapTime = clamp(position + (tapX - head) / scale, 0, duration)
-    const rawMidi = clamp(range.high - (tapY - 12) / step, clipLowMidi, clipHighMidi)
-
-    if (touchMode === 'pianoSnap') {
-      // Scale Snap capture strictly to ~30 CSS px around the fingertip (bounded so deep zoom stays laser-accurate!).
-      const snapSemi = Math.min(2.2, Math.max(0.35, 30 / Math.max(1, step)))
-      const snapSec = Math.min(0.16, Math.max(0.035, 28 / Math.max(1, scale)))
-      const snapped = findNearestNote(tapTime, rawMidi, snapSec, snapSemi)
-      const targetMidi = snapped ? snapped.midi : Math.round(rawMidi)
-      auditionPitch(targetMidi)
-      setPing({ x: tapX, y: tapY, midi: targetMidi, noteId: snapped?.id, brush: false })
-    } else {
-      // "Spektrum-Pinsel": tap a glowing spot or note block to immediately hear THAT band-isolated original slice!
-      const brushSemi = Math.min(1.8, Math.max(0.35, 26 / Math.max(1, step)))
-      const brushSec = Math.min(0.12, Math.max(0.03, 24 / Math.max(1, scale)))
-      const hitBlock = findNearestNote(tapTime, rawMidi, brushSec, brushSemi)
-      if (hitBlock) {
-        auditionBrush(Math.max(0, hitBlock.startSec - 0.04), Math.min(duration, Math.max(hitBlock.endSec + 0.06, hitBlock.startSec + 0.28)), hitBlock.midi)
-        setPing({ x: tapX, y: tapY, midi: hitBlock.midi, noteId: hitBlock.id, brush: true })
-      } else {
-        const targetMidi = Math.round(rawMidi)
-        auditionBrush(Math.max(0, tapTime - 0.16), Math.min(duration, tapTime + 0.34), rawMidi)
-        setPing({ x: tapX, y: tapY, midi: targetMidi, brush: true })
-      }
-    }
-    if (pingTimer.current !== undefined) window.clearTimeout(pingTimer.current)
-    pingTimer.current = window.setTimeout(() => { pingTimer.current = undefined; setPing(undefined) }, 950)
+    if (!released || drag.axis || drag.auditioning) return
+    if (Math.hypot(drag.origin.x - event.clientX, drag.origin.y - event.clientY) > 8) return
+    auditionAt(drag.origin, event.currentTarget.getBoundingClientRect(), drag.position, false)
   }
 
   return <div className="pitch-canvas clip-canvas">
-    <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} title={copy.t.clipPitchGestures}
+    <canvas ref={canvas} role="slider" tabIndex={0} aria-label={copy.t.clipPosition} aria-describedby="clip-audition-hint" title={copy.t.clipPitchGestures}
       aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position} aria-valuetext={copy.clipTime(position)}
       onKeyDown={event => {
         if (event.altKey) {
@@ -426,10 +437,18 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
         pointers.current.set(event.pointerId, point)
         const rect = event.currentTarget.getBoundingClientRect()
         if (pointers.current.size === 1) {
-          gesture.current = { origin: point, position, range, axis: point.x - rect.left < left,
+          const drag: Gesture = { origin: point, position, range, axis: point.x - rect.left < left,
             lastTime: event.timeStamp, lastPosition: position }
+          gesture.current = drag
+          if (!drag.axis) drag.holdTimer = window.setTimeout(() => {
+            if (gesture.current !== drag || drag.direction || drag.pinch) return
+            drag.auditioning = true
+            auditionAt(point, rect, drag.position, true)
+          }, 210)
         } else {
           const drag = gesture.current!
+          cancelHold(drag)
+          setPing(undefined)
           if (!drag.pinch && drag.direction === 'time') endScrub(drag.lastPosition)
           const [a, b] = pointers.current.values()
           drag.range = range
@@ -438,10 +457,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, to
             anchor: pitchFraction((a.y + b.y) / 2 - rect.top) }
         }
       }}
-      onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />
+      onContextMenu={event => event.preventDefault()} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />
     {children}
-    {manualRange && <button type="button" className="studio-pill clip-pitch-fit"
-      title={copy.t.clipFitPitchLabel} aria-label={copy.t.clipFitPitchLabel}
-      onClick={() => setManualRange(undefined)}>{copy.t.clipFitPitch}</button>}
   </div>
 }

@@ -1,3 +1,5 @@
+import { midiToHz } from './pitchMath'
+
 /**
  * UI-free Yamaha C5 Salamander Grand Piano sampler (Alexander Holm, CC BY 3.0).
  * Lazy-loads 10 real grand piano samples (C2–C7) from /samples/piano/ so every note
@@ -39,81 +41,52 @@ export function pickNearestSample<T extends { rootMidi: number }>(midi: number, 
   return best
 }
 
-export const pianoSustainLoopStartSec = 0.62
-
 /**
- * Compute an adaptive seamless sustain loop window starting right in the rich singing body
- * of each piano sample (so held keys stay full, resonant, and singing instead of fading out).
+ * Loop a short part of the natural decay. Match the tail to the samples just
+ * before the loop head, then blend only the tail. The first pass is unchanged
+ * until the seam and the wrap follows the original head waveform.
  */
-export function computeSustainLoopWindow(durationSec: number) {
-  if (!Number.isFinite(durationSec) || durationSec < 0.65) return undefined
-  const loopStartSec = Math.min(pianoSustainLoopStartSec, Math.max(0.22, durationSec * 0.22))
-  const fadeSec = Math.min(0.40, Math.max(0.16, durationSec * 0.16))
-  const remaining = durationSec - loopStartSec - fadeSec - 0.03
-  if (remaining < 0.22) return undefined
-  const loopLenSec = Math.min(1.55, remaining)
-  return { loopStartSec, loopLenSec, fadeSec }
-}
+export function buildSustainLoop(context: AudioContext, raw: AudioBuffer, rootMidi: number) {
+  const { sampleRate: rate, numberOfChannels: channels, length } = raw
+  const treble = Math.max(0, Math.min(1, (rootMidi - 66) / 30))
+  const head = Math.round(Math.min(0.9 - 0.30 * treble, raw.duration * 0.46) * rate)
+  const fade = Math.round((0.035 - 0.013 * treble) * rate)
+  const period = rate / midiToHz(rootMidi)
+  const lengthInPeriods = Math.max(1, Math.round((0.105 - 0.058 * treble) * rate / period))
+  const nominal = Math.round(head + lengthInPeriods * period)
+  const search = Math.ceil(period)
+  if (head < fade || nominal + search >= length || nominal - search - head < fade) return undefined
 
-/**
- * Keep the natural Yamaha C5 grand piano attack & decay untouched (zero artificial
- * wobble!), and transition smoothly into a warm, level-balanced sustain tail so
- * EVERY note from C2 to C7 rings out richly instead of dying quickly.
- */
-function buildSustainLoop(context: AudioContext, raw: AudioBuffer): { buffer: AudioBuffer; loopStartSec: number } | undefined {
-  const rate = raw.sampleRate
-  const channels = raw.numberOfChannels
-  const win = computeSustainLoopWindow(raw.length / rate)
-  if (!win) return undefined
-  const loopStart = Math.round(rate * win.loopStartSec)
-  const loopLen = Math.round(rate * win.loopLenSec)
-  const fadeLen = Math.round(rate * win.fadeSec)
-  if (raw.length < loopStart + loopLen + fadeLen) return undefined
-
-  const rmsWindow = Math.round(rate * 0.10)
-  const measureRms = (chData: Float32Array, at: number) => {
-    let sum = 0
-    const end = Math.min(chData.length, at + rmsWindow)
-    const count = Math.max(1, end - at)
-    for (let i = at; i < end; i++) sum += chData[i] * chData[i]
-    return Math.sqrt(sum / count)
+  const input = Array.from({ length: channels }, (_, ch) => raw.getChannelData(ch))
+  const stride = Math.max(1, Math.floor(rate / 12000))
+  let end = nominal
+  let best = Infinity
+  for (let candidate = nominal - search; candidate <= nominal + search; candidate++) {
+    let mismatch = 0
+    for (const samples of input) {
+      for (let i = 0; i < fade; i += stride) {
+        const delta = samples[head - fade + i] - samples[candidate - fade + i]
+        mismatch += delta * delta
+      }
+    }
+    if (mismatch < best) {
+      best = mismatch
+      end = candidate
+    }
   }
 
-  const out = context.createBuffer(channels, loopStart + loopLen, rate)
+  const buffer = context.createBuffer(channels, end, rate)
   for (let ch = 0; ch < channels; ch++) {
-    const src = raw.getChannelData(ch)
-    const dst = out.getChannelData(ch)
-    const bodyAt = Math.min(loopStart, Math.round(rate * 0.18))
-    const bodyRms = Math.max(1e-4, measureRms(src, bodyAt))
-    const startRms = Math.max(1e-4, measureRms(src, loopStart))
-    const endRms = Math.max(1e-4, measureRms(src, loopStart + loopLen))
-    // Keep held grand piano notes full, loud & singing across the entire sustain loop (no rapid drop-off!).
-    const targetLoopRms = bodyRms * 0.84
-    const startBoost = Math.min(2.4, Math.max(1, targetLoopRms / startRms))
-    const endBoost = Math.min(3.6, Math.max(startBoost, targetLoopRms / endRms))
-
-    dst.set(src.subarray(0, loopStart))
-    // Smoothly blend into startBoost over the 140 ms leading into the loop start so there is zero step.
-    const preBlend = Math.min(loopStart, Math.round(rate * 0.14))
-    for (let i = 0; i < preBlend; i++) {
-      const idx = loopStart - preBlend + i
-      const u = i / preBlend
-      dst[idx] = src[idx] * (1 + (startBoost - 1) * u)
-    }
-    for (let i = 0; i < loopLen; i++) {
-      const progress = i / loopLen
-      const gain = startBoost + (endBoost - startBoost) * progress
-      dst[loopStart + i] = src[loopStart + i] * gain
-    }
-    for (let i = 0; i < fadeLen; i++) {
-      const t = i / fadeLen
-      const head = Math.sin(t * Math.PI * 0.5)
-      const tail = Math.cos(t * Math.PI * 0.5)
-      const tailSample = src[loopStart + loopLen + i] * endBoost
-      dst[loopStart + i] = dst[loopStart + i] * head + tailSample * tail
+    const src = input[ch]
+    const dst = buffer.getChannelData(ch)
+    dst.set(src.subarray(0, end))
+    for (let i = 0; i < fade; i++) {
+      const weight = 0.5 - 0.5 * Math.cos(Math.PI * i / (fade - 1))
+      const tail = end - fade + i
+      dst[tail] = src[tail] * (1 - weight) + src[head - fade + i] * weight
     }
   }
-  return { buffer: out, loopStartSec: win.loopStartSec }
+  return { buffer, loopStartSec: head / rate }
 }
 
 export class PianoSampleBank {
@@ -136,7 +109,7 @@ export class PianoSampleBank {
         .then(data => data ? this.context.decodeAudioData(data) : undefined)
         .then(buffer => {
           if (!buffer) return
-          const sustain = buildSustainLoop(this.context, buffer)
+          const sustain = buildSustainLoop(this.context, buffer, entry.midi)
           this.loaded.push({
             rootMidi: entry.midi,
             buffer,

@@ -60,7 +60,7 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, sampleTool, onSampleToolChange, padHold = false, onTogglePadHold, chordHighlights, pianoRange, zenMode = false, onExitZen,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, sampleTool, onSampleToolChange, padPin = false, onTogglePadPin, chordHighlights, pianoRange, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
@@ -68,8 +68,8 @@ export function PitchCanvas({
   padBlocked?: boolean
   sampleTool?: SampleTool
   onSampleToolChange?: (tool: SampleTool | undefined) => void
-  padHold?: boolean
-  onTogglePadHold?: () => void
+  padPin?: boolean
+  onTogglePadPin?: () => void
   chordHighlights?: readonly DiatonicChord[]
   pianoRange?: { minMidi: number; maxMidi: number }
   zenMode?: boolean
@@ -155,6 +155,7 @@ export function PitchCanvas({
   }
 
   const [pianoSnap, setPianoSnap] = useState(false)
+  const [oudGuides, setOudGuides] = useState(false)
   const [zenBrushMenu, setZenBrushMenu] = useState(false)
   const [frozenEndMs, setFrozenEndMs] = useState<number | undefined>(undefined)
   const frozenEndRef = useRef<number | undefined>(undefined)
@@ -162,6 +163,7 @@ export function PitchCanvas({
   frozenEndRef.current = frozenEndMs
   const enabled = visible && !padBlocked
   const sampleMode = sampleTool !== undefined
+  const showOudGuides = !sampleMode && studio.settings.timbre === 'oud'
   const setSampleTool = (tool: SampleTool | undefined) => onSampleToolChange?.(tool)
   const snapToTrace = (x: number, rawMidi: number) => {
     const bounds = plot.current
@@ -213,9 +215,9 @@ export function PitchCanvas({
     return bestMidi ?? rawMidi
   }
   const activeSnap = pianoSnap ? snapToTrace : undefined
-  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padHold, activeSnap)
+  const pad = useSynthPad(enabled && !sampleMode, plot, pitchView, studio.getSynth, padPin, activeSnap, studio.settings.timbre)
   const sampler = useLiveSampler(enabled ? sampleTool : undefined, plot, pitchView, adjustPitch, studio.setTimeSpanSec,
-    studio, padHold, frozenEndRef, setFrozenEndMs, earliestMsRef, activeSnap)
+    studio, padPin, frozenEndRef, setFrozenEndMs, earliestMsRef, activeSnap)
   const totalClearCount = sampler.activeCount + pad.pinnedCount
   const clearAllActive = () => {
     sampler.stopAll()
@@ -420,6 +422,7 @@ export function PitchCanvas({
       spectrogram.current?.draw(context, { left: 0, tip: width, top: 0, bottom: height }, range, viewEnd, duration)
       const zenStep = height / Math.max(1, range.max - range.min)
       const zenYFor = (midi: number) => height - (midi - range.min) * zenStep
+      if (showOudGuides && oudGuides) drawQuarterToneGuides(context, 0, width, range, zenYFor, zenStep, theme.text)
       drawPianoRailRange(width - 36, 36, 0, height, zenYFor, true)
       for (const held of pad.voices.current.values()) {
         const hy = Math.max(0, Math.min(height, held.y))
@@ -460,6 +463,15 @@ export function PitchCanvas({
           if (px >= 0 && px <= width) {
             context.beginPath(); context.moveTo(px, yTop); context.lineTo(px, yBot); context.stroke()
           }
+        }
+        for (const time of [...zenSample.replayTimesMs, ...zenSample.scrubTimesMs]) {
+          const x = rawXFor(time)
+          if (x < 0 || x > width) continue
+          context.globalAlpha = 0.9
+          context.fillStyle = theme.canvas
+          context.fillRect(x - 2, 0, 4, height)
+          context.fillStyle = theme.highlight
+          context.fillRect(x - 0.8, 0, 1.6, height)
         }
         if (zenSample.brushSpot) {
           const bx = rawXFor(zenSample.brushSpot.timeMs)
@@ -1078,6 +1090,8 @@ export function PitchCanvas({
       context.restore()
     }
     // Live Retro-Sampler overlay: always render active loops even while jamming in Synth mode!
+    if (showOudGuides && oudGuides) drawQuarterToneGuides(context, left, tip, range, yFor, step, theme.text)
+
     const sampleState = sampler.drawState(now)
     if (sampleMode || sampleState.loops.length > 0 || sampleState.holdLoops.length > 0 || sampleState.replayTimesMs.length > 0) {
       const rawXFor = (time: number) => tip + ((time - viewEnd) * (tip - left)) / duration
@@ -1290,7 +1304,7 @@ export function PitchCanvas({
       onSelectSampleTool={tool => setSampleTool(tool)}
       onSelectSoundBrush={() => setSampleTool(undefined)}
       pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
-      padHold={padHold} onTogglePadHold={onTogglePadHold}
+      padPin={padPin} onTogglePadPin={onTogglePadPin}
       clearCount={totalClearCount}
       onClearPinned={clearAllActive} />}
     {zenMode && <>
@@ -1366,8 +1380,8 @@ export function PitchCanvas({
             onClick={() => setPianoSnap(value => !value)}>
             <MagnetIcon size={14} />
           </button>
-          {onTogglePadHold && <button type="button" aria-pressed={padHold}
-            aria-label={t.holdNote} title={t.holdNote} onClick={onTogglePadHold}>
+          {onTogglePadPin && <button type="button" aria-pressed={padPin}
+            aria-label={t.pinSpectrum} title={t.pinSpectrum} onClick={onTogglePadPin}>
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z" />
             </svg>
@@ -1387,6 +1401,8 @@ export function PitchCanvas({
         </div>
       </div>
     </>}
+    {showOudGuides && <button type="button" className="studio-pill oud-guides"
+      aria-pressed={oudGuides} onClick={() => setOudGuides(value => !value)}>{t.oudGuides}</button>}
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}
     {trainer?.target !== undefined && <div className="sr-only">
@@ -1394,6 +1410,23 @@ export function PitchCanvas({
       <progress value={trainer.progress} max={1} aria-label={t.holdProgress} />
     </div>}
   </section>
+}
+
+function drawQuarterToneGuides(context: CanvasRenderingContext2D, left: number, right: number,
+  range: PitchView, yAt: (midi: number) => number, step: number, color: string) {
+  if (step < 6) return
+  context.save()
+  context.globalAlpha = 0.25
+  context.strokeStyle = color
+  context.setLineDash([2, 5])
+  context.beginPath()
+  for (let midi = Math.ceil(range.min - 0.5) + 0.5; midi <= range.max; midi++) {
+    const y = yAt(midi)
+    context.moveTo(left, y)
+    context.lineTo(right, y)
+  }
+  context.stroke()
+  context.restore()
 }
 
 function pill(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, fill: string) {

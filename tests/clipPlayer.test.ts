@@ -40,7 +40,7 @@ describe('pitch-true vocal-freeze scrub preview', () => {
     const { player, source, context } = setup([input, tone(rate, 220)])
     player.scrub(0.5, 1)
     const first = source()
-    const envelope = context.createGain.mock.results[0].value.gain
+    const envelope = context.createGain.mock.results[1].value.gain
     expect(first.buffer.numberOfChannels).toBe(2)
     expect(first.buffer.duration).toBeCloseTo(0.16)
     expect(first.playbackRate.value).toBe(1)
@@ -136,7 +136,7 @@ describe('clip playback in original time coordinates', () => {
     const { player, context, source } = setup()
     player.play(1, { speed: 1, reverse: false })
     const forward = source()
-    const envelope = context.createGain.mock.results[0].value
+    const envelope = context.createGain.mock.results[1].value
     expect(envelope.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 0.008)
     context.currentTime = 0.5
     expect(player.position).toBe(1.5)
@@ -172,6 +172,40 @@ describe('clip playback in original time coordinates', () => {
     expect(player.position).toBe(reverse ? 2 : 0.5)
     context.currentTime = 7
     expect(player.position).toBe(reverse ? 1.5 : 1)
+  })
+
+  it('keeps original audio gated through a muted start, seek, reverse, scrub and fade', () => {
+    const { player, source, context } = setup()
+    const forward = { speed: 1, reverse: false }
+    player.setMixGain(0)
+    player.play(0.4, forward)
+    const bus = context.createGain.mock.results[0].value
+    expect(bus.gain.value).toBe(0)
+    expect(context.createGain.mock.results[1].value.connect).toHaveBeenCalledWith(bus)
+    context.currentTime = 0.2
+    player.play(1, { ...forward, reverse: true })
+    expect(context.createGain.mock.results[2].value.connect).toHaveBeenCalledWith(bus)
+    expect(player.position).toBeCloseTo(1)
+    player.scrub(1.6, 2, 62)
+    player.auditionSegment(1, 2, 62, true)
+    expect(context.createBufferSource).toHaveBeenCalledTimes(2)
+    player.endScrub(1.6, forward)
+    expect(context.createGain.mock.results[3].value.connect).toHaveBeenCalledWith(bus)
+    expect(source().loop).toBe(false)
+    player.setMixGain(0.48)
+    player.setMixGain(0)
+    expect(bus.gain.setValueAtTime).toHaveBeenLastCalledWith(0, 0.2)
+  })
+
+  it('loops a held spectrogram audition until release', () => {
+    const { player, source, context } = setup()
+    player.auditionSegment(0.5, 1.25, 69, true)
+    expect(source().loop).toBe(true)
+    expect(source().buffer.duration).toBeCloseTo(0.75)
+    context.currentTime = 2
+    player.stopAudition()
+    expect(source().stop).toHaveBeenCalledWith(2.008)
+    expect(player.playing).toBe(false)
   })
 
   it('disconnects on natural end and starts again from the opposite boundary', () => {

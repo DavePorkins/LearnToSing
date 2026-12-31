@@ -1,15 +1,15 @@
 import { midiToHz } from './pitchMath'
 import { normalizeMorph, padFilterProfile, padHarmonicLevels, padPartialMultipliers } from './padTimbre'
-import { PianoSampleBank, pianoSustainLoopStartSec } from './pianoSampler'
+import { PianoSampleBank } from './pianoSampler'
 import { probeSettleSec, type AcousticProbe, type ReferenceAutomation } from './pitchProtocol'
 
-export const timbres = ['warmPiano', 'softPad', 'organ', 'sine'] as const
+export const timbres = ['warmPiano', 'softPad', 'organ', 'oud', 'sine'] as const
 export type Timbre = typeof timbres[number]
 
 interface Voice {
   readonly midi: number
   readonly oddBus?: GainNode
-  readonly sampleRootMidi?: number
+  readonly timbre: Timbre
   readonly id: number
   readonly glideEnd: number
   readonly glideTimeConstant: number
@@ -18,7 +18,6 @@ interface Voice {
   readonly morph?: number
   setMorph(morph: number): void
   setMotion(motion: number): void
-  setTension?(offsetSemitones: number): void
   setLevel(level: number): void
   pitchAt(at: number): number
   soundsAt(at: number): boolean
@@ -31,6 +30,7 @@ interface PressedVoice {
   voice: Voice
   releaseAt: number
   sustained: boolean
+  timbre?: Timbre
 }
 
 interface Drone {
@@ -52,9 +52,10 @@ const harmonics = {
   softPad: [0.56, 0.34, 0.34, 0.11],
   warmPiano: [0.84, 0.28, 0.09, 0.025],
   organ: [0.62, 0.26, 0.20],
+  oud: [0.67, 0.34, 0.19, 0.14, 0.07, 0.035],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56, oud: 0.57 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -119,41 +120,10 @@ function buildStudioImpulse(context: AudioContext, durationSec = 0.58, decayRate
   return buffer
 }
 
-/**
- * Expressive guitar-like "elastic string bend & warm tube overdrive" when sliding a finger
- * away from a piano note's center toward the neighboring key:
- * - Dead-center (±0.08 st): 100% pure untouched Yamaha C5 (0 ct, 0% drive, full dry).
- * - Stretching toward ±0.68 st: smooth guitar string bend (up to ±44 ct) + clearly audible
- *   warm tube overdrive bloom (up to 92% drive) with gentle dry ducking so loudness stays balanced.
- */
-export function pianoTensionForOffset(offsetSemitones: number): { detuneCents: number; driveMix: number; dryGain: number } {
-  const abs = Math.abs(offsetSemitones)
-  if (!Number.isFinite(abs) || abs <= 0.08) return { detuneCents: 0, driveMix: 0, dryGain: 1 }
-  const norm = Math.min(1, (abs - 0.08) / 0.60)
-  const curve = norm ** 1.35
-  return {
-    detuneCents: Math.sign(offsetSemitones) * curve * 44,
-    driveMix: curve * 0.92,
-    dryGain: 1 - curve * 0.32,
-  }
-}
-
-function buildWarmDriveCurve(size = 513) {
-  const curve = new Float32Array(size)
-  const norm = Math.tanh(6.2 + 0.35)
-  for (let i = 0; i < size; i++) {
-    const x = (i / (size - 1)) * 2 - 1
-    // Asymmetric guitar-tube saturation adds warm even + odd harmonics without harsh digital fizz.
-    curve[i] = Math.tanh(6.2 * x + 0.35 * x * x) / norm
-  }
-  return curve
-}
-
 export class ReferenceSynth {
   private readonly output: GainNode
   private readonly reverbSend?: GainNode
   private readonly hallSend?: GainNode
-  private readonly warmDriveSend?: GainNode
   private readonly pianoBank: PianoSampleBank
   private readonly bassHarmonics: PeriodicWave
   private readonly padWave: PeriodicWave
@@ -213,30 +183,6 @@ export class ReferenceSynth {
       hallSend.connect(hallConvolver).connect(this.output)
       this.hallSend = hallSend
     }
-    if (typeof context.createWaveShaper === 'function') {
-      const driveSend = context.createGain()
-      driveSend.gain.value = 1.65
-      const preHp = context.createBiquadFilter()
-      preHp.type = 'highpass'
-      preHp.frequency.value = 140
-      preHp.Q.value = 0.7
-      const shaper = context.createWaveShaper()
-      shaper.curve = buildWarmDriveCurve()
-      shaper.oversample = '2x'
-      const presence = context.createBiquadFilter()
-      presence.type = 'peaking'
-      presence.frequency.value = 1350
-      presence.Q.value = 0.85
-      presence.gain.value = 3.5
-      const warmth = context.createBiquadFilter()
-      warmth.type = 'lowpass'
-      warmth.frequency.value = 3900
-      warmth.Q.value = 0.65
-      const postGain = context.createGain()
-      postGain.gain.value = 0.72
-      driveSend.connect(preHp).connect(shaper).connect(presence).connect(warmth).connect(postGain).connect(this.output)
-      this.warmDriveSend = driveSend
-    }
     this.pianoBank = new PianoSampleBank(context)
     this.pianoBank.ensureLoaded()
   }
@@ -258,7 +204,9 @@ export class ReferenceSynth {
   setTimbre(timbre: Timbre) {
     if (timbre === this.timbre) return
     this.timbre = timbre
-    for (const pressed of this.voices.values()) pressed.voice = this.crossfade(pressed.voice, pressed.sustained)
+    for (const pressed of this.voices.values()) {
+      if (pressed.timbre === undefined) pressed.voice = this.crossfade(pressed.voice, pressed.sustained)
+    }
     const drone = this.drone
     if (drone && !drone.voice.oddBus && drone.timbre === undefined && (drone.releaseAt ?? Infinity) > this.context.currentTime) {
       drone.voice = this.crossfade(drone.voice, true)
@@ -289,44 +237,30 @@ export class ReferenceSynth {
     return voice.stopAt
   }
 
-  noteOn(midi: number, id = String(midi), sustained = false, level = 1, morph?: number) {
+  noteOn(midi: number, id = String(midi), sustained = false, level = 1, morph?: number, timbre?: Timbre) {
     this.noteOff(midi, id)
-    const voice = this.createVoice(midi, this.timbre, sustained, undefined, false, level, morph)
-    const releaseAt = this.context.currentTime + (this.timbre === 'warmPiano' ? 0.26 : 0)
-    this.voices.set(id, { voice, releaseAt, sustained })
+    const instrument = timbre ?? this.timbre
+    const voice = this.createVoice(midi, instrument, sustained, undefined, false, level, morph)
+    const releaseAt = this.context.currentTime + (instrument === 'warmPiano' ? 0.075 : 0)
+    this.voices.set(id, { voice, releaseAt, sustained, timbre })
   }
 
-  /** Retarget a pressed voice without restarting its envelope or changing its ID. */
   updateVoicePitch(id: string, midi: number) {
     const pressed = this.voices.get(id)
-    const voice = pressed?.voice
-    if (!voice || !Number.isFinite(midi) || voice.midi === midi) return
-    // Expressive guitar-like piano string bend + clean glissando: pushing away from note center bends
-    // the string & blooms into warm tube overdrive, then cleanly strikes the next Yamaha C5 key at ±0.68 st!
-    if (voice.sampleRootMidi !== undefined) {
-      const currentKey = Math.round(voice.midi)
-      const targetKey = Math.round(midi)
-      const offset = midi - currentKey
-      if (targetKey !== currentKey && Math.abs(offset) >= 0.68) {
-        const replacement = this.createSampledPianoVoice(targetKey, pressed.sustained, voice.level, voice.morph, 0, 0.010)
-        if (replacement) {
-          voice.setTension?.(0)
-          this.transient.add(voice)
-          // Lush 0.95 s grand-piano sustain tail lets glissando notes bloom warmly into each other!
-          voice.release(this.context.currentTime, 0.95)
-          pressed.voice = replacement
-        }
-      } else {
-        voice.setTension?.(offset)
-      }
-      return
-    }
-    voice.glideTo(midi, pitchSettle, pitchSmoothing)
+    if (!pressed || !Number.isFinite(midi)) return
+    pressed.voice = this.retargetPitch(pressed.voice, midi, pressed.sustained, pitchSettle, pitchSmoothing)
   }
 
-  /** Apply expressive guitar-like string bend & warm overdrive to a pressed piano voice (e.g. keyboard swipe). */
-  updateVoiceTension(id: string, offsetSemitones: number) {
-    if (Number.isFinite(offsetSemitones)) this.voices.get(id)?.voice.setTension?.(offsetSemitones)
+  private retargetPitch(voice: Voice, midi: number, sustained: boolean, durationSec: number, timeConstant?: number) {
+    if (voice.timbre === 'warmPiano') {
+      const key = Math.round(midi)
+      if (voice.midi === key) return voice
+      this.transient.add(voice)
+      voice.release(this.context.currentTime, timbreFade)
+      return this.createVoice(key, voice.timbre, sustained, 0.012, Boolean(voice.oddBus), voice.level, voice.morph)
+    }
+    if (voice.midi !== midi) voice.glideTo(midi, durationSec, timeConstant)
+    return voice
   }
 
   updateVoiceLevel(id: string, level: number) {
@@ -341,15 +275,17 @@ export class ReferenceSynth {
     this.voices.get(id)?.voice.setMotion(motion)
   }
 
-  noteOff(midi: number, id = String(midi)) {
+  noteOff(midi: number, id = String(midi), fade?: number) {
     const pressed = this.voices.get(id)
     if (!pressed) return
     this.transient.add(pressed.voice)
-    pressed.voice.release(Math.max(this.context.currentTime, pressed.releaseAt))
+    const now = this.context.currentTime
+    pressed.voice.release(fade === undefined ? Math.max(now, pressed.releaseAt) : now, fade)
     this.voices.delete(id)
   }
 
   startDrone(midi: number, timbre?: Timbre, channel: ReferenceChannel = 'studio', activeSustain = false) {
+    if ((timbre ?? this.timbre) === 'warmPiano') midi = Math.round(midi)
     const now = this.context.currentTime
     const drone = this.drone
     if (drone && Boolean(drone.voice.oddBus) === activeSustain && drone.releaseAt === undefined
@@ -392,10 +328,9 @@ export class ReferenceSynth {
   glideTo(midi: number, durationSec: number, holdSec?: number, channel: ReferenceChannel = 'studio') {
     const drone = this.drone
     if (drone?.channel !== studioOwner(channel) || (drone.releaseAt ?? Infinity) <= this.context.currentTime) return false
-    const { voice } = drone
-    voice.glideTo(midi, durationSec)
+    const voice = drone.voice = this.retargetPitch(drone.voice, midi, true, durationSec)
     if (holdSec !== undefined) {
-      drone.releaseAt = Math.min(drone.releaseAt ?? Infinity, voice.glideEnd + Math.max(0, holdSec))
+      drone.releaseAt = Math.min(drone.releaseAt ?? Infinity, Math.max(this.context.currentTime, voice.glideEnd) + Math.max(0, holdSec))
       voice.release(drone.releaseAt)
     }
     return true
@@ -404,10 +339,12 @@ export class ReferenceSynth {
   /** Transpose sustained notes without retriggering them. Pressed key IDs stay the same. */
   shiftHeldOctave(deltaSemitones: number) {
     if (!Number.isFinite(deltaSemitones) || deltaSemitones === 0) return
-    for (const { voice } of this.voices.values()) voice.glideTo(voice.midi + deltaSemitones, 0.04)
+    for (const pressed of this.voices.values()) {
+      pressed.voice = this.retargetPitch(pressed.voice, pressed.voice.midi + deltaSemitones, pressed.sustained, 0.04)
+    }
     const drone = this.drone
     if (drone && drone.channel !== 'trainer' && drone.releaseAt === undefined) {
-      drone.voice.glideTo(drone.voice.midi + deltaSemitones, 0.04)
+      drone.voice = this.retargetPitch(drone.voice, drone.voice.midi + deltaSemitones, true, 0.04)
     }
   }
 
@@ -447,7 +384,7 @@ export class ReferenceSynth {
   private crossfade(oldVoice: Voice, sustained: boolean) {
     const now = this.context.currentTime
     const voice = this.createVoice(oldVoice.pitchAt(now), this.timbre, sustained, timbreFade, false, oldVoice.level, oldVoice.morph)
-    if (oldVoice.glideEnd > now) {
+    if (this.timbre !== 'warmPiano' && oldVoice.glideEnd > now) {
       voice.glideTo(oldVoice.midi, oldVoice.glideEnd - now, oldVoice.glideTimeConstant)
     }
     this.transient.add(oldVoice)
@@ -456,7 +393,7 @@ export class ReferenceSynth {
   }
 
   private createSampledPianoVoice(
-    midi: number, sustained: boolean, level: number, morph?: number, startOffsetSec = 0, attackSec = 0.006,
+    midi: number, sustained: boolean, level: number, morph?: number, attackSec = 0.009,
   ): Voice | undefined {
     if (typeof this.context.createBufferSource !== 'function') return undefined
     const sample = this.pianoBank.pick(midi)
@@ -471,7 +408,7 @@ export class ReferenceSynth {
     source.playbackRate.value = baseRate
     if (useLoop) {
       source.loop = true
-      source.loopStart = sample.loopStartSec ?? pianoSustainLoopStartSec
+      source.loopStart = sample.loopStartSec ?? 0
       source.loopEnd = buffer.duration
     }
     const envelope = this.context.createGain()
@@ -479,7 +416,7 @@ export class ReferenceSynth {
     // and gently tame piercing extremes above C6 (-2.5 dB).
     const bassLiftDb = Math.min(3.0, Math.max(0, (48 - midi) * 1.5 / 12))
     const trebleTrimDb = Math.min(2.5, Math.max(0, (midi - 84) * 1.5 / 12))
-    const samplePeak = 1.18 * (10 ** ((bassLiftDb - trebleTrimDb) / 20))
+    const samplePeak = 0.88 * (10 ** ((bassLiftDb - trebleTrimDb) / 20))
     envelope.gain.setValueAtTime(0, now)
     envelope.gain.linearRampToValueAtTime(samplePeak, now + Math.max(0.006, attackSec))
     const releaseGate = this.context.createGain()
@@ -487,82 +424,34 @@ export class ReferenceSynth {
     const expression = this.context.createGain()
     let voiceLevel = Math.max(0, Math.min(1, level))
     expression.gain.value = voiceLevel
-    const dryTap = this.context.createGain()
-    dryTap.gain.value = 1
-    source.connect(envelope).connect(releaseGate).connect(expression)
-    expression.connect(dryTap).connect(this.output)
+    source.connect(envelope).connect(releaseGate).connect(expression).connect(this.output)
     if (this.reverbSend) expression.connect(this.reverbSend)
-    const driveTap = this.warmDriveSend ? this.context.createGain() : undefined
-    if (driveTap && this.warmDriveSend) {
-      driveTap.gain.value = 0
-      expression.connect(driveTap).connect(this.warmDriveSend)
-    }
-    source.start(now, Math.min(startOffsetSec, Math.max(0, buffer.duration - 0.1)))
+    source.start(now)
 
-    let stopAt = Infinity
+    let stopAt = useLoop ? Infinity : now + buffer.duration / baseRate
     let releaseAt = Infinity
     let releaseLevel = 1
-    let glideStart = now
-    let glideEnd = now
-    let glideFrom = 0
-    let glideTarget = 0
-    let glideTimeConstant = 0
-    const glideProgress = (at: number) => {
-      if (at >= glideEnd) return 1
-      const elapsed = Math.max(0, at - glideStart)
-      return glideTimeConstant > 0 ? -Math.expm1(-elapsed / glideTimeConstant) : elapsed / (glideEnd - glideStart)
-    }
-    const detuneAt = (at: number) => glideFrom + (glideTarget - glideFrom) * glideProgress(at)
-
     const voice: Voice = {
-      id: referenceId,
-      sampleRootMidi: sample.rootMidi,
-      get midi() { return midi + glideTarget / 100 },
-      get glideEnd() { return glideEnd },
-      get glideTimeConstant() { return glideTimeConstant },
+      id: referenceId, midi, timbre: 'warmPiano', glideEnd: now, glideTimeConstant: 0,
       get stopAt() { return stopAt },
       get level() { return voiceLevel },
       get morph() { return morph },
       setMorph: () => {},
       setMotion: () => {},
-      setTension: offsetSemitones => {
-        const { detuneCents, driveMix, dryGain } = pianoTensionForOffset(offsetSemitones)
-        const at = this.context.currentTime
-        source.detune.setTargetAtTime(detuneCents, at, 0.016)
-        dryTap.gain.setTargetAtTime(dryGain, at, 0.018)
-        driveTap?.gain.setTargetAtTime(driveMix, at, 0.016)
-      },
       setLevel: value => {
         voiceLevel = Math.max(0, Math.min(1, value))
         expression.gain.setTargetAtTime(voiceLevel, this.context.currentTime, volumeSmoothing)
       },
-      pitchAt: at => midi + detuneAt(at) / 100,
+      pitchAt: () => midi,
       soundsAt: at => at >= now && at < stopAt,
       reportReference: silenceAt => {
         if (!this.setReferenceFrequency || (!this.audible && silenceAt === undefined)) return
-        this.setReferenceFrequency(midiToHz(midi + glideFrom / 100), {
-          id: referenceId, at: glideStart, targetHz: midiToHz(midi + glideTarget / 100),
-          glideEnd, stopAt: Math.min(stopAt, silenceAt ?? Infinity),
+        this.setReferenceFrequency(midiToHz(midi), {
+          id: referenceId, at: now, targetHz: midiToHz(midi), glideEnd: now, stopAt: Math.min(stopAt, silenceAt ?? Infinity),
         })
       },
-      glideTo: (target, durationSec, timeConstant = 0) => {
-        const at = this.context.currentTime
-        const ramping = glideTimeConstant === 0 && at > glideStart && at <= glideEnd
-        glideFrom = detuneAt(at)
-        glideTarget = (target - midi) * 100
-        glideStart = at
-        glideEnd = at + Math.max(minRamp, durationSec)
-        glideTimeConstant = timeConstant
-        holdAutomation(source.detune, at, glideFrom, ramping)
-        if (timeConstant > 0) {
-          source.detune.setTargetAtTime(glideTarget, at, timeConstant)
-          source.detune.setValueAtTime(glideTarget, glideEnd)
-        } else {
-          source.detune.linearRampToValueAtTime(glideTarget, glideEnd)
-        }
-        voice.reportReference()
-      },
-      release: (at = this.context.currentTime, fade = 0.95) => {
+      glideTo: () => {},
+      release: (at = this.context.currentTime, fade = 0.22) => {
         const dur = Math.max(minRelease, fade)
         const end = at + dur
         if (end + stopPadding >= stopAt) return
@@ -586,8 +475,6 @@ export class ReferenceSynth {
       envelope.disconnect()
       releaseGate.disconnect()
       expression.disconnect()
-      dryTap.disconnect()
-      driveTap?.disconnect()
       this.transient.delete(voice)
       if (this.drone?.voice === voice) this.drone = undefined
     }
@@ -596,20 +483,22 @@ export class ReferenceSynth {
   }
 
   private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false, level = 1, morph?: number): Voice {
+    if (timbre === 'warmPiano') midi = Math.round(midi)
+    const oud = timbre === 'oud' && !activeSustain
     // Use real Yamaha C5 Salamander Grand Piano recordings whenever loaded & not in active speaker probe mode!
     if (timbre === 'warmPiano' && !activeSustain) {
-      const sampled = this.createSampledPianoVoice(midi, sustained, level, morph)
+      const sampled = this.createSampledPianoVoice(midi, sustained, level, morph, attack)
       if (sampled) return sampled
     }
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
     const frequency = midiToHz(midi)
-    const isPad = morph !== undefined
+    const isPad = morph !== undefined && !oud
     let morphValue = isPad ? normalizeMorph(morph!) : undefined
     let motionValue = 0
     const attackTime = attack ?? (isPad
       ? (timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : 0.022)
-      : activeSustain ? 0.04 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
+      : activeSustain ? 0.04 : oud ? 0.009 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
     const amplitude = isPad ? voiceLevels[timbre] * 0.82 : activeSustain ? 0.48 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -630,6 +519,7 @@ export class ReferenceSynth {
     } else {
       envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
       if (pianoDecay) envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
+      if (oud) envelope.gain.setTargetAtTime(sustained ? amplitude * 0.14 : 0, now + attackTime, 0.46)
     }
     const padProfile = isPad ? padFilterProfile(midi, morphValue!, motionValue, timbre) : undefined
     const filter = isPad
@@ -640,6 +530,19 @@ export class ReferenceSynth {
       filter.frequency.value = padProfile ? padProfile.cutoff : Math.min(3400, Math.max(650, frequency * 2.4))
       filter.Q.value = padProfile ? padProfile.q : 0.62
       filter.connect(envelope)
+    }
+    // Fixed soundboard resonances sit behind the strings as their pitch slides.
+    const body = oud ? this.context.createBiquadFilter() : undefined
+    const wood = oud ? this.context.createBiquadFilter() : undefined
+    if (body && wood) {
+      body.type = wood.type = 'peaking'
+      body.frequency.value = 215
+      body.Q.value = 1.15
+      body.gain.value = 3.5
+      wood.frequency.value = 540
+      wood.Q.value = 1.6
+      wood.gain.value = 3
+      body.connect(wood).connect(envelope)
     }
     const releaseGate = this.context.createGain()
     releaseGate.gain.value = 1
@@ -655,7 +558,7 @@ export class ReferenceSynth {
     // Route Strings Pad & Cathedral Organ into the lush 1.15 s stereo hall; Piano into recital room; keep Sine 100% dry!
     if (!activeSustain) {
       if ((timbre === 'softPad' || timbre === 'organ') && this.hallSend) expression.connect(this.hallSend)
-      else if (timbre === 'warmPiano' && this.reverbSend) expression.connect(this.reverbSend)
+      else if ((timbre === 'warmPiano' || oud) && this.reverbSend) expression.connect(this.reverbSend)
     }
 
     const oddBus = activeSustain ? this.context.createGain() : undefined
@@ -690,11 +593,12 @@ export class ReferenceSynth {
       } else {
         gain.gain.value = amplitude
         if (pianoDecay && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
+        if (oud && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now + attackTime, 0.19 / Math.sqrt(i))
       }
-      oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? envelope)
+      oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? body ?? envelope)
       return { oscillator, gain }
     })
-    const bass = isPad || activeSustain ? undefined : this.context.createOscillator()
+    const bass = isPad || activeSustain || oud ? undefined : this.context.createOscillator()
     const bassMix = bass ? this.context.createGain() : undefined
     if (bass && bassMix) {
       bass.frequency.value = frequency
@@ -743,7 +647,7 @@ export class ReferenceSynth {
       expression.gain.setTargetAtTime(Math.min(1.12, voiceLevel * profile.motionLift), at, tau)
     }
     const voice: Voice = {
-      id: referenceId, oddBus,
+      id: referenceId, oddBus, timbre,
       get midi() { return midi + glideTarget / 100 },
       get glideEnd() { return glideEnd },
       get glideTimeConstant() { return glideTimeConstant },
@@ -842,6 +746,8 @@ export class ReferenceSynth {
       registerGain.disconnect()
       expression.disconnect()
       filter?.disconnect()
+      body?.disconnect()
+      wood?.disconnect()
       this.transient.delete(voice)
       if (this.drone?.voice === voice) this.drone = undefined
     }

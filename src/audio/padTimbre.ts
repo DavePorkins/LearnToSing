@@ -10,6 +10,7 @@ const rich: Record<Timbre, readonly number[]> = {
   softPad: [1, .06, .11, .018, .006, 0],
   organ: [1, .44, .28, .18, .08, .03],
   sine: [1, 0, 0, 0, 0, 0],
+  oud: [1, .51, .28, .21, .1, .05],
 }
 
 // Exact integer harmonic ratios eliminate single-note beating ("Wummern").
@@ -18,6 +19,7 @@ export const padPartialMultipliers: Record<Timbre, readonly number[]> = {
   softPad: [1, 2, 3, 4, 5, 6],
   organ: [1, 2, 3, 4, 6, 8],
   sine: [1, 2, 3, 4, 5, 6],
+  oud: [1, 2, 3, 4, 5, 6],
 }
 
 export function normalizeMorph(morph: number) {

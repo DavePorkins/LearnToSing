@@ -27,7 +27,9 @@ interface DragState {
   scrubbing: boolean
   holdLooping: boolean
   holdTimer?: number
-  resize?: { loopId: number; anchorMs: number }
+  pendingBox?: boolean
+  replayToStop?: number
+  box?: { loopId: number; anchorMs?: number }
 }
 
 interface TwoFingerGesture {
@@ -61,7 +63,7 @@ export function useLiveSampler(
   onPitch: (range: PitchView) => void,
   onTime: (sec: SetStateAction<number>) => void,
   studio: Studio,
-  hold: boolean,
+  pin: boolean,
   frozenEndMsRef: RefObject<number | undefined>,
   onFrozenEnd: (endMs: number | undefined) => void,
   earliestMsRef: RefObject<number | undefined>,
@@ -74,6 +76,7 @@ export function useLiveSampler(
   const dragRef = useRef<DragState | undefined>(undefined)
   const nextVoiceId = useRef(1)
   const lastCaptureAt = useRef(0)
+  const gestureEpoch = useRef(0)
 
   function cancelDragAudio(drag: DragState | undefined) {
     if (!drag) return
@@ -89,6 +92,7 @@ export function useLiveSampler(
     if (samplerRef.current) return samplerRef.current
     try {
       const context = await studio.engine.resumeFromGesture()
+      if (samplerRef.current) return samplerRef.current
       const sampler = new LiveSampler(context, studio.engine.referenceOutput ?? context.destination, setCounts)
       sampler.setVolume(studio.settings.referenceVolume)
       samplerRef.current = sampler
@@ -102,23 +106,26 @@ export function useLiveSampler(
     samplerRef.current?.setVolume(studio.settings.referenceVolume)
   }, [studio.settings.referenceVolume])
 
-  useEffect(() => {
-    // Switching tools (or leaving Sample -> Synth) immediately cancels any in-flight drag while keeping pinned Box loops alive!
+  function cancelGesture() {
+    gestureEpoch.current++
     pointersRef.current.clear()
     gestureRef.current = undefined
     cancelDragAudio(dragRef.current)
     dragRef.current = undefined
-  }, [tool])
+  }
+
+  useEffect(() => { cancelGesture() }, [tool])
 
   useEffect(() => {
-    const stopOnHide = () => {
-      if (document.hidden) samplerRef.current?.stopAll()
+    const stop = () => {
+      cancelGesture()
+      samplerRef.current?.stopAll()
     }
+    const stopOnHide = () => { if (document.hidden) stop() }
     document.addEventListener('visibilitychange', stopOnHide)
     return () => {
       document.removeEventListener('visibilitychange', stopOnHide)
-      cancelDragAudio(dragRef.current)
-      samplerRef.current?.stopAll()
+      stop()
     }
   }, [])
 
@@ -164,7 +171,7 @@ export function useLiveSampler(
     const { activeReplays } = sampler.activeState(nowMs)
     for (const replay of activeReplays) {
       const rx = xFor(replay.timeMs)
-      if (Math.abs(x - rx) <= 18) return replay.id
+      if (!replay.band && Math.abs(x - rx) <= 18) return replay.id
     }
     return undefined
   }
@@ -221,6 +228,7 @@ export function useLiveSampler(
 
     // Second finger on canvas: immediately switch into buttery 2-finger Timeline Zoom & Pan!
     if (pointersRef.current.size === 2) {
+      gestureEpoch.current++
       cancelDragAudio(dragRef.current)
       dragRef.current = undefined
       const [a, b] = Array.from(pointersRef.current.values())
@@ -243,42 +251,12 @@ export function useLiveSampler(
     const downTimeMs = timeFromX(x, bounds, nowMs)
     const downMidi = midiFromY(x, y, bounds)
 
-    if (tool === 'slice') {
-      const hitReplay = hitTestReplay(x, bounds, nowMs)
-      if (hitReplay !== undefined) {
-        samplerRef.current?.stopReplay(hitReplay)
-        return
-      }
-    }
-
-    if (tool === 'box') {
-      const hit = hitTestLoop(x, y, bounds, nowMs)
-      if (hit?.kind === 'delete') {
-        samplerRef.current?.removeLoop(hit.loop.id)
-        return
-      }
-      if (hit && (hit.kind === 'edge-start' || hit.kind === 'edge-end')) {
-        const anchorMs = hit.kind === 'edge-start' ? hit.loop.endMs : hit.loop.startMs
-        dragRef.current = {
-          pointerId: event.pointerId,
-          voiceId: nextVoiceId.current++,
-          tool,
-          downAtMs: nowMs,
-          downX: x,
-          downY: y,
-          lastX: x,
-          downTimeMs: anchorMs,
-          currentTimeMs: downTimeMs,
-          downMidi,
-          currentMidi: downMidi,
-          currentY: y,
-          moved: false,
-          scrubbing: false,
-          holdLooping: false,
-          resize: { loopId: hit.loop.id, anchorMs },
-        }
-        return
-      }
+    const replayToStop = tool === 'slice' ? hitTestReplay(x, bounds, nowMs) : undefined
+    const boxHit = tool === 'box' ? hitTestLoop(x, y, bounds, nowMs) : undefined
+    const box = boxHit && {
+      loopId: boxHit.loop.id,
+      anchorMs: boxHit.kind === 'edge-start' ? boxHit.loop.endMs
+        : boxHit.kind === 'edge-end' ? boxHit.loop.startMs : undefined,
     }
 
     const drag: DragState = {
@@ -297,8 +275,11 @@ export function useLiveSampler(
       moved: false,
       scrubbing: false,
       holdLooping: false,
+      replayToStop,
+      box,
     }
     dragRef.current = drag
+    const epoch = ++gestureEpoch.current
     const existing = samplerRef.current?.currentTimeline
     const existingStartMs = existing ? existing.capturedAtMs - (existing.samples.length / existing.sampleRate) * 1000 : Infinity
     const needsOlder = drag.downTimeMs < existingStartMs + 250
@@ -306,7 +287,7 @@ export function useLiveSampler(
 
     void (async () => {
       const sampler = await ensureSampler()
-      if (!sampler) return
+      if (!sampler || epoch !== gestureEpoch.current) return
       if (studio.mic === 'on' && shouldRefresh) {
         lastCaptureAt.current = performance.now()
         const backSec = Math.max(35, (nowMs - drag.downTimeMs) / 1000 + studio.timeSpanSec + 15)
@@ -317,45 +298,33 @@ export function useLiveSampler(
           // Keep existing timeline if mic paused.
         }
       }
-      if (!sampler.currentTimeline) return
-      if (gestureRef.current) return
+      if (!sampler.currentTimeline || epoch !== gestureEpoch.current) return
       const stillDown = dragRef.current === drag
-
-      if (drag.tool === 'slice') {
-        // Quick tap plays a crisp full-spectrum excerpt; holding transitions seamlessly into a continuous slice loop!
-        if (stillDown && !drag.scrubbing) {
-          sampler.playReplay(Math.max(0, drag.downTimeMs - 70), performance.now(), drag.voiceId, 1.65)
-          const elapsed = performance.now() - drag.downAtMs
-          const waitMs = Math.max(0, sliceHoldDelayMs - elapsed)
-          drag.holdTimer = window.setTimeout(() => {
-            drag.holdTimer = undefined
-            if (dragRef.current !== drag || drag.moved || drag.scrubbing || !sampler.currentTimeline) return
-            drag.holdLooping = true
-            sampler.stopReplay(drag.voiceId)
-            sampler.startHoldLoop(drag.downTimeMs - 140, drag.downTimeMs + 280, performance.now(), drag.voiceId)
-          }, waitMs)
-        } else if (!stillDown && performance.now() - drag.downAtMs < 280) {
-          sampler.playReplay(Math.max(0, drag.downTimeMs - 70), performance.now(), drag.voiceId, 1.5)
+      const band = drag.tool === 'brush' ? brushBandFor(drag.downMidi) : undefined
+      if (drag.moved) {
+        if (drag.pendingBox) commitBox(sampler, drag, performance.now())
+        if (stillDown && drag.tool !== 'box' && !drag.scrubbing) {
+          drag.scrubbing = true
+          sampler.scrubAt(drag.currentTimeMs, 1, performance.now(), drag.voiceId,
+            band && brushBandFor(drag.currentMidi))
         }
         return
       }
-
-      if (drag.tool === 'brush') {
-        // Selective Brush: active ONLY while holding & gliding — isolates that exact (time, freq) spot!
-        if (stillDown && !drag.scrubbing) {
-          const spotBand = brushBandFor(drag.downMidi)
-          sampler.playReplay(Math.max(0, drag.downTimeMs - 80), performance.now(), drag.voiceId, 1.8, spotBand)
-          const elapsed = performance.now() - drag.downAtMs
-          const waitMs = Math.max(0, brushHoldDelayMs - elapsed)
-          drag.holdTimer = window.setTimeout(() => {
-            drag.holdTimer = undefined
-            if (dragRef.current !== drag || drag.moved || drag.scrubbing || !sampler.currentTimeline) return
-            drag.holdLooping = true
-            sampler.stopReplay(drag.voiceId)
-            sampler.startHoldLoop(drag.downTimeMs - 160, drag.downTimeMs + 240, performance.now(), drag.voiceId, spotBand)
-          }, waitMs)
-        }
+      if (!stillDown && drag.tool === 'brush') return
+      if (drag.replayToStop === undefined && !drag.box) {
+        sampler.playReplay(drag.downTimeMs - 70, performance.now(), drag.voiceId, 1.65, band)
       }
+      if (!stillDown) return
+      const delay = band ? brushHoldDelayMs : sliceHoldDelayMs
+      drag.holdTimer = window.setTimeout(() => {
+        drag.holdTimer = undefined
+        if (dragRef.current !== drag || drag.moved || drag.scrubbing) return
+        const loop = sampler.startHoldLoop(drag.downTimeMs - 150, drag.downTimeMs + 260,
+          performance.now(), drag.voiceId, band)
+        if (!loop) return
+        drag.holdLooping = true
+        sampler.stopReplay(drag.voiceId)
+      }, Math.max(0, delay - (performance.now() - drag.downAtMs)))
     })()
   }
 
@@ -401,7 +370,14 @@ export function useLiveSampler(
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
     const dx = x - drag.lastX
-    if (!drag.moved && Math.hypot(x - drag.downX, y - drag.downY) >= 6) drag.moved = true
+    const slop = drag.holdLooping ? 16 : 12
+    if (!drag.moved && Math.hypot(x - drag.downX, y - drag.downY) >= slop) {
+      drag.moved = true
+      if (drag.tool === 'box') {
+        cancelDragAudio(drag)
+        drag.holdLooping = false
+      }
+    }
     const nowMs = performance.now()
     drag.currentTimeMs = timeFromX(x, bounds, nowMs)
     drag.currentMidi = midiFromY(x, y, bounds)
@@ -438,42 +414,47 @@ export function useLiveSampler(
       drag.holdTimer = undefined
     }
     const sampler = samplerRef.current
-    if (!sampler || cancelled) {
-      sampler?.stopReplay(drag.voiceId)
-      sampler?.stopHoldLoop(drag.voiceId)
+    if (cancelled) {
+      gestureEpoch.current++
+      cancelDragAudio(drag)
       return
     }
     const nowMs = performance.now()
-
-    if (drag.tool === 'box') {
-      if (!sampler.currentTimeline) return
-      if (drag.resize) {
-        if (!drag.moved) sampler.removeLoop(drag.resize.loopId)
-        else sampler.updateLoop(drag.resize.loopId, drag.resize.anchorMs, drag.currentTimeMs, nowMs)
-      } else if (drag.moved) {
-        sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs, bandForDrag(drag))
-      } else {
-        sampler.addLoop(drag.downTimeMs - 200, drag.downTimeMs + 220, nowMs, brushBandFor(drag.downMidi))
-      }
+    if (drag.tool === 'box' && drag.moved) {
+      if (sampler?.currentTimeline) commitBox(sampler, drag, nowMs)
+      else drag.pendingBox = true
       return
     }
+    if (!sampler) return
 
-    if (drag.tool === 'slice') {
-      const quickTap = !drag.moved && !drag.scrubbing && !drag.holdLooping && (nowMs - drag.downAtMs) < sliceHoldDelayMs
+    if (!drag.moved && !drag.holdLooping) {
+      if (drag.replayToStop !== undefined) sampler.stopReplay(drag.replayToStop)
+      if (drag.box) sampler.removeLoop(drag.box.loopId)
+    }
+    if (drag.tool !== 'brush') {
+      const quickTap = !drag.moved && !drag.scrubbing && !drag.holdLooping
       if (quickTap) return // Let the short excerpt finish playing cleanly!
       sampler.stopReplay(drag.voiceId)
       sampler.stopHoldLoop(drag.voiceId)
-      if (hold && drag.holdLooping && sampler.currentTimeline) {
+      if (pin && drag.tool === 'slice' && drag.holdLooping && sampler.currentTimeline) {
         sampler.addLoop(drag.downTimeMs - 140, drag.downTimeMs + 280, nowMs)
       }
       return
     }
 
-    // Selective Brush: immediately stop when finger lifts (unless Hold is explicitly active to pin the spotlight).
+    // Pin turns a stationary brush gesture into a persistent loop.
     sampler.stopReplay(drag.voiceId)
     sampler.stopHoldLoop(drag.voiceId)
-    if (hold && !drag.scrubbing && sampler.currentTimeline) {
+    if (pin && !drag.scrubbing && sampler.currentTimeline) {
       sampler.addLoop(drag.downTimeMs - 160, drag.downTimeMs + 240, nowMs, brushBandFor(drag.downMidi))
+    }
+  }
+
+  function commitBox(sampler: LiveSampler, drag: DragState, nowMs: number) {
+    if (drag.box?.anchorMs !== undefined) {
+      sampler.updateLoop(drag.box.loopId, drag.box.anchorMs, drag.currentTimeMs, nowMs)
+    } else {
+      sampler.addLoop(drag.downTimeMs, drag.currentTimeMs, nowMs, bandForDrag(drag))
     }
   }
 
@@ -481,7 +462,7 @@ export function useLiveSampler(
     const state = samplerRef.current?.activeState(nowMs) ?? { replayTimesMs: [], activeReplays: [], holdLoops: [], loops: [] }
     const drag = dragRef.current
     const activeBrush = drag && drag.tool === 'brush'
-      ? { timeMs: drag.currentTimeMs, midi: drag.currentMidi, radiusSemitones: brushRadiusSemitones }
+      ? { timeMs: drag.moved ? drag.currentTimeMs : drag.downTimeMs, midi: drag.currentMidi, radiusSemitones: brushRadiusSemitones }
       : undefined
     return {
       // Strictly separate tool visuals: only full-spectrum Slice replays/scrubs/holdLoops draw vertical slice columns!
@@ -490,8 +471,8 @@ export function useLiveSampler(
       brushSpot: activeBrush,
       selections: drag && drag.tool === 'box' && drag.moved
         ? [{
-          startMs: Math.min(drag.downTimeMs, drag.currentTimeMs),
-          endMs: Math.max(drag.downTimeMs, drag.currentTimeMs),
+          startMs: Math.min(drag.box?.anchorMs ?? drag.downTimeMs, drag.currentTimeMs),
+          endMs: Math.max(drag.box?.anchorMs ?? drag.downTimeMs, drag.currentTimeMs),
           band: bandForDrag(drag),
         }]
         : [],
@@ -506,10 +487,7 @@ export function useLiveSampler(
     activeCount: counts.loops + counts.replays,
     clearLoops: () => samplerRef.current?.clearLoops(),
     stopAll: () => {
-      pointersRef.current.clear()
-      gestureRef.current = undefined
-      cancelDragAudio(dragRef.current)
-      dragRef.current = undefined
+      cancelGesture()
       samplerRef.current?.stopAll()
     },
     handlers: {

@@ -204,7 +204,7 @@ describe('reference synth transitions', () => {
     expect(publish.mock.lastCall?.[1].stopAt).toBeCloseTo(0.356, 6)
   })
 
-  it.each(timbres)('plays every C0 through B6 fundamental with %s and reinforces the bass', timbre => {
+  it.each(timbres.filter(timbre => timbre !== 'oud'))('plays every C0 through B6 fundamental with %s and reinforces the bass', timbre => {
     const { context, nodes } = fakeContext()
     const synth = new ReferenceSynth(context)
     synth.setTimbre(timbre)
@@ -221,7 +221,7 @@ describe('reference synth transitions', () => {
     expect(nodes.createBiquadFilter.mock.results[0].value.type).toBe('highpass')
   })
 
-  it.each(timbres)('adds second and third harmonics to octave 2 and attenuates the treble for %s', timbre => {
+  it.each(timbres.filter(timbre => timbre !== 'oud'))('adds second and third harmonics to octave 2 and attenuates the treble for %s', timbre => {
     const { context, nodes } = fakeContext()
     const synth = new ReferenceSynth(context)
     const [, harmonics] = nodes.createPeriodicWave.mock.calls[0]
@@ -343,6 +343,38 @@ describe('speaker trainer sustain', () => {
 })
 
 describe('pad expression', () => {
+  it('keeps piano swipes on fixed semitones, retriggering only when crossing a key boundary', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.noteOn(60.27, 'finger', true)
+    const first = nodes.createOscillator.mock.results[0].value
+    synth.updateVoicePitch('finger', 60.49)
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(5)
+    expect(synth.soundingMidi(60, 0.02)).toBe(60)
+    time.currentTime = 0.04
+    synth.updateVoicePitch('finger', 60.51)
+    expect(first.detune.setTargetAtTime).not.toHaveBeenCalled()
+    expect(first.detune.linearRampToValueAtTime).not.toHaveBeenCalled()
+    expect(first.stop).toHaveBeenCalledWith(expect.closeTo(0.096, 6))
+    expect(synth.soundingMidi(61, 0.1)).toBe(61)
+  })
+
+  it('plays Oud with a pluck decay, fixed body resonances and a continuous fractional glide', () => {
+    const { context, nodes, time } = fakeContext()
+    const synth = new ReferenceSynth(context)
+    synth.setTimbre('oud')
+    synth.noteOn(57.5, 'finger', true)
+    const first = nodes.createOscillator.mock.results[0].value
+    expect(first.frequency.value).toBeCloseTo(midiToHz(57.5))
+    expect(nodes.createBiquadFilter.mock.results.slice(1).map(({ value }) => value.frequency.value)).toEqual([215, 540])
+    expect(nodes.createGain.mock.results[2].value.gain.setTargetAtTime).toHaveBeenCalledWith(expect.closeTo(0.08, 2), 0.009, 0.46)
+    time.currentTime = 0.1
+    synth.updateVoicePitch('finger', 58.26)
+    expect(first.detune.setTargetAtTime).toHaveBeenCalledWith(expect.closeTo(76, 5), 0.1, 0.012)
+    expect(synth.soundingMidi(58, 0.21)).toBeCloseTo(58.26)
+    expect(nodes.createOscillator).toHaveBeenCalledTimes(6)
+  })
+
   it('changes only the chosen voice and preserves expression when changing timbre', () => {
     const { context, nodes, time } = fakeContext()
     const synth = new ReferenceSynth(context)

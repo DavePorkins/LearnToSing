@@ -73,7 +73,7 @@ export function App() {
       studio.silence()
       studio.stopMic()
       main.current?.scrollTo(0, 0)
-      setClip({ context, buffer, label: saved.label })
+      setClip({ id: saved.id, context, buffer, label: saved.label })
       setTab('studio')
       setClipOpenStatus(undefined)
     } catch {
@@ -183,7 +183,7 @@ export function App() {
         <button type="button" className="brand" title={copy.about.share} aria-haspopup="dialog"
           onClick={() => setDialog('share')}><Logo /><span className="brand-copy"><span className="brand-title">{t.app}{window.location.hostname === 'learn2sing-synth-pad-test.daveporkins.chatgpt.site' && <small className="preview-version">v5</small>}</span><small className="brand-sub">Made with AI</small></span></button>
         <div className="header-options">
-          <div className="palette-picker" ref={palettePicker}>
+          <div className="palette-picker header-preference header-style-option" ref={palettePicker}>
             <button type="button" ref={paletteToggle} className="icon-button" aria-label={t.palette}
               title={t.palette} aria-expanded={paletteOpen} onClick={() => setPaletteOpen(!paletteOpen)}>
               <Swatch palette={settings.palette} mode={studio.resolvedMode} />
@@ -195,12 +195,12 @@ export function App() {
               </button>)}
             </div>}
           </div>
-          <button type="button" className="icon-button" aria-label={modeLabel} title={modeLabel}
+          <button type="button" className="icon-button header-preference header-style-option" aria-label={modeLabel} title={modeLabel}
             onClick={() => studio.updateSettings({ colorMode: nextMode })}>
             <HeaderIcon>{modeIcons[settings.colorMode]}</HeaderIcon>
           </button>
-          {languageToggle('header-language')}
-          <button type="button" className="icon-button" aria-label={copy.about.info}
+          {languageToggle('header-language header-preference')}
+          <button type="button" className="icon-button header-preference" aria-label={copy.about.info}
             title={copy.about.info} aria-haspopup="dialog" onClick={() => setDialog('info')}>
             <HeaderIcon><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></HeaderIcon>
           </button>

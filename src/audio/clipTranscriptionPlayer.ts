@@ -12,6 +12,7 @@ export type ClipAudioSource = 'original' | 'piano' | 'mix'
 export class ClipTranscriptionPlayer {
   private readonly active = new Map<number, { midi: number; id: string; velocity: number }>()
   private lastSynth?: ReferenceSynth
+  private lastGain = 0
 
   get activeCount() {
     return this.active.size
@@ -38,7 +39,8 @@ export class ClipTranscriptionPlayer {
       if (isClipNoteSounding(note, position, reverse)) sounding.set(note.id, note)
     }
 
-    let changed = false
+    let changed = gainScale !== this.lastGain
+    this.lastGain = gainScale
     for (const [noteId, entry] of Array.from(this.active.entries())) {
       if (!sounding.has(noteId)) {
         synth.noteOff(entry.midi, entry.id)
@@ -53,7 +55,7 @@ export class ClipTranscriptionPlayer {
       const voiceId = `clip-trans-${noteId}`
       const velocity = note.velocity ?? Math.min(1, Math.max(0.32, 0.42 + note.confidence * 0.5))
       const level = Math.min(1, (gainScale * velocity) / density)
-      synth.noteOn(note.midi, voiceId, true, level)
+      synth.noteOn(note.midi, voiceId, true, level, undefined, 'warmPiano')
       this.active.set(noteId, { midi: note.midi, id: voiceId, velocity })
       changed = true
     }
@@ -69,7 +71,7 @@ export class ClipTranscriptionPlayer {
   stop(synth = this.lastSynth) {
     if (!this.active.size) return
     for (const entry of this.active.values()) {
-      synth?.noteOff(entry.midi, entry.id)
+      synth?.noteOff(entry.midi, entry.id, 0.03)
     }
     this.active.clear()
   }

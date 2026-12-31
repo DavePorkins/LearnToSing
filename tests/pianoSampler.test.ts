@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { computeSustainLoopWindow, pickNearestSample } from '../src/audio/pianoSampler'
-import { pianoTensionForOffset } from '../src/audio/synth'
+import { buildSustainLoop, pickNearestSample } from '../src/audio/pianoSampler'
+import { midiToHz } from '../src/audio/pitchMath'
 
 describe('Yamaha C5 Salamander piano sampler selection', () => {
   const bank = [36, 42, 48, 54, 60, 66, 72, 78, 84, 96].map(rootMidi => ({ rootMidi }))
@@ -18,27 +18,38 @@ describe('Yamaha C5 Salamander piano sampler selection', () => {
     expect(pickNearestSample(60, [])).toBeUndefined()
   })
 
-  it('computes valid adaptive sustain loop windows starting in the singing body for short high notes and long bass notes', () => {
-    for (const durationSec of [1.05, 1.7, 3.0, 5.2]) {
-      const win = computeSustainLoopWindow(durationSec)
-      expect(win).toBeDefined()
-      expect(win!.loopStartSec).toBeLessThanOrEqual(0.62)
-      expect(win!.loopStartSec + win!.loopLenSec + win!.fadeSec).toBeLessThan(durationSec)
-      expect(win!.loopLenSec).toBeGreaterThanOrEqual(0.22)
+  it.each([36, 60, 96])('preserves the attack and avoids a swell or step at the loop seam for MIDI %s', midi => {
+    const sampleRate = 24000
+    const length = sampleRate * 2
+    const hz = midiToHz(midi)
+    function buffer(channelCount: number, frames: number, rate: number) {
+      const channels = Array.from({ length: channelCount }, () => new Float32Array(frames))
+      return { duration: frames / rate, length: frames, numberOfChannels: channelCount, sampleRate: rate,
+        getChannelData: (channel: number) => channels[channel] } as AudioBuffer
     }
-    expect(computeSustainLoopWindow(0.4)).toBeUndefined()
-  })
+    const raw = buffer(2, length, sampleRate)
+    for (let ch = 0; ch < 2; ch++) {
+      const input = raw.getChannelData(ch)
+      for (let i = 0; i < length; i++) {
+        const t = i / sampleRate
+        const phase = 2 * Math.PI * hz * t + ch * 0.3
+        input[i] = Math.exp(-1.35 * t) * (0.65 * Math.sin(phase) + 0.24 * Math.sin(2 * phase))
+      }
+    }
+    const context = { createBuffer: buffer } as unknown as AudioContext
+    const loop = buildSustainLoop(context, raw, midi)!
+    const head = Math.round(loop.loopStartSec * sampleRate)
+    const rms = (values: Float32Array) => Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length)
 
-  it('keeps dead-center piano notes pure and ramps expressive guitar bend + warm overdrive near key boundaries', () => {
-    expect(pianoTensionForOffset(0)).toEqual({ detuneCents: 0, driveMix: 0, dryGain: 1 })
-    expect(pianoTensionForOffset(0.07)).toEqual({ detuneCents: 0, driveMix: 0, dryGain: 1 })
-    const mid = pianoTensionForOffset(0.38)
-    const edge = pianoTensionForOffset(0.68)
-    expect(mid.detuneCents).toBeGreaterThan(10)
-    expect(mid.detuneCents).toBeLessThan(edge.detuneCents)
-    expect(edge.detuneCents).toBeCloseTo(44, 5)
-    expect(edge.driveMix).toBeCloseTo(0.92, 5)
-    expect(edge.dryGain).toBeCloseTo(0.68, 5)
-    expect(pianoTensionForOffset(-0.68).detuneCents).toBeCloseTo(-44, 5)
+    for (let ch = 0; ch < 2; ch++) {
+      const input = raw.getChannelData(ch)
+      const pcm = loop.buffer.getChannelData(ch)
+      expect(pcm.subarray(0, head)).toEqual(input.subarray(0, head))
+      expect(pcm.at(-1)).toBe(input[head - 1])
+      const window = Math.round(0.025 * sampleRate)
+      const ratio = rms(pcm.subarray(head, head + window)) / rms(pcm.subarray(-window))
+      expect(ratio).toBeGreaterThan(0.9)
+      expect(ratio).toBeLessThan(1.13)
+    }
   })
 })

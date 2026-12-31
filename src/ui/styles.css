@@ -158,8 +158,8 @@ main { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .live-pitch-canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .live-pitch-canvas > canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .canvas-controls {
-  position: absolute; z-index: 3; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 3px;
-  inset: 2px 4px auto; pointer-events: none;
+  position: absolute; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px;
+  inset: 3px 6px auto; pointer-events: none;
 }
 .canvas-controls > * { pointer-events: auto; }
 .pills { display: flex; align-items: center; gap: 0; }
@@ -329,25 +329,25 @@ button.studio-pill.stop-pill::before {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   box-shadow: 0 3px 14px #36163322; backdrop-filter: blur(6px);
 }
-.capture-controls { margin-inline-start: auto; display: flex; align-items: center; gap: 3px; }
+.capture-controls { position: relative; flex: none; margin-inline-start: auto; display: flex; align-items: center; gap: 3px; }
 .output-mode-pill { width: 44px; padding-inline: 0; }
 .import-pill { gap: .28rem; }
-.record-button { flex: none; width: 50px; padding: 0; }
+.record-button { flex: none; width: 52px; height: 46px; padding: 0; }
+.record-button::before { inset: 3px 6px; background: color-mix(in srgb, var(--record) 10%, var(--surface)); }
+.canvas-controls .import-pill::before { inset: 4px 2px; }
+.canvas-controls > :is(.piano-toggle, .trainer-pill, .snap-toggle-pill, .trace-toggle-pill, .pin-tool-pill, .clear-active-pill),
+.canvas-controls .mic-button { min-width: 44px; }
+.canvas-controls :is(.piano-toggle, .snap-toggle-pill, .trace-toggle-pill, .mic-button)::before { inset: 4px; }
 .record-button[aria-pressed="true"] { background: transparent; border-color: transparent; }
 .record-button[aria-pressed="true"]::before { border-color: var(--record); }
 .record-timer {
   position: absolute; right: 3px; top: 100%; font-size: .75rem; color: var(--text);
   background: var(--surface); border-radius: 8px; padding: 2px 4px; white-space: nowrap; pointer-events: none;
 }
-@container (max-width: 440px) {
-  .trainer-pill-label, .hold-tool-label, .lab-label, .sample-pill-label { display: none; }
-  .piano-toggle { width: 38px; min-width: 36px; padding-inline: 0; }
-  .trainer-pill, .hold-tool-pill, .lab-pill, .sample-pill { width: 36px; min-width: 34px; padding-inline: 0; }
-  .trace-toggle-pill, .snap-toggle-pill { width: 34px; min-width: 32px; }
-  .segmented-control.brush-island > button { width: 32px; min-width: 32px; }
-  .canvas-controls, .capture-controls { gap: 1px; }
-  .bpm-pill { padding-inline: .3rem; }
-  .record-button, .mic-button, .import-pill { width: 36px; min-width: 34px; padding-inline: 0; }
+@container (max-width: 520px) {
+  .trainer-pill-label, .pin-tool-label, .lab-label, .sample-pill-label { display: none; }
+  .canvas-controls :is(.trainer-pill, .pin-tool-pill) { width: 44px; padding-inline: 0; }
+  .canvas-controls :is(.trainer-pill, .pin-tool-pill)::before { inset: 4px; }
 }
 @container (max-width: 525px) {
   .import-pill-label { display: none; }
@@ -356,8 +356,8 @@ button.studio-pill.stop-pill::before {
 @container (max-width: 320px) {
   .capture-controls .output-mode-pill { display: none; }
 }
-.record-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--record); }
-.record-square { width: 12px; height: 12px; border-radius: 3px; background: var(--record); }
+.record-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--record); }
+.record-square { width: 16px; height: 16px; border-radius: 3px; background: var(--record); }
 .record-check { color: var(--accent); font-size: 1.05rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .canvas-status {
@@ -366,8 +366,8 @@ button.studio-pill.stop-pill::before {
   border-radius: 999px; color: var(--muted); background: var(--panel); font-size: .72rem; pointer-events: none;
 }
 
-.piano-bar { display: grid; gap: 0; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.piano-controls { display: flex; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -4px -2px; }
+.piano-bar { display: grid; container-type: inline-size; gap: 0; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.piano-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: clamp(3px, 1.5vw, 12px); min-width: 0; margin-block: -4px -2px; }
 .octave-picker { position: relative; flex: none; }
 .segmented-control { display: flex; align-items: center; flex: none; }
 .segmented-control::before { inset: 8px 0; }
@@ -396,7 +396,8 @@ button.studio-pill.stop-pill::before {
 .octave-popover .octave-span-toggle { grid-column: 1 / -1; margin-top: 2px; font-size: .78rem; }
 .hold-button { flex: none; }
 .timbre-select { flex: 0 1 84px; min-width: 44px; }
-.timbre-island > button { width: clamp(32px, 8.6vw, 44px); min-width: 32px; }
+.timbre-compact { display: none; }
+.timbre-island > button { width: 44px; min-width: 44px; }
 .speaker-pill { flex: none; width: 44px; padding: 0; }
 .octave-island .step-pill { width: 34px; min-width: 34px; }
 .octave-island .current-octave { width: auto; min-width: 44px; padding-inline: 7px; }
@@ -426,18 +427,21 @@ button.studio-pill.stop-pill::before {
 }
 .chords-toggle { flex: 0 1 auto; max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
 .chord-strip {
-  display: flex; align-items: center; justify-content: space-between; gap: 1px;
-  padding-inline: 1px; margin-block: -6px 0; min-width: 0;
+  display: grid; grid-template-columns: minmax(88px, auto) repeat(7, minmax(44px, 1fr));
+  align-items: center; padding-inline: 1px; min-width: 0;
 }
-.chord-key-pill { flex: 0 1 auto; min-width: 40px; padding-inline: .45rem; font-size: .73rem; }
-.chord-mode-switch {
-  flex: 0 0 auto; gap: 2px; padding-inline: .42rem; font-size: .71rem; color: var(--muted);
+.chord-pill { gap: 3px; min-width: 44px; font-size: .75rem; padding-inline: 3px; }
+.chord-pill[data-highlighted="true"]::before { border-color: var(--accent); background: var(--lilac); }
+@container (max-width: 420px) {
+  .piano-controls { gap: 2px; }
+  .segmented-control.timbre-island { display: none; }
+  .timbre-compact { display: block; width: clamp(80px, 30cqw, 125px); }
+  .chord-strip { grid-template-columns: repeat(7, minmax(44px, 1fr)); }
+  .chord-key-select { grid-column: 1 / -1; justify-self: start; min-width: 100px; }
 }
-.chord-mode-switch span[data-current="true"] { color: var(--accent); font-weight: 750; }
-.chord-pill {
-  gap: 3px; flex: 1 1 0; min-width: 0; font-size: .71rem; padding-inline: .3rem;
+@container (max-width: 315px) {
+  .chord-strip { grid-template-columns: repeat(4, minmax(44px, 1fr)); }
 }
-.chord-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .chord-dot {
   display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none;
 }
@@ -644,7 +648,9 @@ main > .notice {
     border-inline-start: 1px solid var(--border);
   }
   .octave-popover { left: auto; right: 0; }
-  .keyboard { grid-column: 1 / -1; grid-row: 2; }
+  .studio-deck .keyboard { grid-column: 1 / -1; grid-row: 2; }
+  .studio-deck .chord-strip { grid-column: 1 / -1; grid-row: 2; }
+  .studio-deck .chord-strip + .keyboard { grid-row: 3; }
 }
 @media (max-width: 410px) {
   .brand { font-size: .8rem; gap: .15rem; }
@@ -815,25 +821,20 @@ main > .notice {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .78rem;
 }
 .clip-ab-bar {
-  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 3px;
-  overflow-x: auto; scrollbar-width: none; margin-block: -4px 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-block: -4px 0;
 }
-.clip-ab-bar::-webkit-scrollbar { display: none; }
-.clip-ab-control > button, .clip-touch-control > button {
-  width: auto; min-width: 40px; padding-inline: .52rem; font-size: .73rem; white-space: nowrap;
+.clip-ab-control > button {
+  width: auto; min-width: 44px; padding-inline: .56rem; font-size: .75rem; white-space: nowrap;
+}
+.clip-audition-hint { color: var(--muted); font-size: .73rem; }
+@container clip (max-width: 540px) {
+  .clip-audition-hint { flex-basis: 100%; }
 }
 .clip-metadata .clip-keys { max-width: 100%; }
 .clip-tempo {
   padding: 3px 7px; border-radius: 10px; white-space: nowrap; color: var(--text);
   background: var(--lilac); font-weight: 650; font-size: .72rem; font-variant-numeric: tabular-nums;
 }
-.clip-analysis-mode { flex: none; padding-inline: .52rem; font-size: .73rem; }
-.clip-analysis-mode, .clip-pitch-fit { min-width: 44px; min-height: 44px; }
-.clip-analysis-mode[aria-busy="true"] { border-color: var(--accent); }
-.clip-canvas .clip-pitch-fit {
-  position: absolute; left: 48px; bottom: 17px; padding-inline: 8px; background: transparent;
-}
-.clip-canvas[data-edit-bottom="true"] .clip-pitch-fit { top: 4px; bottom: auto; }
 .clip-studio .white-key[data-playing="true"] { background: var(--lilac); color: var(--text); }
 .clip-studio .black-key[data-playing="true"] { background: var(--accent); color: var(--accentText); }
 
@@ -861,7 +862,6 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 }
 .app-shell.app-zen .studio-view.piano-collapsed { padding-bottom: 0; }
 .app-shell.app-zen .pitch-canvas { border: 0; border-radius: 0; }
-.app-shell.app-zen .piano-controls, .app-shell.app-zen .chord-strip { display: none; }
 .app-shell.app-zen .keyboard { border-radius: 0; }
 .zen-left-controls {
   position: absolute; z-index: 4;
@@ -870,7 +870,7 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   display: flex; align-items: center;
 }
 /* Higher specificity than .segmented-control so wide & compact islands NEVER render together! */
-.segmented-control.brush-island > button { width: 32px; min-width: 32px; }
+.segmented-control.brush-island > button { width: 44px; min-width: 44px; }
 .segmented-control > button[data-group-start="true"]::after {
   border-inline-start: 1.5px solid color-mix(in srgb, var(--accent) 42%, var(--border));
 }
@@ -878,11 +878,11 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 .segmented-control.zen-brushes-wide { display: none; }
 .segmented-control.brush-island-compact,
 .segmented-control.zen-brushes-compact { display: flex; }
-@container (min-width: 680px) {
+@container (min-width: 800px) {
   .segmented-control.brush-island-wide { display: flex; }
   .segmented-control.brush-island-compact { display: none; }
 }
-@container (min-width: 600px) {
+@container (min-width: 665px) {
   .segmented-control.zen-brushes-wide { display: flex; }
   .segmented-control.zen-brushes-compact { display: none; }
 }
@@ -905,9 +905,9 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   background: color-mix(in srgb, var(--surface) 58%, transparent);
   backdrop-filter: blur(8px);
 }
-.zen-capsule > button { width: 32px; min-width: 31px; height: 44px; }
+.zen-capsule > button { width: 44px; min-width: 44px; height: 44px; }
 .zen-capsule > button::before { inset: 10px 2px; }
-.hold-tool-pill { gap: 3px; padding-inline: .48rem; font-size: .71rem; }
+.pin-tool-pill { gap: 3px; padding-inline: .48rem; font-size: .71rem; }
 .fullscreen-button, .zen-button { flex: 0 0 44px; }
 .fullscreen-button[aria-pressed="true"] {
   border-color: transparent; background: transparent; color: var(--accent);
@@ -923,10 +923,13 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
 @media (max-width: 520px) {
   .header-inner { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
   .header-inner .header-options { gap: 0; flex-wrap: nowrap; }
-  .header-inner .header-options .icon-button { width: clamp(30px, 8.2vw, 40px); min-width: 30px; }
-  .header-inner .header-language { padding: 0; font-size: .72rem; min-width: 34px; }
+  .header-inner .header-options .icon-button { width: 44px; min-width: 44px; }
+  .header-inner .header-language { padding: 0; font-size: .72rem; min-width: 44px; }
   .header-inner .brand { min-width: 0; gap: .22rem; font-size: .88rem; }
   .header-inner .brand-mark { width: 22px; height: 22px; }
+}
+@media (max-width: 450px) {
+  .header-options .header-style-option { display: none; }
 }
 @media (max-width: 380px) {
   .header-inner { padding-left: max(2px, env(safe-area-inset-left)); padding-right: max(2px, env(safe-area-inset-right)); }
@@ -971,23 +974,15 @@ html:fullscreen, html:fullscreen body { height: 100%; margin: 0; overflow: hidde
   box-shadow: 0 2px 8px #0003;
 }
 .app-shell.app-zen .live-return-pill { bottom: max(38px, calc(env(safe-area-inset-bottom) + 30px)); right: 12px; }
-.canvas-controls { flex-wrap: nowrap; gap: 2px; inset: 3px 6px auto; }
-.canvas-controls .trainer-pill { min-width: 44px; }
-.canvas-controls .capture-controls { gap: 2px; }
-@container (max-width: 440px) {
-  .canvas-controls { gap: 0; inset: 3px 5px auto; }
-  .canvas-controls .capture-controls { gap: 0; }
-  .canvas-controls .piano-toggle { width: 30px; min-width: 29px; padding-inline: 0; }
-  .canvas-controls .trainer-pill { width: 28px; min-width: 28px; padding-inline: 0; }
-  .canvas-controls .hold-tool-pill { width: 28px; min-width: 28px; padding-inline: 0; }
-  .canvas-controls .snap-toggle-pill,
-  .canvas-controls .trace-toggle-pill { width: 28px; min-width: 28px; padding-inline: 0; }
-  .canvas-controls .segmented-control.brush-island > button { width: 28px; min-width: 28px; }
-  .canvas-controls .clear-active-pill { width: auto; min-width: 28px; padding-inline: .34rem; font-size: .7rem; }
-  .canvas-controls .mic-button,
-  .canvas-controls .import-pill,
-  .canvas-controls .record-button { width: 29px; min-width: 28px; padding-inline: 0; }
-  .zen-capsule > button { width: 30px; min-width: 30px; }
+@container (max-width: 545px) {
+  .analysis-overlay { top: 96px; }
+}
+@container (max-width: 450px) {
+  .zen-corner-controls { top: max(59px, calc(env(safe-area-inset-top) + 55px)); }
+}
+.oud-guides {
+  position: absolute; z-index: 3; left: 6px;
+  bottom: max(25px, calc(env(safe-area-inset-bottom) + 20px));
 }
 .palette-popover { left: auto; right: -40px; max-height: 72dvh; overflow: auto; }
 @container (max-width: 330px) { .canvas-controls .trainer-pill-label { display:none; } .canvas-controls .trainer-pill svg { display:block; } }

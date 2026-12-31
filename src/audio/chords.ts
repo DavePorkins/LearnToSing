@@ -5,9 +5,9 @@ export type KeyMode = 'major' | 'minor'
 
 export interface DiatonicChord {
   roman: string
-  role: 'tonic' | 'subdominant' | 'dominant' | 'relative'
+  role: 'tonic' | 'subdominant' | 'dominant' | 'relative' | 'other'
   rootPc: number
-  quality: 'major' | 'minor'
+  quality: 'major' | 'minor' | 'diminished'
   pitchClasses: readonly [number, number, number]
   colorSlot: 0 | 1 | 2 | 3
 }
@@ -53,32 +53,34 @@ const intervalNames: Record<number, { de: string; en: string }> = {
   11: { de: 'Gr. Septime', en: 'Major 7th' },
 }
 
-/** Return the 3 primary chords (I, IV, V) plus the relative parallel (vi / III) for a key. */
+const scales = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+} as const
+const degrees = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'] as const
+const colors = [0, 1, 3, 1, 2, 3, 2] as const
+
+/** Stack diatonic thirds on each of the seven degrees (major or natural minor). */
 export function diatonicChords(rootMidi: number, mode: KeyMode): DiatonicChord[] {
-  const r = pc(rootMidi)
-  const triad = (root: number, minor: boolean): readonly [number, number, number] => [
-    root % 12, (root + (minor ? 3 : 4)) % 12, (root + 7) % 12,
-  ]
-  if (mode === 'major') {
-    return [
-      { roman: 'I', role: 'tonic', rootPc: r, quality: 'major', pitchClasses: triad(r, false), colorSlot: 0 },
-      { roman: 'IV', role: 'subdominant', rootPc: (r + 5) % 12, quality: 'major', pitchClasses: triad(r + 5, false), colorSlot: 1 },
-      { roman: 'V', role: 'dominant', rootPc: (r + 7) % 12, quality: 'major', pitchClasses: triad(r + 7, false), colorSlot: 2 },
-      { roman: 'vi', role: 'relative', rootPc: (r + 9) % 12, quality: 'minor', pitchClasses: triad(r + 9, true), colorSlot: 3 },
-    ]
-  }
-  return [
-    { roman: 'i', role: 'tonic', rootPc: r, quality: 'minor', pitchClasses: triad(r, true), colorSlot: 0 },
-    { roman: 'iv', role: 'subdominant', rootPc: (r + 5) % 12, quality: 'minor', pitchClasses: triad(r + 5, true), colorSlot: 1 },
-    { roman: 'v', role: 'dominant', rootPc: (r + 7) % 12, quality: 'minor', pitchClasses: triad(r + 7, true), colorSlot: 2 },
-    { roman: 'III', role: 'relative', rootPc: (r + 3) % 12, quality: 'major', pitchClasses: triad(r + 3, false), colorSlot: 3 },
-  ]
+  const scale = scales[mode]
+  const root = pc(rootMidi)
+  const pitchAt = (index: number) => (root + scale[index % 7]) % 12
+  return scale.map((_, index) => {
+    const pitchClasses = [pitchAt(index), pitchAt(index + 2), pitchAt(index + 4)] as const
+    const [rootPc, third, fifth] = pitchClasses
+    const quality = pc(fifth - rootPc) === 6 ? 'diminished' : pc(third - rootPc) === 3 ? 'minor' : 'major'
+    const degree = degrees[index]
+    const roman = quality === 'major' ? degree : degree.toLowerCase() + (quality === 'diminished' ? '°' : '')
+    const role = index === 0 ? 'tonic' : index === 3 ? 'subdominant' : index === 4 ? 'dominant'
+      : index === (mode === 'major' ? 5 : 2) ? 'relative' : 'other'
+    return { roman, role, rootPc, quality, pitchClasses, colorSlot: colors[index] }
+  })
 }
 
 export function formatChordLabel(chord: Pick<DiatonicChord, 'rootPc' | 'quality'>, notation: Notation, language: 'de' | 'en') {
   const root = formatPitchClass(60 + chord.rootPc, notation)
   void language
-  return root + (chord.quality === 'major' ? '' : 'm')
+  return root + (chord.quality === 'diminished' ? '°' : chord.quality === 'minor' ? 'm' : '')
 }
 
 /** Identify a live interval (2 notes) or chord (3+ notes), including inversions. */
