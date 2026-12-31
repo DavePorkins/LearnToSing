@@ -168,3 +168,10 @@
 - Die Akkordpads spielen alle sieben Dreiklänge aus zwölf Dur- und zwölf natürlichen Molltonarten. Die Tonartauswahl erscheint mit der Akkordleiste am Klavier.
 - Pin im Spektrum und Halten an der Tastatur sind unabhängig. Langes Antippen im Live-Sampler spielt eine temporäre Schleife. Eine Auswahlbox entsteht durch Ziehen. Im immersiven Spektrum zeigen kontrastreiche Linien den Wiedergabepunkt.
 - Clip-Studio startet automatisch mit polyphoner Analyse, sobald deren Ergebnis vorliegt. Original, Mix und Klavier regeln die Wiedergabe. Im Klaviermodus bleibt der gesamte Originalpfad stumm. Spektrumausschnitte und Klaviertöne lassen sich durch Tippen oder Halten vorhören.
+
+### Live-Studio und Clip-Analyse (v2.53)
+
+- Studio, Vollbild und Clip-Analyse zeigen direkte Instrumenten-Icons in einzeiligen Leisten. Auf schmalen Displays sind die Leisten horizontal wischbar. Aufnahme und Import bleiben im Live-Studio sichtbar.
+- Klaviertöne klingen beim Halten mit der Originalaufnahme aus. Akkordpads nutzen denselben Grundton und Dur/Moll-Modus wie das Tonleitertraining. Mit Halten können mehrere Akkorde aktiviert werden, wobei gemeinsame Töne einmal erklingen.
+- Die Oud verwendet zwei leicht gegeneinander verstimmte Karplus-Strong-Saiten mit Plektrum-Position und Korpusresonanzen. Vierteltonlinien erscheinen beim Hineinzoomen automatisch. Das Streicherpad verwendet sanftere Obertöne und leichte Chorusstimmung.
+- Horizontales Wischen in der Clip-Analyse spielt vollbandige Stereoausschnitte bei Originaltonhöhe und normalisiert wie die Wiedergabe. Tippen und Halten wählen weiterhin einen Frequenzausschnitt.

@@ -6,6 +6,7 @@ import type { PlaybackSettings } from '../audio/clipPlayer'
 import { ClipTranscriptionPlayer } from '../audio/clipTranscriptionPlayer'
 import type { ClipAudioSource } from '../audio/clipTranscriptionPlayer'
 import type { ReferenceSynth } from '../audio/synth'
+import { InstrumentButtons } from './CanvasControls'
 import { ClipCanvas } from './ClipCanvas'
 import { MicrotonalKeyboard } from './MicrotonalKeyboard'
 import { PianoBar } from './PianoBar'
@@ -252,14 +253,14 @@ function ClipTransport({ studio, session, blocked, result, notes, span, zoom }: 
     if (player.playing) play(time)
   }
 
-  function scrub(time: number, velocity: number, bandMidi?: number) {
+  function scrub(time: number, velocity: number) {
     if (blocked || document.hidden) return
     try {
       if (session.context.state === 'suspended') void engine.resumeFromGesture().catch(() => setFailed(true))
       playRequest.current++
       stopAudition()
       transcription.stop(synthRef.current)
-      player.scrub(time, velocity, bandMidi)
+      player.scrub(time, velocity)
       setPlaying(false)
       setPosition(time)
     } catch {
@@ -330,7 +331,10 @@ function ClipTransport({ studio, session, blocked, result, notes, span, zoom }: 
           </button>
         ))}
       </div>
-      <small id="clip-audition-hint" className="clip-audition-hint">{audioSource === 'piano' ? t.clipAuditionPiano : t.clipAuditionAudio}</small>
+      <div className="segmented-control timbre-island" role="group" aria-label={t.timbre}>
+        <InstrumentButtons studio={studio} />
+      </div>
+      <small id="clip-audition-hint" className="sr-only">{audioSource === 'piano' ? t.clipAuditionPiano : t.clipAuditionAudio}</small>
     </div>
     <ClipCanvas studio={studio} result={result} notes={notes} audition={audition} stopAudition={stopAudition}
       pianoOnly={audioSource === 'piano'} settings={settings} position={position} span={span} zoom={zoom}

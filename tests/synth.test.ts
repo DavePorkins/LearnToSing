@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ReferenceSynth, timbres } from '../src/audio/synth'
+import { PianoSampleBank } from '../src/audio/pianoSampler'
 import { midiToHz } from '../src/audio/pitchMath'
 import type { ReferenceAutomation } from '../src/audio/pitchProtocol'
 import { referenceFrequency } from '../src/audio/voiceDiscriminator'
@@ -155,8 +156,9 @@ describe('reference synth transitions', () => {
     const start = 2
     time.currentTime = start
     synth.startDrone(50)
-    const previous = nodes.createOscillator.mock.results[0].value
-    const cueOscillator = nodes.createOscillator.mock.results.length
+    const sources = timbre === 'oud' ? nodes.createBufferSource : nodes.createOscillator
+    const previous = sources.mock.results[0].value
+    const cueSource = sources.mock.results.length
     const cueGain = nodes.createGain.mock.results.length
     time.currentTime = start + 0.3
     const cueEnd = synth.playCue(55, 1.2, 'trainer')
@@ -164,7 +166,7 @@ describe('reference synth transitions', () => {
     expect(cueEnd).toBe(stopAt)
     expect(stopAt).toBeCloseTo(3.5, 6)
     expect(previous.stop.mock.lastCall![0]).toBeCloseTo(2.356, 6)
-    for (const { value } of nodes.createOscillator.mock.results.slice(cueOscillator)) {
+    for (const { value } of sources.mock.results.slice(cueSource)) {
       expect(value.start).toHaveBeenCalledWith(time.currentTime)
       expect(value.stop).toHaveBeenCalledWith(stopAt)
       expect(value.disconnect).not.toHaveBeenCalled()
@@ -364,15 +366,19 @@ describe('pad expression', () => {
     const synth = new ReferenceSynth(context)
     synth.setTimbre('oud')
     synth.noteOn(57.5, 'finger', true)
-    const first = nodes.createOscillator.mock.results[0].value
-    expect(first.frequency.value).toBeCloseTo(midiToHz(57.5))
-    expect(nodes.createBiquadFilter.mock.results.slice(1).map(({ value }) => value.frequency.value)).toEqual([215, 540])
-    expect(nodes.createGain.mock.results[2].value.gain.setTargetAtTime).toHaveBeenCalledWith(expect.closeTo(0.08, 2), 0.009, 0.46)
+    const first = nodes.createBufferSource.mock.results[0].value
+    expect(first.playbackRate.value).toBeCloseTo(2 ** (-0.5 / 12))
+    expect(nodes.createBiquadFilter.mock.results.slice(-2).map(({ value }) => value.frequency.value)).toEqual([215, 540])
+    const pcm: Float32Array = first.buffer!.getChannelData(0)
+    const power = (start: number) => pcm.subarray(start, start + 2400).reduce((sum, value) => sum + value * value, 0)
+    expect(power(200)).toBeGreaterThan(power(24000) * 10)
+    expect(power(200)).toBeGreaterThan(1)
     time.currentTime = 0.1
     synth.updateVoicePitch('finger', 58.26)
     expect(first.detune.setTargetAtTime).toHaveBeenCalledWith(expect.closeTo(76, 5), 0.1, 0.012)
     expect(synth.soundingMidi(58, 0.21)).toBeCloseTo(58.26)
-    expect(nodes.createOscillator).toHaveBeenCalledTimes(6)
+    expect(nodes.createOscillator).not.toHaveBeenCalled()
+    expect(nodes.createBufferSource).toHaveBeenCalledOnce()
   })
 
   it('changes only the chosen voice and preserves expression when changing timbre', () => {
@@ -393,6 +399,23 @@ describe('pad expression', () => {
     expect(nodes.createGain.mock.results.some(({ value }) => value.gain.value === 0.9)).toBe(true)
     synth.noteOff(60, 'pad-a')
     expect(synth.soundingMidi(60, 0.3)).toBe(67)
+  })
+
+  it('lets a held sampled piano note play through its original tail without looping', () => {
+    const { context, nodes } = fakeContext()
+    const buffer = context.createBuffer(1, 4 * nodes.sampleRate, nodes.sampleRate)
+    const pick = vi.spyOn(PianoSampleBank.prototype, 'pick').mockReturnValue({ rootMidi: 60, buffer })
+    try {
+      const synth = new ReferenceSynth(context)
+      synth.noteOn(60, 'held-piano', true)
+      const voice = nodes.createBufferSource.mock.results[0].value
+      expect(voice.buffer).toBe(buffer)
+      expect(voice.loop).toBe(false)
+      expect(synth.soundingMidi(60, 3.9)).toBe(60)
+      expect(synth.soundingMidi(60, 4)).toBeUndefined()
+    } finally {
+      pick.mockRestore()
+    }
   })
 
   it('keeps warmPiano volume and overtones steady while held or droned and fades cleanly on release', () => {

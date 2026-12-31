@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'rea
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { formatMicrotonalNote, microtonalOctaveKeys, nearestTuningStep, tuningStepsInRange } from '../audio/microtonal'
 import { midiToHz } from '../audio/pitchMath'
-import { timbres } from '../audio/synth'
 import type { ReferenceSynth } from '../audio/synth'
 import { maxPianoOctave, minPianoOctave, pianoNoteInOctave, revealPianoTarget } from './pianoRange'
 import type { Studio } from './useStudio'
@@ -243,15 +242,6 @@ export function MicrotonalKeyboard({
       </div>
       <button type="button" className="studio-pill hold-button" aria-label={t.holdNote} aria-pressed={hold}
         disabled={blocked} onClick={onToggleHold}>{t.holdShort}</button>
-      <div className="studio-select timbre-select">
-        <select aria-label={t.timbre} value={settings.timbre} disabled={blocked}
-          onChange={event => {
-            studio.updateSettings({ timbre: event.currentTarget.value as typeof settings.timbre })
-            event.currentTarget.blur()
-          }}>
-          {timbres.map(value => <option value={value} key={value}>{t.instruments[value]}</option>)}
-        </select>
-      </div>
       <button type="button" className="studio-pill speaker-pill" aria-pressed={settings.referenceMuted} disabled={blocked}
         aria-label={settings.referenceMuted ? t.unmuteReference : t.muteReference}
         title={settings.referenceMuted ? t.unmuteReference : t.muteReference}

@@ -7,7 +7,7 @@ import type { Timbre } from './synth'
  */
 const rich: Record<Timbre, readonly number[]> = {
   warmPiano: [1, .22, .055, .014, .004, 0],
-  softPad: [1, .06, .11, .018, .006, 0],
+  softPad: [0.74, 0.31, 0.23, .18, .07, .018],
   organ: [1, .44, .28, .18, .08, .03],
   sine: [1, 0, 0, 0, 0, 0],
   oud: [1, .51, .28, .21, .1, .05],
@@ -16,7 +16,7 @@ const rich: Record<Timbre, readonly number[]> = {
 // Exact integer harmonic ratios eliminate single-note beating ("Wummern").
 export const padPartialMultipliers: Record<Timbre, readonly number[]> = {
   warmPiano: [1, 2, 3, 4, 5, 6],
-  softPad: [1, 2, 3, 4, 5, 6],
+  softPad: [1, 2 ** (-3.5 / 1200), 2 ** (3.5 / 1200), 2, 3, 4],
   organ: [1, 2, 3, 4, 6, 8],
   sine: [1, 2, 3, 4, 5, 6],
   oud: [1, 2, 3, 4, 5, 6],

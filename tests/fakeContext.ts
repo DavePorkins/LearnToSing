@@ -18,6 +18,15 @@ export function fakeContext(nativeHold = true) {
     createDynamicsCompressor: () => ({
       ...node(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
     }),
+    sampleRate: 24000,
+    createBuffer: vi.fn((channels: number, length: number, rate: number) => {
+      const pcm = Array.from({ length: channels }, () => new Float32Array(length))
+      return { duration: length / rate, getChannelData: (channel: number) => pcm[channel] }
+    }),
+    createBufferSource: vi.fn(() => ({
+      ...node(), buffer: undefined as AudioBuffer | undefined, loop: false,
+      playbackRate: param(), detune: param(), start: vi.fn(), stop: vi.fn(),
+    })),
     createOscillator: vi.fn(() => ({
       ...node(), frequency: param(), detune: param(), start: vi.fn(), stop: vi.fn(), setPeriodicWave: vi.fn(),
     })),

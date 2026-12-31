@@ -1,3 +1,4 @@
+import { renderOudString } from './oud'
 import { midiToHz } from './pitchMath'
 import { normalizeMorph, padFilterProfile, padHarmonicLevels, padPartialMultipliers } from './padTimbre'
 import { PianoSampleBank } from './pianoSampler'
@@ -49,13 +50,13 @@ function studioOwner(channel: ReferenceChannel): StudioOwner {
 
 const harmonics = {
   sine: [1],
-  softPad: [0.56, 0.34, 0.34, 0.11],
+  softPad: [0.62, 0.31, 0.26, 0.055],
   warmPiano: [0.84, 0.28, 0.09, 0.025],
   organ: [0.62, 0.26, 0.20],
   oud: [0.67, 0.34, 0.19, 0.14, 0.07, 0.035],
 } satisfies Record<Timbre, number[]>
 
-const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56, oud: 0.57 } satisfies Record<Timbre, number>
+const voiceLevels = { sine: 0.64, warmPiano: 0.66, softPad: 0.62, organ: 0.56, oud: 0.92 } satisfies Record<Timbre, number>
 const masterGain = 1.08
 const volumeSmoothing = 0.015
 const minRamp = 0.025
@@ -126,6 +127,7 @@ export class ReferenceSynth {
   private readonly hallSend?: GainNode
   private readonly pianoBank: PianoSampleBank
   private readonly bassHarmonics: PeriodicWave
+  private readonly oudBuffers = new Map<number, AudioBuffer>()
   private readonly padWave: PeriodicWave
   private readonly organWave: PeriodicWave
   private readonly voices = new Map<string, PressedVoice>()
@@ -151,7 +153,7 @@ export class ReferenceSynth {
       new Float32Array([0, 0, 0.52, 0.41, 0.06, 0.01]), { disableNormalization: true })
     // Warm velvety cello/choir pad waveform (silky harmonic rolloff — zero harsh sawtooth buzz!).
     this.padWave = context.createPeriodicWave(new Float32Array(9),
-      new Float32Array([0, 1.0, 0.42, 0.22, 0.12, 0.065, 0.035, 0.018, 0.008]))
+      new Float32Array([0, 1, 0.27, 0.18, 0.09, 0.04, 0.018, 0.009, 0.004]))
     // Noble cathedral pipe-organ drawbars (warm 8'/4'/2 2/3'/2' principal & flute blend, no shrill screech).
     this.organWave = context.createPeriodicWave(new Float32Array(9),
       new Float32Array([0, 0.85, 0.52, 0.28, 0.30, 0.09, 0.11, 0.015, 0.07]))
@@ -337,13 +339,14 @@ export class ReferenceSynth {
   }
 
   /** Transpose sustained notes without retriggering them. Pressed key IDs stay the same. */
-  shiftHeldOctave(deltaSemitones: number) {
+  shiftHeldOctave(deltaSemitones: number, ids?: ReadonlySet<string>) {
     if (!Number.isFinite(deltaSemitones) || deltaSemitones === 0) return
-    for (const pressed of this.voices.values()) {
+    for (const [id, pressed] of this.voices) {
+      if (ids && !ids.has(id)) continue
       pressed.voice = this.retargetPitch(pressed.voice, pressed.voice.midi + deltaSemitones, pressed.sustained, 0.04)
     }
     const drone = this.drone
-    if (drone && drone.channel !== 'trainer' && drone.releaseAt === undefined) {
+    if (!ids && drone && drone.channel !== 'trainer' && drone.releaseAt === undefined) {
       drone.voice = this.retargetPitch(drone.voice, drone.voice.midi + deltaSemitones, true, 0.04)
     }
   }
@@ -393,24 +396,18 @@ export class ReferenceSynth {
   }
 
   private createSampledPianoVoice(
-    midi: number, sustained: boolean, level: number, morph?: number, attackSec = 0.009,
+    midi: number, level: number, morph?: number, attackSec = 0.009,
   ): Voice | undefined {
     if (typeof this.context.createBufferSource !== 'function') return undefined
     const sample = this.pianoBank.pick(midi)
     if (!sample) return undefined
     const now = this.context.currentTime
     const referenceId = ++this.nextReferenceId
-    const useLoop = sustained && Boolean(sample.sustainBuffer)
-    const buffer = useLoop ? sample.sustainBuffer! : sample.buffer
+    const buffer = sample.buffer
     const source = this.context.createBufferSource()
     source.buffer = buffer
     const baseRate = 2 ** ((midi - sample.rootMidi) / 12)
     source.playbackRate.value = baseRate
-    if (useLoop) {
-      source.loop = true
-      source.loopStart = sample.loopStartSec ?? 0
-      source.loopEnd = buffer.duration
-    }
     const envelope = this.context.createGain()
     // Gentle register balance for real grand piano samples: lift warm bass below C3 (+3 dB) for phone speakers
     // and gently tame piercing extremes above C6 (-2.5 dB).
@@ -428,7 +425,7 @@ export class ReferenceSynth {
     if (this.reverbSend) expression.connect(this.reverbSend)
     source.start(now)
 
-    let stopAt = useLoop ? Infinity : now + buffer.duration / baseRate
+    let stopAt = now + buffer.duration / baseRate
     let releaseAt = Infinity
     let releaseLevel = 1
     const voice: Voice = {
@@ -482,12 +479,32 @@ export class ReferenceSynth {
     return voice
   }
 
+  private createOudSource(midi: number) {
+    const root = Math.max(24, Math.min(96, Math.round(midi)))
+    let buffer = this.oudBuffers.get(root)
+    if (!buffer) {
+      const rate = this.context.sampleRate
+      const samples = renderOudString(root, rate)
+      buffer = this.context.createBuffer(1, samples.length, rate)
+      buffer.getChannelData(0).set(samples)
+      if (this.oudBuffers.size >= 12) {
+        const oldest = this.oudBuffers.keys().next()
+        if (!oldest.done) this.oudBuffers.delete(oldest.value)
+      }
+      this.oudBuffers.set(root, buffer)
+    }
+    const source = this.context.createBufferSource()
+    source.buffer = buffer
+    source.playbackRate.value = 2 ** ((midi - root) / 12)
+    return source
+  }
+
   private createVoice(midi: number, timbre: Timbre, sustained = false, attack?: number, activeSustain = false, level = 1, morph?: number): Voice {
     if (timbre === 'warmPiano') midi = Math.round(midi)
-    const oud = timbre === 'oud' && !activeSustain
+    const oud = timbre === 'oud' && !activeSustain && typeof this.context.createBufferSource === 'function'
     // Use real Yamaha C5 Salamander Grand Piano recordings whenever loaded & not in active speaker probe mode!
     if (timbre === 'warmPiano' && !activeSustain) {
-      const sampled = this.createSampledPianoVoice(midi, sustained, level, morph, attack)
+      const sampled = this.createSampledPianoVoice(midi, level, morph, attack)
       if (sampled) return sampled
     }
     const now = this.context.currentTime
@@ -498,7 +515,7 @@ export class ReferenceSynth {
     let motionValue = 0
     const attackTime = attack ?? (isPad
       ? (timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : 0.022)
-      : activeSustain ? 0.04 : oud ? 0.009 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
+      : activeSustain ? 0.04 : oud ? 0.003 : timbre === 'softPad' ? 0.24 : timbre === 'organ' ? 0.018 : timbre === 'warmPiano' ? 0.010 : minRamp)
     const amplitude = isPad ? voiceLevels[timbre] * 0.82 : activeSustain ? 0.48 : voiceLevels[timbre]
     const piano = !isPad && !activeSustain && timbre === 'warmPiano'
     const pianoDecay = piano && !sustained
@@ -519,7 +536,6 @@ export class ReferenceSynth {
     } else {
       envelope.gain.linearRampToValueAtTime(amplitude, now + attackTime)
       if (pianoDecay) envelope.gain.exponentialRampToValueAtTime(0.018, now + attackTime + 1.65)
-      if (oud) envelope.gain.setTargetAtTime(sustained ? amplitude * 0.14 : 0, now + attackTime, 0.46)
     }
     const padProfile = isPad ? padFilterProfile(midi, morphValue!, motionValue, timbre) : undefined
     const filter = isPad
@@ -538,10 +554,10 @@ export class ReferenceSynth {
       body.type = wood.type = 'peaking'
       body.frequency.value = 215
       body.Q.value = 1.15
-      body.gain.value = 3.5
+      body.gain.value = 4.5
       wood.frequency.value = 540
       wood.Q.value = 1.6
-      wood.gain.value = 3
+      wood.gain.value = 3.3
       body.connect(wood).connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -565,14 +581,14 @@ export class ReferenceSynth {
     const evenBus = activeSustain ? this.context.createGain() : undefined
     oddBus?.connect(envelope)
     evenBus?.connect(envelope)
-    const spectrum = isPad ? padHarmonicLevels(midi, morphValue!, timbre) : activeSustain ? [0.78, 0.30, 0.11, 0.04] : harmonics[timbre]
+    const spectrum = oud ? [] : isPad ? padHarmonicLevels(midi, morphValue!, timbre) : activeSustain ? [0.78, 0.30, 0.11, 0.04] : harmonics[timbre]
     const padMults = isPad ? padPartialMultipliers[timbre] : undefined
     const partials = spectrum.map((amplitude, i) => {
       const oscillator = this.context.createOscillator()
       const gain = this.context.createGain()
       if (!isPad && !activeSustain && timbre === 'softPad') {
         // Silky warm string/choir chorus: center + gentle ±5.0 ct warmth + soft airy octave shimmer.
-        const ratios = [1, 2 ** (-5.0 / 1200), 2 ** (5.0 / 1200), 2 * (2 ** (2.5 / 1200))]
+        const ratios = [1, 2 ** (-3.5 / 1200), 2 ** (3.5 / 1200), 2 * (2 ** (2.5 / 1200))]
         oscillator.frequency.value = frequency * (ratios[i] ?? (i + 1))
         if (i < 3) oscillator.setPeriodicWave(this.padWave)
       } else if (!isPad && !activeSustain && timbre === 'organ') {
@@ -593,7 +609,6 @@ export class ReferenceSynth {
       } else {
         gain.gain.value = amplitude
         if (pianoDecay && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now, 0.22 / i)
-        if (oud && i > 0) gain.gain.setTargetAtTime(amplitude * 0.22, now + attackTime, 0.19 / Math.sqrt(i))
       }
       oscillator.connect(gain).connect((i % 2 ? evenBus : oddBus) ?? filter ?? body ?? envelope)
       return { oscillator, gain }
@@ -620,6 +635,12 @@ export class ReferenceSynth {
       oscillator.detune.setValueAtTime(0, now)
       oscillator.start(now)
     }
+    const pluck = oud ? this.createOudSource(midi) : undefined
+    if (pluck) {
+      pluck.connect(body ?? envelope)
+      pluck.start(now)
+    }
+    const sources = pluck ? [pluck] : oscillators
     let stopAt = Infinity
     let releaseAt = Infinity
     let releaseLevel = 1
@@ -717,7 +738,7 @@ export class ReferenceSynth {
         if (bassMix) retarget(bassMix.gain, bassFrom, bassTarget, true)
         retarget(registerGain.gain, registerFrom, registerTarget, true)
         if (filter && !isPad) retarget(filter.frequency, cutoffFrom, cutoffTarget, true)
-        for (const oscillator of oscillators) retarget(oscillator.detune, glideFrom, glideTarget, false)
+        for (const source of sources) retarget(source.detune, glideFrom, glideTarget, false)
         voice.reportReference()
       },
       release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.78 : timbre === 'organ' ? 0.18 : timbreFade) => {
@@ -731,12 +752,16 @@ export class ReferenceSynth {
         releaseAt = at
         stopAt = end + stopPadding
         releaseGate.gain.linearRampToValueAtTime(0, end)
-        for (const oscillator of oscillators) oscillator.stop(stopAt)
+        for (const source of sources) source.stop(stopAt)
         voice.reportReference()
       },
     }
-    partials[0].oscillator.onended = () => {
-      for (const oscillator of oscillators) oscillator.disconnect()
+    sources[0].onended = () => {
+      if (pluck && stopAt > this.context.currentTime) {
+        stopAt = this.context.currentTime
+        voice.reportReference()
+      }
+      for (const source of sources) source.disconnect()
       for (const { gain } of partials) gain.disconnect()
       bassMix?.disconnect()
       oddBus?.disconnect()

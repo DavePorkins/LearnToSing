@@ -201,7 +201,7 @@ export function ScaleSelect({ studio, value, onChange, allowOff = true, rootMidi
   </select>
 }
 
-export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnType<typeof useTrainer> }) {
+export function Trainer({ studio, trainer, sharedKey }: { studio: Studio; trainer: ReturnType<typeof useTrainer>; sharedKey?: boolean }) {
   const { t, pitchClass, note } = studio.copy
   const { config, target } = trainer
   const running = target !== undefined
@@ -228,7 +228,7 @@ export function Trainer({ studio, trainer }: { studio: Studio; trainer: ReturnTy
             {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
           </select>
         </div>
-        {config.mode === 'tonleiter' && <div className="segmented-control trainer-scales" role="group"
+        {config.mode === 'tonleiter' && !sharedKey && <div className="segmented-control trainer-scales" role="group"
           aria-label={t.scale + ' · ' + pitchClass(config.rootMidi)}>
           {scaleKinds.filter(kind => kind !== 'off').map(kind => <button key={kind} type="button"
             title={t.scales[kind]} aria-pressed={kind === config.scale} onClick={() => trainer.setScale(kind)}>

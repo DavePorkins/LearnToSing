@@ -45,7 +45,7 @@ interface Props {
   position: number
   span: number
   zoom: (seconds: number) => void
-  scrub: (time: number, velocity: number, bandMidi?: number) => void
+  scrub: (time: number, velocity: number) => void
   endScrub: (time: number) => void
   seek: (time: number) => void
   audition: (startSec: number, endSec: number, midi: number, held: boolean) => void
@@ -332,11 +332,7 @@ export function ClipCanvas({ studio, result, notes, position, span, settings, pi
       const velocity = (time - drag.lastPosition) * 1000 / Math.max(1, event.timeStamp - drag.lastTime)
       drag.lastTime = event.timeStamp
       drag.lastPosition = time
-      const rect = event.currentTarget.getBoundingClientRect()
-      const brushMidi = !pianoOnly
-        ? clamp(range.high - (point.y - rect.top - 12) / step, clipLowMidi, clipHighMidi)
-        : undefined
-      scrub(time, velocity, brushMidi)
+      scrub(time, velocity)
     }
   }
 

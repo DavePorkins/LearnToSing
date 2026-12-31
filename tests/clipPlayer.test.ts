@@ -44,11 +44,14 @@ describe('pitch-true vocal-freeze scrub preview', () => {
     expect(first.buffer.numberOfChannels).toBe(2)
     expect(first.buffer.duration).toBeCloseTo(0.16)
     expect(first.playbackRate.value).toBe(1)
-    // Hann window tapers smoothly to 0 at both edges and peaks at 0.55 in the middle.
+    // Hann window tapers smoothly to 0 at both edges and preserves the original amplitude in the middle.
     const mid = Math.floor(first.buffer.length / 2)
     expect(Math.abs(first.buffer.getChannelData(0)[0])).toBeLessThan(1e-6)
     expect(Math.abs(first.buffer.getChannelData(0).at(-1)!)).toBeLessThan(1e-6)
-    expect(first.buffer.getChannelData(0)[mid]).toBeCloseTo(input[Math.round(0.5 * rate - first.buffer.length / 2) + mid] * 0.55, 3)
+    const center = Math.round(0.5 * rate - first.buffer.length / 2) + mid
+    const peakOffset = 14
+    expect(Math.abs(input[center + peakOffset])).toBeGreaterThan(0.1)
+    expect(first.buffer.getChannelData(0)[mid + peakOffset]).toBeCloseTo(input[center + peakOffset], 3)
     expect(envelope.linearRampToValueAtTime).toHaveBeenCalledWith(1, 0.008)
     context.currentTime = 0.05
     player.scrub(0.75, 4)
@@ -186,7 +189,7 @@ describe('clip playback in original time coordinates', () => {
     player.play(1, { ...forward, reverse: true })
     expect(context.createGain.mock.results[2].value.connect).toHaveBeenCalledWith(bus)
     expect(player.position).toBeCloseTo(1)
-    player.scrub(1.6, 2, 62)
+    player.scrub(1.6, 2)
     player.auditionSegment(1, 2, 62, true)
     expect(context.createBufferSource).toHaveBeenCalledTimes(2)
     player.endScrub(1.6, forward)

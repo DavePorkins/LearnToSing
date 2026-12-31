@@ -52,7 +52,6 @@ export class ClipPlayer {
   private voice?: Voice
   private drag?: { resume: boolean; lastGrain: number; lastPos: number }
   private readonly grains = new Set<Envelope>()
-  private scrubFilter?: BiquadFilterNode
   private originalBus?: GainNode
   private audition?: Envelope
   private readonly makeupGain: number
@@ -270,8 +269,8 @@ export class ClipPlayer {
     }
   }
 
-  /** Silky 50% overlap-add Hann vocal-freeze scrub preview with optional bandpass Brush spotlight (`bandMidi`). */
-  scrub(position: number, velocity: number, bandMidi?: number) {
+  /** Pitch-true, full-spectrum scrub preview with 50% Hann overlap. */
+  scrub(position: number, velocity: number) {
     if (!this.drag) {
       const resume = this.playing
       this.pause()
@@ -293,24 +292,10 @@ export class ClipPlayer {
       this.buffer.copyFromChannel(samples, channel, start)
       for (let i = 0; i < count; i++) {
         // Raised-cosine Hann bell sums to constant amplitude at 50% overlap.
-        samples[i] *= 0.55 * 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom))
+        samples[i] *= 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom))
       }
     }
-    if (bandMidi !== undefined) {
-      const chain = this.buildSpotlightChain(bandMidi, 2.2, this.originalOutput())
-      const grain = this.start(buffer, false, 0, 1, chain.entry, chain.boost, chain.filters)
-      this.grains.add(grain)
-      return
-    }
-    if (!this.scrubFilter && typeof this.context.createBiquadFilter === 'function') {
-      const filter = this.context.createBiquadFilter()
-      filter.type = 'lowpass'
-      filter.frequency.value = 3200
-      filter.Q.value = 0.6
-      filter.connect(this.originalOutput())
-      this.scrubFilter = filter
-    }
-    const grain = this.start(buffer, false, 0, 1, this.scrubFilter ?? this.originalOutput())
+    const grain = this.start(buffer, false, 0, 1, this.originalOutput())
     this.grains.add(grain)
   }
 
@@ -335,8 +320,6 @@ export class ClipPlayer {
 
   dispose() {
     this.pause()
-    this.scrubFilter?.disconnect()
-    this.scrubFilter = undefined
     this.originalBus?.disconnect()
     this.originalBus = undefined
     this.cache.clear()

@@ -20,7 +20,7 @@ describe('continuous additive pad morph', () => {
     const pad = padHarmonicLevels(60, 1, 'softPad')
     const sine = padHarmonicLevels(60, 1, 'sine')
     expect(organ[3]).toBeGreaterThan(piano[3] * 5)
-    expect(pad[2] / pad[1]).toBeGreaterThan(piano[2] / piano[1] * 4)
+    expect(pad[1] + pad[2]).toBeGreaterThan(piano[1] + piano[2])
     expect(sine[1]).toBe(0)
   })
   it('adds audible harmonic cues to low warmPiano bass while keeping sine pure', () => {

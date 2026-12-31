@@ -64,7 +64,8 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       pianoRange={pianoOpen ? pianoRange : undefined}
       zenMode={zenMode} onExitZen={onExitZen} />
     {deckOpen && <div className="studio-deck">
-      {!zenMode && studio.trainerOpen && <Trainer studio={studio} trainer={trainer} />}
+      {!zenMode && studio.trainerOpen && <Trainer studio={studio} trainer={trainer}
+        sharedKey={pianoOpen && studio.settings.tuning === '12-edo'} />}
       {pianoOpen && (!zenMode && studio.settings.tuning !== '12-edo'
         ? <MicrotonalKeyboard octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
           detectedMidis={visible ? detectedMidis : undefined}
@@ -80,9 +81,10 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           scaleRoot={!zenMode && studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
           trainerActive={activeTarget !== undefined}
-          onRootChange={trainer.setRoot}
+          musicalKey={{ rootMidi: trainer.config.rootMidi,
+            mode: trainer.config.scale === 'minor' ? 'minor' : 'major',
+            setRoot: trainer.setRoot, setMode: trainer.setScale }}
           onRangeChange={setPianoRange}
-          onSelectSoundBrush={() => setSampleTool(undefined)}
           onChordHighlights={zenMode ? undefined : setChordHighlights}
           custom={!zenMode && studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />)}
