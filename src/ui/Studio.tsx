@@ -24,6 +24,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   const { mode, customNotes } = trainer.config
   const [octaveRequest, requestOctave] = useState<{ octave: number }>()
   const [pianoOpen, setPianoOpen] = useState(true)
+  const [keyboardControlsOpen, setKeyboardControlsOpen] = useState(false)
   const [sampleTool, setSampleTool] = useState<SampleTool | undefined>(undefined)
   const [padPin, setPadPin] = useState(false)
   const [pianoRange, setPianoRange] = useState<{ minMidi: number; maxMidi: number }>({ minMidi: 48, maxMidi: 59 })
@@ -35,10 +36,20 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
   useEffect(() => {
     if (!zenMode) return
     setPianoOpen(false)
+    setKeyboardControlsOpen(false)
     setSampleTool(undefined)
     if (studio.trainerOpen) studio.setTrainerOpen(false)
     if (target !== undefined || starting) trainer.stop()
   }, [zenMode])
+  useEffect(() => {
+    if (!keyboardControlsOpen) return
+    const hide = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setKeyboardControlsOpen(false)
+    }
+    window.addEventListener('keydown', hide)
+    return () => window.removeEventListener('keydown', hide)
+  }, [keyboardControlsOpen])
+
   if (clip) return <ClipStudio key={clip.id} studio={studio} blocked={blocked} session={clip} onLive={onLive} />
   let trainerStatus: string | undefined
   if (zenMode || studio.musicMode) trainerStatus = undefined
@@ -57,7 +68,12 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       octaveAware={studio.settings.vocalRange.octaveAware} visible={visible}
       trainer={zenMode || studio.musicMode || !studio.trainerOpen ? undefined : trainer} trainerStatus={trainerStatus}
       onDetectedMidis={setDetectedMidis} importStatus={importStatus} onImport={onImport}
-      pianoOpen={pianoOpen} onTogglePiano={() => setPianoOpen(!pianoOpen)} padBlocked={blocked}
+      pianoOpen={pianoOpen} onTogglePiano={() => {
+        setPianoOpen(!pianoOpen)
+        if (pianoOpen) setKeyboardControlsOpen(false)
+      }}
+      keyboardControlsOpen={keyboardControlsOpen} onToggleKeyboardControls={() => setKeyboardControlsOpen(open => !open)}
+      padBlocked={blocked}
       sampleTool={sampleTool} onSampleToolChange={setSampleTool}
       padPin={padPin} onTogglePadPin={() => setPadPin(value => !value)}
       chordHighlights={zenMode ? undefined : chordHighlights}
@@ -67,7 +83,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
       {!zenMode && studio.trainerOpen && <Trainer studio={studio} trainer={trainer}
         sharedKey={pianoOpen && studio.settings.tuning === '12-edo'} />}
       {pianoOpen && (!zenMode && studio.settings.tuning !== '12-edo'
-        ? <MicrotonalKeyboard octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
+        ? <MicrotonalKeyboard controlsOpen={keyboardControlsOpen} octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
           detectedMidis={visible ? detectedMidis : undefined}
           scaleRoot={studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}
@@ -76,7 +92,7 @@ export function Studio({ studio, blocked, visible, trainer, clip, onLive, import
           onRangeChange={setPianoRange}
           custom={studio.trainerOpen && mode === 'custom' && !starting && target === undefined
             ? { notes: trainer.config.customNotes, toggle: trainer.toggleNote } : undefined} />
-        : <PianoBar octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
+        : <PianoBar controlsOpen={keyboardControlsOpen} octaveRequest={octaveRequest} studio={studio} blocked={blocked || !visible} target={activeTarget}
           detectedMidis={visible && !zenMode ? detectedMidis : undefined}
           scaleRoot={!zenMode && studio.trainerOpen && mode === 'tonleiter' ? trainer.config.rootMidi : undefined}
           hold={trainer.config.sustain} onToggleHold={trainer.toggleSustain}

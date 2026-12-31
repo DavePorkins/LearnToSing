@@ -373,6 +373,8 @@ describe('pad expression', () => {
     const power = (start: number) => pcm.subarray(start, start + 2400).reduce((sum, value) => sum + value * value, 0)
     expect(power(200)).toBeGreaterThan(power(24000) * 10)
     expect(power(200)).toBeGreaterThan(1)
+    expect(power(36000)).toBeGreaterThan(power(200) * 0.004)
+    expect(Math.abs(pcm[pcm.length - 1])).toBe(0)
     time.currentTime = 0.1
     synth.updateVoicePitch('finger', 58.26)
     expect(first.detune.setTargetAtTime).toHaveBeenCalledWith(expect.closeTo(76, 5), 0.1, 0.012)

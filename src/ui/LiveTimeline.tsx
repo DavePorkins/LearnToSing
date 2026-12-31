@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { LiveReturnButton, SpectrumDisplayButtons } from './CanvasControls'
+import { TimeZoom } from './TimeZoom'
 import { historyViewport } from './spectrogram'
 import type { Studio } from './useStudio'
 
 const sliderMax = 10000
 
-export function LiveTimeline({ studio, earliest, latest, frozenEnd, onSeek, clearCount, onClear, zen, visible }: {
+export function LiveTimeline({ studio, earliest, latest, frozenEnd, onSeek, clearCount, onClear, zen, visible,
+  keyboardControlsOpen, onToggleKeyboardControls }: {
   studio: Studio; earliest: RefObject<number | undefined>; latest: RefObject<number | undefined>; frozenEnd?: number; zen: boolean; visible: boolean
+  keyboardControlsOpen: boolean; onToggleKeyboardControls?: () => void
   onSeek: (end?: number) => void; clearCount: number; onClear: () => void
 }) {
   const { t } = studio.copy
@@ -26,6 +29,11 @@ export function LiveTimeline({ studio, earliest, latest, frozenEnd, onSeek, clea
 
   return <div className="live-timeline">
     {!zen && <SpectrumDisplayButtons studio={studio} />}
+    {onToggleKeyboardControls && <button type="button" className="studio-pill keyboard-options-toggle"
+      aria-label={t.keyboardOptions} aria-expanded={keyboardControlsOpen} aria-controls="live-keyboard-controls" title={t.keyboardOptions} onClick={onToggleKeyboardControls}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round"><path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 3v6m4 0v6M6 15v6" /></svg>
+    </button>}
     {clearCount > 0 && <button type="button" className="studio-pill clear-active-pill"
       aria-label={t.clearAllLoops} title={t.clearAllLoops} onClick={onClear}>× {clearCount}</button>}
     <label className="live-timeline-slider">
@@ -41,8 +49,9 @@ export function LiveTimeline({ studio, earliest, latest, frozenEnd, onSeek, clea
           setNow(at)
           onSeek(rewind < 80 ? undefined : edge - rewind)
         }} />
-      <span className="timeline-position" aria-hidden="true">{offset < 80 ? t.timeWidthValue(studio.timeSpanSec) : '−' + t.timeWidthValue(offset / 1000)}</span>
     </label>
+    <TimeZoom seconds={studio.timeSpanSec} setSeconds={studio.setTimeSpanSec}
+      label={t.timeWidth} valueLabel={t.timeWidthValue(studio.timeSpanSec)} title={t.timeZoomHint} />
     <LiveReturnButton studio={studio} live={frozenEnd === undefined} onClick={() => onSeek()} />
   </div>
 }

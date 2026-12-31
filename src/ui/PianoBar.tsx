@@ -20,9 +20,9 @@ interface KeyPress {
 }
 
 export function PianoBar({
-  octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, onRangeChange, musicalKey, detectedMidis,
+  controlsOpen, octaveRequest, studio, blocked, offline = false, target, scaleRoot, custom, hold, onToggleHold, trainerActive, onRootChange, onChordHighlights, onRangeChange, musicalKey, detectedMidis,
 }: {
-  studio: Studio; blocked: boolean; offline?: boolean; target?: number; scaleRoot?: number
+  studio: Studio; blocked: boolean; controlsOpen?: boolean; offline?: boolean; target?: number; scaleRoot?: number
   hold: boolean; onToggleHold: () => void; trainerActive: boolean; onRootChange?: (midi: number) => void
   onChordHighlights?: (chords: readonly DiatonicChord[]) => void
   onRangeChange?: (range: { minMidi: number; maxMidi: number }) => void
@@ -476,7 +476,8 @@ export function PianoBar({
   }
 
   return <section className="piano-bar" aria-label={t.piano}>
-    <div className="piano-controls">
+    <div className={'piano-controls' + (controlsOpen === undefined ? '' : ' live-piano-controls')}
+      id={controlsOpen === undefined ? undefined : 'live-keyboard-controls'} hidden={controlsOpen === false}>
       <div className="octave-picker" ref={octavePicker}>
         <div className="octave-island segmented-control" role="group" aria-label={t.octave}>
           <button type="button" className="step-pill" aria-label={t.lowerOctave}

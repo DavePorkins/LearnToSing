@@ -553,11 +553,11 @@ export class ReferenceSynth {
     if (body && wood) {
       body.type = wood.type = 'peaking'
       body.frequency.value = 215
-      body.Q.value = 1.15
-      body.gain.value = 4.5
+      body.Q.value = 0.95
+      body.gain.value = 7
       wood.frequency.value = 540
-      wood.Q.value = 1.6
-      wood.gain.value = 3.3
+      wood.Q.value = 1.4
+      wood.gain.value = 5.2
       body.connect(wood).connect(envelope)
     }
     const releaseGate = this.context.createGain()
@@ -741,7 +741,7 @@ export class ReferenceSynth {
         for (const source of sources) retarget(source.detune, glideFrom, glideTarget, false)
         voice.reportReference()
       },
-      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.78 : timbre === 'organ' ? 0.18 : timbreFade) => {
+      release: (at = this.context.currentTime, fade = timbre === 'sine' ? minRelease : timbre === 'softPad' ? 0.78 : timbre === 'organ' ? 0.18 : oud ? 0.16 : timbreFade) => {
         const end = at + Math.max(minRelease, fade)
         if (end + stopPadding >= stopAt) return
         // The separate release gain leaves the attack and decay continuous.

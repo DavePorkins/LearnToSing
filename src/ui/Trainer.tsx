@@ -228,13 +228,19 @@ export function Trainer({ studio, trainer, sharedKey }: { studio: Studio; traine
             {trainerModes.map(mode => <option key={mode} value={mode}>{t.trainerModes[mode]}</option>)}
           </select>
         </div>
-        {config.mode === 'tonleiter' && !sharedKey && <div className="segmented-control trainer-scales" role="group"
-          aria-label={t.scale + ' · ' + pitchClass(config.rootMidi)}>
-          {scaleKinds.filter(kind => kind !== 'off').map(kind => <button key={kind} type="button"
-            title={t.scales[kind]} aria-pressed={kind === config.scale} onClick={() => trainer.setScale(kind)}>
-            {t.shortScales[kind]}
-          </button>)}
-        </div>}
+        {config.mode === 'tonleiter' && !sharedKey && <>
+          <div className="segmented-control trainer-scales" role="group"
+            aria-label={t.scale + ' · ' + pitchClass(config.rootMidi)}>
+            {scaleKinds.filter(kind => kind !== 'off').map(kind => <button key={kind} type="button"
+              title={t.scales[kind]} aria-pressed={kind === config.scale} onClick={() => trainer.setScale(kind)}>
+              {t.shortScales[kind]}
+            </button>)}
+          </div>
+          <div className="studio-select trainer-scale-select">
+            <ScaleSelect studio={studio} value={config.scale} rootMidi={config.rootMidi} allowOff={false}
+              onChange={scale => { if (scale !== 'off') trainer.setScale(scale) }} />
+          </div>
+        </>}
         {config.mode === 'spruenge' && <div className="segmented-control trainer-range" role="group" aria-label={t.vocalRange}>
           <div className="studio-select range-select">
             <select aria-label={t.rangeLow} value={config.minMidi} onChange={event => updateRange('minMidi', Number(event.currentTarget.value))}>

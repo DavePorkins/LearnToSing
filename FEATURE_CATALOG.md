@@ -189,3 +189,9 @@
 - Die Pinselmarkierung zeigt die eingestellten Filtergrenzen. Die Flanken des Filters lassen benachbarte Frequenzen abgeschwächt durch. Beim Ziehen gegen die Zeit spielt die Vorschau am früheren Zeitpunkt vorwärts. Ruht der Finger, wiederholt sich der Ausschnitt bis zum Loslassen.
 - Die Oud klingt länger aus. Die Auswahl des Instruments blendet keine Vierteltonlinien ein.
 - Pinch-Zoom blendet die Geometrie in kurzen Schritten ein. Fehlende Live-Spektrogrammspalten über höchstens 40 ms werden interpoliert. Die Analyse bleibt bei 8192 FFT-Punkten und einem 20-ms-Raster.
+
+### Mehrfingerspiel und kompakte Timeline (v2.56)
+
+- Der Live-Canvas spielt mehrere Finger als unabhängige Stimmen. Pinch zum Tonhöhen-Zoom bleibt auf den rechten Rand begrenzt. Zeitfenster und Aufnahmeverlauf werden unten über getrennte, ziehbare Elemente bedient.
+- Instrumente, Pin, Magnet und Klaviatur bleiben direkt erreichbar. Die Klaviatur blendet ihre Bedienelemente bei Bedarf als Popover ein. Aufnahme und Import sind auch im Immersive-Modus in der Kopfzeile erreichbar.
+- Die Oud hat eine längere Saitendämpfungskonstante und kräftigere Korpusresonanzen. Die Auswahl der Oud blendet keine Vierteltonlinien ein.

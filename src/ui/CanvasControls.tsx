@@ -9,12 +9,11 @@ import type { Studio } from './useStudio'
 export const bpmPresets = [40, 60, 80, 100, 120, 160, maxBpm] as const
 
 export function CanvasControls({
-  studio, toolbar, importBusy, onImport, sampleTool, onSelectSampleTool, pianoSnap, onTogglePianoSnap, onExitZen, zen = false,
+  studio, toolbar, importBusy, onImport, sampleTool, onSelectSampleTool, onExitZen, zen = false,
 }: {
   studio: Studio; toolbar: RefObject<HTMLDivElement | null>
   importBusy: boolean; onImport: (file: File) => void; zen?: boolean; onExitZen?: () => void
   sampleTool?: SampleTool; onSelectSampleTool: (tool: SampleTool) => void
-  pianoSnap: boolean; onTogglePianoSnap: () => void
 }) {
   const { t } = studio.copy
   const starting = studio.mic === 'starting'
@@ -30,12 +29,8 @@ export function CanvasControls({
         aria-pressed={sampleTool === tool} onClick={() => onSelectSampleTool(tool)}>
         <Icon size={15} />
       </button>)}
-      <button type="button" className="snap-toggle-pill" aria-pressed={pianoSnap}
-        aria-label={t.livePianoSnapToggle(pianoSnap)} title={t.livePianoSnapToggle(pianoSnap)} onClick={onTogglePianoSnap}>
-        <MagnetIcon />
-      </button>
     </div>
-    {!zen ? <div className="capture-controls">
+    <div className={"capture-controls" + (zen ? " zen-capture-controls" : "")}>
       {studio.mic !== 'on' && <button data-mic-toggle type="button" className="mic-button mic-muted" disabled={starting}
         aria-label={starting ? t.micStarting : t.unmuteMic} title={t.micOff} onClick={() => void studio.beginMic()}>
         <span className="mic-symbol" aria-hidden="true" />
@@ -53,7 +48,8 @@ export function CanvasControls({
         <span className="import-pill-label">{t.importAudio}</span>
       </button>
       <RecordButton studio={studio} disabled={importBusy} />
-    </div> : onExitZen && <div className="zen-actions zen-capsule segmented-control">
+    </div>
+    {zen && onExitZen && <div className="zen-actions zen-capsule segmented-control">
       <button type="button" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -62,27 +58,41 @@ export function CanvasControls({
   </div>
 }
 
-export function InstrumentPalette({ studio, onSelect, padPin, onTogglePadPin, pianoOpen, onTogglePiano, sampleActive, zen }: {
+export function InstrumentPalette({ studio, onSelect, padPin, onTogglePadPin, pianoSnap, onTogglePianoSnap, sampleActive, zen }: {
   studio: Studio; onSelect: () => void; padPin: boolean; onTogglePadPin?: () => void
-  pianoOpen: boolean; onTogglePiano: () => void; sampleActive: boolean; zen: boolean
+  pianoSnap: boolean; onTogglePianoSnap: () => void; sampleActive: boolean; zen: boolean
 }) {
   const { t } = studio.copy
   return <div className={'instrument-tools segmented-control' + (zen ? ' zen-capsule' : '')}
     role="group" aria-label={t.timbre}>
     <InstrumentButtons studio={studio} onSelect={onSelect} />
-    {onTogglePadPin && <button type="button" className="pin-tool-pill" aria-pressed={padPin}
+    {onTogglePadPin && <button type="button" className="pin-tool-pill instrument-divider" aria-pressed={padPin}
       disabled={sampleActive} aria-label={t.pinSpectrum} title={t.pinSpectrum} onClick={onTogglePadPin}>
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1z" />
       </svg>
     </button>}
-    <button type="button" className="piano-toggle" aria-pressed={pianoOpen} aria-expanded={pianoOpen} onClick={onTogglePiano}
-      aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}>
-      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-        <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
-      </svg>
+    <button type="button" className={onTogglePadPin ? 'snap-toggle-pill' : 'snap-toggle-pill instrument-divider'}
+      aria-pressed={pianoSnap} aria-label={t.livePianoSnapToggle(pianoSnap)}
+      title={t.livePianoSnapToggle(pianoSnap)} onClick={onTogglePianoSnap}>
+      <MagnetIcon />
     </button>
   </div>
+}
+
+export function KeyboardToggle({ studio, pianoOpen, onTogglePiano }: {
+  studio: Studio; pianoOpen: boolean; onTogglePiano: () => void
+}) {
+  const { t } = studio.copy
+  return <button type="button" className="studio-pill piano-toggle" aria-pressed={pianoOpen}
+    aria-expanded={pianoOpen} onClick={onTogglePiano}
+    aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}>
+    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 20h16" />
+      {pianoOpen ? <path d="m6 8 6 6 6-6" /> : <path d="m6 14 6-6 6 6" />}
+    </svg>
+  </button>
 }
 
 export function SpectrumDisplayButtons({ studio }: { studio: Studio }) {

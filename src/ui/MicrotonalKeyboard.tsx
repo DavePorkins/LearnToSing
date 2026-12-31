@@ -7,6 +7,7 @@ import { maxPianoOctave, minPianoOctave, pianoNoteInOctave, revealPianoTarget } 
 import type { Studio } from './useStudio'
 
 export interface MicrotonalKeyboardProps {
+  controlsOpen?: boolean
   studio: Studio
   blocked: boolean
   offline?: boolean
@@ -34,7 +35,7 @@ interface PlayedNote {
 
 const octaves = Array.from({ length: maxPianoOctave - minPianoOctave + 1 }, (_, index) => minPianoOctave + index)
 
-export function MicrotonalKeyboard({
+export function MicrotonalKeyboard({ controlsOpen,
   octaveRequest, studio, blocked, offline = false, target, scaleRoot, hold, onToggleHold, trainerActive,
   onRootChange, onRangeChange, custom, detectedMidis, ribbonReference = '24-edo',
 }: MicrotonalKeyboardProps) {
@@ -229,7 +230,8 @@ export function MicrotonalKeyboard({
     ? copy.note(shownPitch) + ' · ' + t.cents(pitchCents) + ' · ' + t.frequency(copy.number(midiToHz(shownPitch), 1)) : ''
 
   return <section className="piano-bar microtonal-bar" aria-label={ribbon ? t.tunings.ribbon : t.microtonalKeyboard}>
-    <div className="piano-controls">
+    <div className={'piano-controls' + (controlsOpen === undefined ? '' : ' live-piano-controls')}
+      id={controlsOpen === undefined ? undefined : 'live-keyboard-controls'} hidden={controlsOpen === false}>
       <div className="octave-island segmented-control microtonal-octave" role="group" aria-label={t.octave}>
         <button type="button" aria-label={t.lowerOctave}
           disabled={blocked || octave === minPianoOctave} onClick={() => changeOctave(octave - 1)}><span aria-hidden="true">‹</span></button>

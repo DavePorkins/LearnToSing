@@ -8,8 +8,8 @@ export function timeDrag(start: number, deltaX: number) {
   return clampTimeSpan(start * Math.exp(deltaX / 140))
 }
 
-export function TimeZoom({ seconds, setSeconds, label, title }: {
-  seconds: number; setSeconds: (action: SetStateAction<number>) => void; label: string; title: string
+export function TimeZoom({ seconds, setSeconds, label, valueLabel, title }: {
+  seconds: number; setSeconds: (action: SetStateAction<number>) => void; label: string; valueLabel: string; title: string
 }) {
   const drag = useRef<{ id: number; x: number; start: number; moved: boolean } | undefined>(undefined)
   function down(event: PointerEvent<HTMLButtonElement>) {
@@ -31,7 +31,7 @@ export function TimeZoom({ seconds, setSeconds, label, title }: {
     drag.current = undefined
     if (!cancelled && !state.moved) setSeconds(defaultTimeSpan)
   }
-  return <button type="button" className="studio-pill time-zoom-pill" aria-label={label + ' · ' + seconds.toFixed(1) + ' s'}
+  return <button type="button" className="studio-pill time-zoom-pill" aria-label={label + ' · ' + valueLabel}
     title={title} onPointerDown={down} onPointerMove={move}
     onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)}
     onLostPointerCapture={event => finish(event, true)}
@@ -41,5 +41,5 @@ export function TimeZoom({ seconds, setSeconds, label, title }: {
         event.preventDefault()
         setSeconds(value => timeDrag(value, event.key === 'ArrowRight' ? 18 : -18))
       }
-    }}>{seconds.toFixed(1)} s</button>
+    }}><span aria-hidden="true">↔</span>{valueLabel}</button>
 }

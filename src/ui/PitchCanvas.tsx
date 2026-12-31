@@ -11,15 +11,14 @@ import type { MusicMelodyFrame } from '../audio/musicMelody'
 import { centsBetween, isNoteInScale, midiToHz, octaveEquivalentCents, PITCH_TOLERANCE_CENTS } from '../audio/pitchMath'
 import type { ScaleKind } from '../audio/pitchMath'
 import { laserColors, themes } from './themes'
-import { CanvasControls, InstrumentPalette } from './CanvasControls'
+import { CanvasControls, InstrumentPalette, KeyboardToggle } from './CanvasControls'
 import { LiveTimeline } from './LiveTimeline'
 import { VoiceAnalysisOverlay } from './VoiceAnalysisOverlay'
 import {
-  axisLabels, clampPitchView, clampTimeSpan, followPitch, fullPitchView, guideHeight,
-  pitchRange, targetHeight, zoomPitchView,
+  axisLabels, clampPitchView, followPitch, fullPitchView, guideHeight,
+  pitchRange, targetHeight,
 } from './pitchView'
 import type { PitchView, ZoomMode } from './pitchView'
-import { useSpectrumPinch } from './spectrumPinch'
 import { historyViewport, LiveSpectrogram, maxHistorySec } from './spectrogram'
 import { usePitchRail } from './usePitchRail'
 import { SynthTrace } from './synthTrace'
@@ -60,10 +59,12 @@ class MusicHistory {
 }
 
 export function PitchCanvas({
-  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, padBlocked, sampleTool, onSampleToolChange, padPin = false, onTogglePadPin, chordHighlights, pianoRange, zenMode = false, onExitZen,
+  onOctave, studio, reference, scale, octaveAware, visible, trainer, trainerStatus, onDetectedMidis, importStatus, onImport, pianoOpen, onTogglePiano, keyboardControlsOpen, onToggleKeyboardControls, padBlocked, sampleTool, onSampleToolChange, padPin = false, onTogglePadPin, chordHighlights, pianoRange, zenMode = false, onExitZen,
 }: {
   studio: Studio
   pianoOpen: boolean
+  keyboardControlsOpen: boolean
+  onToggleKeyboardControls: () => void
   onTogglePiano: () => void
   padBlocked?: boolean
   sampleTool?: SampleTool
@@ -92,7 +93,7 @@ export function PitchCanvas({
   const canvas = useRef<HTMLCanvasElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const footer = useRef<HTMLDivElement>(null)
-  const footerHeight = useRef(88)
+  const footerHeight = useRef(44)
   const plot = useRef<LivePlot | undefined>(undefined)
   const plotTop = useRef(50)
   const spectrogram = useRef<LiveSpectrogram>(null)
@@ -232,107 +233,19 @@ export function PitchCanvas({
   }, [zenMode])
   const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave,
     zenMode ? 64 : 44, pianoOpen)
-  const pinch = useSpectrumPinch()
-  const touches = useRef(new Map<number, { x: number; y: number; pad: boolean }>())
-  const pinchStart = useRef<{ span: number; end?: number; pitch: PitchView; consumed: boolean } | undefined>(undefined)
-
-  function cancelTouchTools() {
-    sampler.cancelGesture()
-    rail.cancel()
-    pad.cancelTouches(touches.current.keys())
-  }
-
   useEffect(() => {
     if (enabled) return
-    pinch.stop()
-    cancelTouchTools()
-    touches.current.clear()
-    pinchStart.current = undefined
+    sampler.cancelGesture()
+    rail.cancel()
   }, [enabled])
-
-  function startTool(event: PointerEvent<HTMLCanvasElement>) {
-    if (pad.editPin(event)) return true
-    if (rail.down(event) || sampler.handlers.onPointerDown(event)) return false
-    pad.handlers.onPointerDown(event)
-    return !sampleMode
-  }
 
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (!enabled || event.button !== 0) return
-    if (event.pointerType !== 'touch') {
-      startTool(event)
-      return
-    }
-    const bounds = plot.current
-    if (!bounds) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top, pad: false }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    if (!touches.current.size) {
-      point.pad = startTool(event)
-      touches.current.set(event.pointerId, point)
-      return
-    }
-
-    event.preventDefault()
-    // A stationary second finger can still play a chord on the instrument pad.
-    const canPlayChord = !sampleMode && !pinchStart.current?.consumed
-      && [...touches.current.values()].every(touch => touch.pad)
-    if (canPlayChord) {
-      point.pad = true
-      pad.handlers.onPointerDown(event)
-    }
-    touches.current.set(event.pointerId, point)
-    if (touches.current.size !== 2) {
-      pinch.stop()
-      if (canPlayChord) pinchStart.current = undefined
-      return
-    }
-    const [a, b] = touches.current.values()
-    pinchStart.current = {
-      span: studio.timeSpanSec, end: frozenEndRef.current, pitch: pitchView.current,
-      consumed: !canPlayChord,
-    }
-    if (!canPlayChord) cancelTouchTools()
-    pinch.start(a, b)
+    if (pad.editPin(event) || rail.down(event) || sampler.handlers.onPointerDown(event)) return
+    pad.handlers.onPointerDown(event)
   }
 
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
-    const touch = touches.current.get(event.pointerId)
-    if (touch) {
-      const rect = event.currentTarget.getBoundingClientRect()
-      touch.x = event.clientX - rect.left
-      touch.y = event.clientY - rect.top
-      const start = pinchStart.current
-      const bounds = plot.current
-      if (start && bounds && touches.current.size === 2) {
-        const [a, b] = touches.current.values()
-        // Copy the coordinates so the next native event cannot change this frame's pair.
-        pinch.move({ ...a }, { ...b }, step => {
-          if (!start.consumed) {
-            start.consumed = true
-            cancelTouchTools()
-          }
-          if (step.axis === 'pitch') {
-            const anchor = Math.max(0, Math.min(1, (bounds.bottom - step.anchorY) / (bounds.bottom - bounds.top)))
-            adjustPitch(zoomPitchView(start.pitch, step.factor, anchor))
-          } else {
-            const span = clampTimeSpan(start.span * step.factor)
-            studio.setTimeSpanSec(span)
-            const pan = Math.sign(step.panX) * Math.max(0, Math.abs(step.panX) - 8)
-            const now = performance.now()
-            const liveEdge = studio.mic === 'on' ? now : latestMsRef.current ?? now
-            const desiredEnd = (start.end ?? liveEdge) - (pan / (bounds.tip - bounds.left)) * span * 1000
-            if (pan || frozenEndRef.current !== undefined) {
-              const { end, offset } = historyViewport(liveEdge, earliestMsRef.current, span * 1000, desiredEnd)
-              setFrozenEndMs(offset < 80 ? undefined : end)
-            }
-          }
-        })
-        return
-      }
-      if (start?.consumed) return
-    }
     if (rail.contains(event)) rail.move(event)
     else if (sampler.contains(event)) sampler.handlers.onPointerMove(event)
     else pad.handlers.onPointerMove(event)
@@ -340,10 +253,6 @@ export function PitchCanvas({
 
   function pointerEnd(event: PointerEvent<HTMLCanvasElement>) {
     const cancelled = event.type !== 'pointerup'
-    if (touches.current.delete(event.pointerId)) {
-      pinch.stop()
-      if (!touches.current.size) pinchStart.current = undefined
-    }
     if (rail.contains(event)) rail.up(event)
     else if (sampler.contains(event)) {
       if (cancelled) sampler.handlers.onPointerCancel(event)
@@ -1161,7 +1070,9 @@ export function PitchCanvas({
       width = element.clientWidth
       height = element.clientHeight
       plotTop.current = Math.max(50, (toolbar.current?.offsetHeight ?? 0) + 6)
-      footerHeight.current = footer.current?.offsetHeight ?? 88
+      const footerElement = footer.current
+      const timeline = footerElement?.querySelector('.live-timeline')
+      if (footerElement && timeline) footerHeight.current = footerElement.getBoundingClientRect().bottom - timeline.getBoundingClientRect().top
     })
     observer.observe(element)
     if (toolbar.current) observer.observe(toolbar.current)
@@ -1192,14 +1103,15 @@ export function PitchCanvas({
     {status && <p className="canvas-status" role={importStatus === 'failed' ? 'alert' : 'status'}>{status}</p>}
     <CanvasControls studio={studio} toolbar={toolbar} importBusy={importStatus === 'loading'} onImport={onImport}
       sampleTool={sampleTool} onSelectSampleTool={tool => setSampleTool(tool === sampleTool ? undefined : tool)}
-      pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
       zen={zenMode} onExitZen={onExitZen} />
     <div className={'spectrum-footer' + (zenMode ? ' spectrum-footer-zen' : '')} ref={footer}>
-      <LiveTimeline studio={studio} earliest={earliestMsRef} latest={latestMsRef} frozenEnd={frozenEndMs} onSeek={setFrozenEndMs}
-        clearCount={totalClearCount} onClear={clearAllActive} zen={zenMode} visible={visible} />
       <InstrumentPalette studio={studio} onSelect={() => setSampleTool(undefined)} padPin={padPin}
-        onTogglePadPin={onTogglePadPin} pianoOpen={pianoOpen} onTogglePiano={onTogglePiano}
+        onTogglePadPin={onTogglePadPin} pianoSnap={pianoSnap} onTogglePianoSnap={() => setPianoSnap(value => !value)}
         sampleActive={sampleMode} zen={zenMode} />
+      <KeyboardToggle studio={studio} pianoOpen={pianoOpen} onTogglePiano={onTogglePiano} />
+      <LiveTimeline studio={studio} earliest={earliestMsRef} latest={latestMsRef} frozenEnd={frozenEndMs} onSeek={setFrozenEndMs}
+        clearCount={totalClearCount} onClear={clearAllActive} zen={zenMode} visible={visible}
+        keyboardControlsOpen={keyboardControlsOpen} onToggleKeyboardControls={pianoOpen ? onToggleKeyboardControls : undefined} />
     </div>
     {trainer?.target !== undefined && <div className="sr-only">
       <span role="status">{t.targetNote} · {studio.copy.note(trainer.target)}{trainer.listening && ' · ' + t.listen}</span>
