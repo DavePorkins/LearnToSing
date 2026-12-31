@@ -3,7 +3,7 @@ import { micFftSize } from '../src/audio/audioEngine'
 import { midiToHz } from '../src/audio/pitchMath'
 import { fullPitchView, maxTimeSpan } from '../src/ui/pitchView'
 import { loadAnalysisLayers, saveAnalysisLayers } from '../src/ui/VoiceAnalysisOverlay'
-import { liveRowsPerSemitone, LiveSpectrogram, maxHistorySec, spectrumPalette } from '../src/ui/spectrogram'
+import { historyViewport, liveRowsPerSemitone, LiveSpectrogram, maxHistorySec, spectrumPalette } from '../src/ui/spectrogram'
 
 const plot = { left: 10, tip: 650, top: 50, bottom: 450 }
 const full = fullPitchView
@@ -62,6 +62,28 @@ describe('live spectrogram', () => {
     expect(view.draw(117)).toBeUndefined()
     expect(view.draw(133)?.binsDb).toBe(first?.binsDb)
     expect(view.readSpectrum).toHaveBeenCalledTimes(2)
+  })
+
+  it('interpolates short missed columns and leaves larger recording gaps empty', () => {
+    let peak = -24
+    const view = setup(bins => bins.fill(peak))
+    const rowAlpha = (slot: number) => view.painted.get(slot)?.[43]
+    view.draw(100)
+    peak = -70
+    view.draw(160)
+    expect(rowAlpha(5)!).toBeGreaterThan(rowAlpha(6)!)
+    expect(rowAlpha(6)!).toBeGreaterThan(rowAlpha(7)!)
+    expect(rowAlpha(7)!).toBeGreaterThan(rowAlpha(8)!)
+    view.draw(260)
+    expect(rowAlpha(9)).toBe(0)
+    expect(rowAlpha(12)).toBe(0)
+  })
+
+  it('clamps a seek to captured history and preserves the visible time window', () => {
+    expect(historyViewport(10000, 2000, 3000)).toEqual({ maxBack: 5000, offset: 0, end: 10000 })
+    expect(historyViewport(10000, 2000, 3000, 7500)).toEqual({ maxBack: 5000, offset: 2500, end: 7500 })
+    expect(historyViewport(10000, 2000, 3000, 4000)).toEqual({ maxBack: 5000, offset: 5000, end: 5000 })
+    expect(historyViewport(10000, undefined, 3000, 4000)).toEqual({ maxBack: 0, offset: 0, end: 10000 })
   })
 
   it('maps the fundamental and harmonic bins to the same MIDI and time coordinates as the note grid', () => {

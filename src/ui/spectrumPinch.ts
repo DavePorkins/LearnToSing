@@ -44,11 +44,39 @@ export function useSpectrumPinch() {
   const frame = useRef<number | undefined>(undefined)
   const latest = useRef<{ a: Point; b: Point; apply: (step: PinchStep) => void } | undefined>(undefined)
 
+  const rendered = useRef<{ step: PinchStep; at: number } | undefined>(undefined)
+
   function stop() {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current)
     frame.current = undefined
     latest.current = undefined
     gesture.current = undefined
+    rendered.current = undefined
+  }
+
+  function paint(now: number) {
+    frame.current = undefined
+    const update = latest.current
+    if (!update) return
+    const target = gesture.current?.(update.a, update.b)
+    if (!target) return
+    const previous = rendered.current
+    let step = target
+    if (previous) {
+      const ease = 1 - Math.exp(-Math.max(1, now - previous.at) / 22)
+      const interpolate = (from: number, to: number) => from + (to - from) * ease
+      step = { ...target,
+        factor: interpolate(previous.step.factor, target.factor),
+        panX: interpolate(previous.step.panX, target.panX),
+        centerY: interpolate(previous.step.centerY, target.centerY),
+      }
+      const remaining = Math.max(Math.abs(step.factor - target.factor) * 100,
+        Math.abs(step.panX - target.panX), Math.abs(step.centerY - target.centerY))
+      if (remaining > 0.2) frame.current = requestAnimationFrame(paint)
+      else step = target
+    }
+    rendered.current = { step, at: now }
+    update.apply(step)
   }
 
   useEffect(() => stop, [])
@@ -60,14 +88,7 @@ export function useSpectrumPinch() {
     },
     move(a: Point, b: Point, apply: (step: PinchStep) => void) {
       latest.current = { a, b, apply }
-      if (frame.current !== undefined) return
-      frame.current = requestAnimationFrame(() => {
-        frame.current = undefined
-        const update = latest.current
-        if (!update) return
-        const step = gesture.current?.(update.a, update.b)
-        if (step) update.apply(step)
-      })
+      if (frame.current === undefined) frame.current = requestAnimationFrame(paint)
     },
     stop,
   }

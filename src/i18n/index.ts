@@ -31,7 +31,8 @@ const en = {
   clipSourceHint: 'Choose original audio, piano transcription or both.',
   clipAuditionAudio: 'Tap or hold for a filtered excerpt. Swipe to hear the recording.',
   clipAuditionPiano: 'Tap or hold for a piano note.',
-  liveShort: 'Live', returnToLive: 'Jump back to live',
+  liveShort: 'Live', returnToLive: 'Jump back to live', liveTimeline: 'Recording history',
+  timelineOffset: (seconds: number) => seconds.toFixed(1) + ' seconds behind live',
   pinShort: 'Pin', pinSpectrum: 'Pin instrument notes in the spectrogram', oudGuides: 'Quarter-tone guides',
   analysisModeHelp: 'Multiple notes for songs and chords; single voice retains the singing feedback.',
 
@@ -206,7 +207,8 @@ const de: Copy = {
   clipSourceHint: 'Originalaufnahme, Klavierfassung oder beides abspielen.',
   clipAuditionAudio: 'Tippen oder halten für einen Klangausschnitt.',
   clipAuditionPiano: 'Tippen oder halten für einen Klavierton.',
-  liveShort: 'Live', returnToLive: 'Zurück zur Live-Ansicht',
+  liveShort: 'Live', returnToLive: 'Zurück zur Live-Ansicht', liveTimeline: 'Aufnahmeverlauf',
+  timelineOffset: seconds => seconds.toFixed(1).replace('.', ',') + ' Sekunden zurück',
   pinShort: 'Pin', pinSpectrum: 'Instrumententöne im Spektrum anheften', oudGuides: 'Vierteltonlinien',
   analysisModeHelp: 'Mehrere Töne für Musik und Akkorde; Einzelstimme behält das Gesangsfeedback.',
 

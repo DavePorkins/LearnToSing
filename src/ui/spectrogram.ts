@@ -9,6 +9,13 @@ const columnMs = 20
 // Tiled GPU ring buffer breaks the 8192 px single-texture ceiling cleanly:
 // 300 s (5 full minutes!) = 15,001 columns across 8 lazy 2048 px tiles!
 export const maxHistorySec = 300
+export function historyViewport(now: number, earliest: number | undefined, windowMs: number, frozenEnd?: number) {
+  const oldest = Math.max(earliest ?? now, now - maxHistorySec * 1000)
+  const maxBack = Math.max(0, now - oldest - windowMs)
+  const offset = Math.max(0, Math.min(maxBack, now - (frozenEnd ?? now)))
+  return { maxBack, offset, end: now - offset }
+}
+
 const tileCols = 2048
 const columns = Math.ceil(1000 * maxHistorySec / columnMs) + 1
 const tileCount = Math.ceil(columns / tileCols)
@@ -185,6 +192,10 @@ export class LiveSpectrogram {
     return this.lastSlot >= this.firstSlot ? this.firstSlot * columnMs : undefined
   }
 
+  get latestMs() {
+    return this.earliestMs === undefined ? undefined : (this.lastSlot + 1) * columnMs
+  }
+
   /** One read per 20 ms slot. The tracker consumes these bins before the next update. */
   update(now: number, mode: ResolvedMode, sensitive = false, paint = true, palette: Palette = 'bi') {
     const frame = Math.floor(now / columnMs) > this.lastSlot ? this.engine.readSpectrum(this.bins) : undefined
@@ -255,11 +266,24 @@ export class LiveSpectrogram {
     const from = reset ? slot : this.lastSlot + 1
     const offset = (slot % columns) * rows
     for (let row = 0; row < rows; row++) this.levels[offset + row] = spectrumLevel(this.bins, this.rowBins[row], sensitive)
-    // Fill an ordinary missed paint (e.g. at 30 Hz), and leave longer capture gaps transparent.
-    for (let missed = from; missed < slot; missed++) {
-      const start = (missed % columns) * rows
-      if (slot - this.lastSlot <= 3) this.levels.copyWithin(start, offset, offset + rows)
-      else this.levels.fill(0, start, start + rows)
+    // A dropped paint can leave one or two empty 20 ms slots at 30 Hz.
+    // Blend nearby captured columns there, and don't smear across longer capture gaps.
+    const gap = slot - this.lastSlot
+    if (gap > 1 && gap <= 3) {
+      const previous = (this.lastSlot % columns) * rows
+      for (let missed = from; missed < slot; missed++) {
+        const start = (missed % columns) * rows
+        const weight = (missed - this.lastSlot) / gap
+        for (let row = 0; row < rows; row++) {
+          const left = this.levels[previous + row]
+          this.levels[start + row] = Math.round(left + (this.levels[offset + row] - left) * weight)
+        }
+      }
+    } else {
+      for (let missed = from; missed < slot; missed++) {
+        const start = (missed % columns) * rows
+        this.levels.fill(0, start, start + rows)
+      }
     }
     this.firstSlot = reset ? slot : Math.max(this.firstSlot, slot - columns + 1)
     this.lastSlot = slot

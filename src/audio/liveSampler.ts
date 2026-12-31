@@ -18,6 +18,14 @@ export interface FrequencyBand {
   highMidi: number
 }
 
+/** The corner frequencies shared by playback and the on-screen brush band. */
+export function sampleBandCutoffs(band: FrequencyBand, sampleRate: number) {
+  const nyquistMargin = sampleRate * 0.45
+  const lowHz = Math.max(24, Math.min(nyquistMargin * 0.9, midiToHz(Math.min(band.lowMidi, band.highMidi))))
+  const highHz = Math.max(lowHz * 1.08, Math.min(nyquistMargin, midiToHz(Math.max(band.lowMidi, band.highMidi))))
+  return { lowHz, highHz }
+}
+
 export interface CapturedTimeline {
   samples: Float32Array<ArrayBuffer>
   sampleRate: number
@@ -160,9 +168,7 @@ export class LiveSampler {
     }
     const lo = Math.min(band.lowMidi, band.highMidi)
     const hi = Math.max(band.lowMidi, band.highMidi)
-    const nyquist = (this.context.sampleRate || 48000) * 0.45
-    const lowHz = Math.max(24, Math.min(nyquist * 0.9, midiToHz(lo)))
-    const highHz = Math.max(lowHz * 1.08, Math.min(nyquist, midiToHz(hi)))
+    const { lowHz, highHz } = sampleBandCutoffs(band, this.context.sampleRate || 48000)
     const filters: BiquadFilterNode[] = []
     let head: AudioNode = source
     for (let stage = 0; stage < 2; stage++) {
@@ -299,6 +305,7 @@ export class LiveSampler {
       source.onended = () => source.disconnect()
     }
     source.start(this.context.currentTime)
+    return true
   }
 
   stopReplay(id?: number) {

@@ -181,3 +181,11 @@
 - Spektrogramm-Gesten rasten nach dem ersten deutlichen Bewegungsimpuls auf Zeit oder Tonhöhe ein. Kleine Bewegungen beim Aufsetzen werden ignoriert. Live, Immersive und Clip-Analyse übernehmen höchstens eine Zoom-Aktualisierung pro Bild.
 - Dauerhafte Aufnahme-Loops entstehen durch Ziehen mit Box-Select. Schlitz und Pinsel hören Aufnahmen vor, während der Instrument-Pin nur gespielte Töne anheftet. Antippen einer vorhandenen Box oder eines Pins entfernt das Element einzeln.
 - Die Rückkehr zur Live-Ansicht sitzt bei den Aufnahme- bzw. Vollbild-Steuerelementen und erscheint beim Zurückscrollen.
+
+### Studio-Oberfläche und Verlauf (v2.55)
+
+- Schlitz, Pinsel und Box werden oben ein- und ausgeschaltet. Die Instrumentenwahl bleibt unten sichtbar. Pin gehört zur Instrumentenebene, die Box hält Aufnahmeschleifen.
+- Der Zeitregler folgt dem aufgezeichneten Verlauf. Sein Griff lässt sich nach links in die Vergangenheit ziehen. Tippen auf die Spur versetzt den Ausschnitt, Live springt rechts daneben zurück.
+- Die Pinselmarkierung zeigt die eingestellten Filtergrenzen. Die Flanken des Filters lassen benachbarte Frequenzen abgeschwächt durch. Beim Ziehen gegen die Zeit spielt die Vorschau am früheren Zeitpunkt vorwärts. Ruht der Finger, wiederholt sich der Ausschnitt bis zum Loslassen.
+- Die Oud klingt länger aus. Die Auswahl des Instruments blendet keine Vierteltonlinien ein.
+- Pinch-Zoom blendet die Geometrie in kurzen Schritten ein. Fehlende Live-Spektrogrammspalten über höchstens 40 ms werden interpoliert. Die Analyse bleibt bei 8192 FFT-Punkten und einem 20-ms-Raster.
