@@ -411,8 +411,13 @@ export class ReferenceSynth {
       source.loopEnd = buffer.duration
     }
     const envelope = this.context.createGain()
+    // Gentle register balance for real grand piano samples: lift warm bass below C3 (+3 dB) for phone speakers
+    // and gently tame piercing extremes above C6 (-2.5 dB).
+    const bassLiftDb = Math.min(3.0, Math.max(0, (48 - midi) * 1.5 / 12))
+    const trebleTrimDb = Math.min(2.5, Math.max(0, (midi - 84) * 1.5 / 12))
+    const samplePeak = 1.18 * (10 ** ((bassLiftDb - trebleTrimDb) / 20))
     envelope.gain.setValueAtTime(0, now)
-    envelope.gain.linearRampToValueAtTime(1.18, now + Math.max(0.006, attackSec))
+    envelope.gain.linearRampToValueAtTime(samplePeak, now + Math.max(0.006, attackSec))
     const releaseGate = this.context.createGain()
     releaseGate.gain.value = 1
     const expression = this.context.createGain()

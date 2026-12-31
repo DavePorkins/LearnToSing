@@ -206,10 +206,11 @@ export function PitchCanvas({
     pad.clearPinned()
     sampler.stopAll()
   }, [zenMode])
-  const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave)
+  const rail = usePitchRail(canvas, plot, pitchView, adjustPitch, studio.setTimeSpanSec, enabled, onOctave,
+    zenMode ? 64 : 44, !zenMode || pianoOpen)
   // Bottom timeline bar is ALWAYS scrollable through actual recorded history (never into empty void!).
   const timeRail = useTimeRail(plot, studio.timeSpanSec, studio.setTimeSpanSec, enabled,
-    true, frozenEndMs, setFrozenEndMs, earliestMsRef)
+    true, frozenEndMs, setFrozenEndMs, earliestMsRef, zenMode ? 64 : 42)
 
   const drawFrame = useEffectEvent((context: CanvasRenderingContext2D, width: number, height: number, now: number) => {
     const { copy, history, settings, resolvedMode } = studio
@@ -234,11 +235,12 @@ export function PitchCanvas({
     }
 
     const left = zenMode ? 0 : 6
-    const tip = width - 38
+    const tip = zenMode ? width : width - 38
     const top = zenMode ? 0 : plotTop.current
-    const bottom = height - (status ? 40 : 28)
+    const bottom = zenMode ? height : height - (status ? 40 : 28)
     if (tip <= left || bottom <= top) return
-    // Keep right-edge pitch zoom & bottom-edge time zoom zones active even in Zen Mode!
+    // In Zen Mode, map touch pitch 1:1 to the full edge-to-edge canvas (zero vertical offset!);
+    // right/bottom edge zoom rails use generous 64 px edge thresholds directly against canvas size.
     plot.current = { left, tip, top, bottom }
     const duration = studio.timeSpanSec * 1000
     const frozen = frozenEndRef.current
@@ -346,7 +348,8 @@ export function PitchCanvas({
     }
     const range = pitchView.current
     motion.last = now
-    const drawPianoRangeBubble = (bLeft: number, bRight: number, bTop: number, bBottom: number, yFn: (midi: number) => number) => {
+    // Sleek, unobtrusive Piano-Range indicator strictly on the RIGHT pitch rail (ZERO overlap on the spectrogram!).
+    const drawPianoRailRange = (railX: number, railW: number, bTop: number, bBottom: number, yFn: (midi: number) => number, slimOnly = false) => {
       if (!pianoRange) {
         smoothPianoRange.current = undefined
         return
@@ -360,52 +363,46 @@ export function PitchCanvas({
         }
         : { ...pianoRange }
       smoothPianoRange.current = cur
-      const rawTop = yFn(cur.maxMidi + 0.5)
-      const rawBot = yFn(cur.minMidi - 0.5)
-      const y1 = Math.max(bTop + 2, rawTop)
-      const y2 = Math.min(bBottom - 2, rawBot)
-      if (y2 - y1 < 10) return
-      const rx = bLeft + 3
-      const rw = Math.max(12, bRight - bLeft - 6)
+      const y1 = Math.max(bTop + 2, yFn(cur.maxMidi + 0.5))
+      const y2 = Math.min(bBottom - 2, yFn(cur.minMidi - 0.5))
+      if (y2 - y1 < 8) return
       context.save()
-      context.fillStyle = theme.accent
-      context.globalAlpha = resolvedMode === 'light' ? 0.045 : 0.065
-      context.beginPath()
-      context.roundRect(rx, y1, rw, y2 - y1, 10)
-      context.fill()
-      context.strokeStyle = theme.accent
-      context.globalAlpha = resolvedMode === 'light' ? 0.36 : 0.44
-      context.lineWidth = 1.35
-      context.beginPath()
-      context.roundRect(rx, y1, rw, y2 - y1, 10)
-      context.stroke()
-      // Crisp tiny octave-range tag tucked gently in the top-left of the bubble.
-      const tag = `${copy.note(pianoRange.minMidi)}–${copy.note(pianoRange.maxMidi)}`
-      context.font = '700 9.5px system-ui, sans-serif'
-      const tagW = context.measureText(tag).width + 12
-      if (y2 - y1 >= 24 && rw > tagW + 12) {
-        context.globalAlpha = 0.76
-        pill(context, rx + 6, y1 + 5, tagW, 16, theme.surface)
-        context.strokeStyle = theme.accent
-        context.globalAlpha = 0.45
-        context.lineWidth = 1
-        context.beginPath()
-        context.roundRect(rx + 6, y1 + 5, tagW, 16, 8)
-        context.stroke()
-        context.globalAlpha = 0.92
+      if (slimOnly) {
+        // Zen Mode with optional Piano open: ultra-fine luminous spine right along the right edge only.
         context.fillStyle = theme.accent
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.fillText(tag, rx + 6 + tagW / 2, y1 + 13.5)
+        context.globalAlpha = 0.62
+        context.beginPath()
+        context.roundRect(width - 5, y1, 3.2, y2 - y1, 2)
+        context.fill()
+      } else {
+        // Regular Studio: subtle translucent pill/bracket framing ONLY the active octaves on the right pitch rail.
+        context.fillStyle = theme.accent
+        context.globalAlpha = resolvedMode === 'light' ? 0.11 : 0.16
+        context.beginPath()
+        context.roundRect(railX + 1, y1, railW - 2, y2 - y1, 7)
+        context.fill()
+        context.strokeStyle = theme.accent
+        context.globalAlpha = resolvedMode === 'light' ? 0.42 : 0.52
+        context.lineWidth = 1.25
+        context.beginPath()
+        context.roundRect(railX + 1, y1, railW - 2, y2 - y1, 7)
+        context.stroke()
+        // Crisp tiny accent spine on the inner rail edge.
+        context.fillStyle = theme.accent
+        context.globalAlpha = 0.85
+        context.beginPath()
+        context.roundRect(railX, y1 + 3, 2.4, Math.max(4, y2 - y1 - 6), 1.5)
+        context.fill()
       }
       context.restore()
     }
     if (zenMode) {
       // Pure Spectrum Zen / Kids Mode: 100% edge-to-edge HD live spectrogram with ZERO grid lines,
-      // ZERO note labels, ZERO tracking clutter — while right/bottom edge-zoom & free touch play stay alive!
+      // ZERO tracking clutter — while generous 64 px edge-zoom rails & exact 1:1 touch play stay alive!
       spectrogram.current?.draw(context, { left: 0, tip: width, top: 0, bottom: height }, range, viewEnd, duration)
       const zenStep = height / Math.max(1, range.max - range.min)
-      drawPianoRangeBubble(0, width, 0, height, midi => height - (midi - range.min) * zenStep)
+      const zenYFor = (midi: number) => height - (midi - range.min) * zenStep
+      drawPianoRailRange(width - 36, 36, 0, height, zenYFor, true)
       for (const held of pad.voices.current.values()) {
         const hy = Math.max(0, Math.min(height, held.y))
         const hx = Math.max(0, Math.min(width, held.x))
@@ -414,15 +411,83 @@ export function PitchCanvas({
         drawHead(context, hx, hy, 6.5 + held.motion * 4, Math.min(1, 0.78 + held.motion * 0.35), padColor)
         context.restore()
       }
-      // Whisper-subtle edge-zoom grip indicators on right & bottom edges.
-      context.save()
-      context.fillStyle = theme.muted
-      context.globalAlpha = 0.22
-      context.beginPath()
-      context.roundRect(width - 6, height / 2 - 22, 3, 44, 1.5)
-      context.roundRect(width / 2 - 24, height - 6, 48, 3, 1.5)
-      context.fill()
-      context.restore()
+      // Temporary translucent edge-zoom overlays appear smoothly while dragging/zooming right or bottom edge!
+      const railAge = now - rail.lastActiveMs.current
+      const railAlpha = rail.isInteracting() ? 1 : Math.max(0, 1 - railAge / 950)
+      if (railAlpha > 0.02) {
+        context.save()
+        context.globalAlpha = railAlpha * 0.72
+        context.fillStyle = theme.surface
+        context.beginPath()
+        context.roundRect(width - 42, 12, 36, Math.max(40, height - 24), 12)
+        context.fill()
+        context.strokeStyle = theme.border
+        context.lineWidth = 1
+        context.stroke()
+        context.globalAlpha = railAlpha * 0.9
+        context.font = '700 10px system-ui, sans-serif'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillStyle = theme.text
+        const cFirst = Math.ceil(range.min / 12) * 12
+        const cLast = Math.floor(range.max / 12) * 12
+        for (let m = cFirst; m <= cLast; m += 12) {
+          const y = zenYFor(m)
+          if (y >= 24 && y <= height - 24) context.fillText(copy.note(m), width - 24, y)
+        }
+        context.restore()
+      }
+      const timeAge = now - timeRail.lastActiveMs.current
+      const timeAlpha = timeRail.isInteracting() ? 1 : Math.max(0, 1 - timeAge / 950)
+      if (timeAlpha > 0.02) {
+        const offsetSec = Math.max(0, (now - viewEnd) / 1000)
+        const leftSec = studio.timeSpanSec + offsetSec
+        const capturedSec = earliest !== undefined ? Math.min(maxHistorySec, Math.max(studio.timeSpanSec, (now - earliest) / 1000)) : studio.timeSpanSec
+        const barW = Math.min(width - 36, 360)
+        const barX = (width - barW) / 2
+        const barY = height - 34
+        context.save()
+        context.globalAlpha = timeAlpha * 0.74
+        context.fillStyle = theme.surface
+        context.beginPath()
+        context.roundRect(barX, barY, barW, 22, 11)
+        context.fill()
+        context.strokeStyle = theme.border
+        context.lineWidth = 1
+        context.stroke()
+        const trackX = barX + 46
+        const trackW = Math.max(30, barW - 92)
+        context.fillStyle = theme.grid
+        context.globalAlpha = timeAlpha * 0.75
+        context.beginPath()
+        context.roundRect(trackX, barY + 9, trackW, 4, 2)
+        context.fill()
+        const winStartFrac = Math.max(0, 1 - leftSec / capturedSec)
+        const winEndFrac = Math.max(winStartFrac, 1 - offsetSec / capturedSec)
+        context.fillStyle = theme.accent
+        context.globalAlpha = timeAlpha * 0.92
+        context.beginPath()
+        context.roundRect(trackX + winStartFrac * trackW, barY + 9, Math.max(10, (winEndFrac - winStartFrac) * trackW), 4, 2)
+        context.fill()
+        context.font = '600 9.5px system-ui, sans-serif'
+        context.fillStyle = theme.muted
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillText('−' + leftSec.toFixed(1) + 's', barX + 24, barY + 11)
+        context.fillText(offsetSec <= 0.15 ? '0s' : '−' + offsetSec.toFixed(1) + 's', barX + barW - 24, barY + 11)
+        context.restore()
+      }
+      // Whisper-subtle edge-zoom grip marks when idle.
+      if (railAlpha < 0.25 || timeAlpha < 0.25) {
+        context.save()
+        context.fillStyle = theme.muted
+        context.globalAlpha = 0.20
+        context.beginPath()
+        if (railAlpha < 0.25) context.roundRect(width - 6, height / 2 - 22, 3, 44, 1.5)
+        if (timeAlpha < 0.25) context.roundRect(width / 2 - 24, height - 6, 48, 3, 1.5)
+        context.fill()
+        context.restore()
+      }
       return
     }
     const step = (bottom - top) / (range.max - range.min)
@@ -511,7 +576,7 @@ export function PitchCanvas({
     if (showSpectrogram) {
       spectrogram.current?.draw(context, { left, tip, top, bottom }, range, viewEnd, duration)
     }
-    drawPianoRangeBubble(left, tip, top, bottom, yFor)
+    drawPianoRailRange(tip + 1, width - tip - 2, top, bottom, yFor, false)
     if (liveFry) {
       const bandTop = Math.max(top, bottom - 28)
       const glow = context.createLinearGradient(0, bandTop, 0, bottom)
@@ -1140,18 +1205,20 @@ export function PitchCanvas({
       clearCount={sampleMode ? sampler.activeCount : pad.pinnedCount}
       onClearPinned={sampleMode ? sampler.stopAll : pad.clearPinned} />}
     {zenMode && <div className="zen-corner-controls">
-      <button type="button" className="zen-pill" aria-pressed={pianoOpen}
-        aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}
-        onClick={onTogglePiano}>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-          <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
-        </svg>
-      </button>
-      {onExitZen && <button type="button" className="zen-pill" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
-        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>}
+      <div className="zen-capsule segmented-control">
+        <button type="button" aria-pressed={pianoOpen}
+          aria-label={pianoOpen ? t.padHidePiano : t.padPiano} title={pianoOpen ? t.padHidePiano : t.padPiano}
+          onClick={onTogglePiano}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7.5 5v14M12 5v14M16.5 5v14"/><path d="M7.5 5v7M16.5 5v7" strokeWidth="3" />
+          </svg>
+        </button>
+        {onExitZen && <button type="button" aria-label={t.zenModeOff} title={t.zenModeOff} onClick={onExitZen}>
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>}
+      </div>
     </div>}
     {frozenEndMs !== undefined && <button type="button" className="live-return-pill"
       aria-label="Live" title="Live" onClick={() => setFrozenEndMs(undefined)}>Live</button>}

@@ -136,5 +136,6 @@ export function StudioSettings({ studio, onClose, onAdvanced, onInfo, onRefresh,
     </details>
     <div className="settings-footer"><button type="button" onClick={onInfo}>{studio.copy.about.info}</button>
       <button type="button" onClick={onRefresh}>{t.refreshApp}</button></div>
+    <p className="settings-made-with-ai">Learn2Sing · Made with AI</p>
   </dialog>
 }

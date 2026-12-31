@@ -19,8 +19,10 @@ export function useTimeRail(
   frozenEndMs?: number,
   onFrozenEnd?: (endMs: number | undefined) => void,
   earliestMsRef?: RefObject<number | undefined>,
+  grabHeightPx = 42,
 ) {
   const pointers = useRef(new Map<number, number>())
+  const lastActiveMs = useRef(-Infinity)
   const drag = useRef<{ id: number; x: number; seconds: number; startEndMs: number; moved: boolean } | undefined>(undefined)
   const pinch = useRef<{ distance: number; seconds: number } | undefined>(undefined)
   const contains = (event: PointerEvent<HTMLCanvasElement>) => pointers.current.has(event.pointerId)
@@ -29,10 +31,11 @@ export function useTimeRail(
     if (!enabled || pointers.current.size >= 2 || !bounds || event.button !== 0) return false
     const rect = event.currentTarget.getBoundingClientRect()
     const x = event.clientX - rect.left, y = event.clientY - rect.top
-    // Generous bottom-edge rail hit area (~48 px in Sample mode) so phone drags grab cleanly.
-    if (x < bounds.left || x > bounds.tip || y < bounds.bottom - 14) return false
+    const bottomThreshold = Math.min(bounds.bottom - 14, rect.height - grabHeightPx)
+    if (x < bounds.left || x > bounds.tip || y < bottomThreshold) return false
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
+    lastActiveMs.current = performance.now()
     pointers.current.set(event.pointerId, event.clientX)
     if (pointers.current.size === 1) {
       const now = performance.now()
@@ -47,6 +50,7 @@ export function useTimeRail(
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
     if (!contains(event)) return
+    lastActiveMs.current = performance.now()
     pointers.current.set(event.pointerId, event.clientX)
     if (pinch.current && pointers.current.size === 2) {
       const [a, b] = pointers.current.values()
@@ -82,6 +86,7 @@ export function useTimeRail(
   }
   function up(event: PointerEvent<HTMLCanvasElement>) {
     if (!pointers.current.delete(event.pointerId)) return
+    lastActiveMs.current = performance.now()
     if (drag.current?.id === event.pointerId) drag.current = undefined
     if (pointers.current.size < 2) pinch.current = undefined
   }
@@ -92,5 +97,5 @@ export function useTimeRail(
       pinch.current = undefined
     }
   }, [enabled])
-  return { contains, down, move, up }
+  return { contains, down, move, up, isInteracting: () => pointers.current.size > 0, lastActiveMs }
 }

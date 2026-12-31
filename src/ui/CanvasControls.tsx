@@ -50,9 +50,10 @@ export function CanvasControls({
       aria-label={t.livePianoSnapToggle(pianoSnap)}
       title={t.livePianoSnapToggle(pianoSnap)}
       onClick={onTogglePianoSnap}>
-      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 4v7a6 6 0 0 0 12 0V4" /><path d="M6 8h3M15 8h3" />
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="7" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" /><circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
+      <span>Snap</span>
     </button>}
     <button type="button" className="studio-pill trace-toggle-pill"
       aria-pressed={studio.layers.pitchTrace}
